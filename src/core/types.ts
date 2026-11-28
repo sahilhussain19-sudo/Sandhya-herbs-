@@ -1,0 +1,198 @@
+export type LanguageCode = 'en' | 'hi' | 'hg';
+export type UserRole = 'member' | 'therapist' | 'admin';
+export type MemberRank = 'Associate' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond';
+export type PaymentMethod = 'upi' | 'card' | 'netbanking' | 'wallet';
+export type DeviceViewMode = 'auto' | 'desktop' | 'mobile';
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  phone?: string;
+  role: UserRole;
+  memberCode: string;
+  sponsorUid?: string;
+  sponsorCode?: string;
+  rank: MemberRank;
+  walletBalance: number;
+  totalEarned: number;
+  directBonus: number;
+  clinicCashback: number;
+  personalSales: number;
+  leftSales: number;
+  rightSales: number;
+  status: 'active' | 'pending' | 'suspended';
+  language: LanguageCode;
+  pushEnabled: boolean;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface GenealogyNode {
+  uid: string;
+  memberCode: string;
+  displayName: string;
+  rank: MemberRank;
+  sponsorUid?: string;
+  parentNodeId?: string;
+  leg: 'root' | 'left' | 'right';
+  leftSales: number;
+  rightSales: number;
+  personalSales: number;
+  status: 'active' | 'pending' | 'suspended';
+  joinedMonth: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface CatalogItem {
+  id: string;
+  type: 'product' | 'service';
+  title: string;
+  titleHi?: string;
+  subtitle?: string;
+  subtitleHi?: string;
+  category: string;
+  price: number;
+  directCommission: number;
+  commissionPct?: number;
+  durationMin?: number;
+  stock: number;
+  imageUrl: string;
+  inStock: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface OrderRecord {
+  id: string;
+  userId: string;
+  memberCode: string;
+  customerName: string;
+  itemType: 'product' | 'service' | 'mixed';
+  itemsCount: number;
+  summary: string;
+  subtotal: number;
+  directCommission: number;
+  paymentMethod: PaymentMethod;
+  paymentStatus: 'pending' | 'paid' | 'failed';
+  paymentSignature: string;
+  gatewayRef: string;
+  appointmentDate?: string;
+  status: 'processing' | 'confirmed' | 'completed' | 'cancelled';
+  monthKey: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface CommissionEntry {
+  id: string;
+  userId: string;
+  sourceOrderId?: string;
+  sourceMemberCode?: string;
+  type: 'direct' | 'cashback' | 'withdrawal';
+  amount: number;
+  description: string;
+  status: 'credited' | 'pending_payout' | 'paid_out';
+  monthKey: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface NotificationAlert {
+  id: string;
+  userId: string;
+  title: string;
+  body: string;
+  category: 'commission' | 'genealogy' | 'order' | 'clinic' | 'system';
+  read: boolean;
+  createdAt: unknown;
+}
+
+export interface MonthlyReport {
+  monthKey: string;
+  label: string;
+  productRevenue: number;
+  clinicRevenue: number;
+  totalCommissionPaid: number;
+  newMembers: number;
+  ordersCount: number;
+  payoutsApproved: number;
+  updatedAt: unknown;
+}
+
+export interface SystemConfig {
+  id: string;
+  directRatePct: number;
+  clinicCashbackPct: number;
+  minPayoutAmount: number;
+  updatedBy: string;
+  updatedAt: unknown;
+}
+
+export interface CartItem {
+  item: CatalogItem;
+  quantity: number;
+  appointmentDate?: string;
+}
+
+export interface MlmLevelTier {
+  id?: string;
+  level: number;
+  tierLabel: string;
+  tierLabelHi: string;
+  commissionRatePct: number;
+  unlockRequirement: string;
+  unlockRequirementHi: string;
+  updatedAt?: unknown;
+}
+
+export interface HeroSlide {
+  id: string;
+  order: number;
+  imageUrl: string;
+  tagEn: string;
+  tagHi: string;
+  tagHg: string;
+  titleEn: string;
+  titleHi: string;
+  titleHg: string;
+  descEn: string;
+  descHi: string;
+  descHg: string;
+  ctaEn: string;
+  ctaHi: string;
+  ctaHg: string;
+  filterTarget: 'service' | 'product' | 'tree' | 'plan';
+  active: boolean;
+  updatedAt?: unknown;
+}
+
+export interface RankReward {
+  id: string;
+  order: number;
+  rankName: string;
+  minTeamSales: number;
+  minDirectReferrals: number;
+  rewardTitle: string;
+  rewardTitleHi?: string;
+  rewardBonusInr: number;
+  active: boolean;
+  updatedAt?: unknown;
+}
+
+export interface DemoReferralSample {
+  id: string;
+  name: string;
+  memberCode: string;
+  level: number;
+  city: string;
+  joinedLabel: string;
+  itemBought: string;
+  orderAmount: number;
+  commissionRatePct: number;
+  yourDirectCommission: number;
+  status: 'credited' | 'active';
+}
+
+

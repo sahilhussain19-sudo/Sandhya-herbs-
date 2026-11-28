@@ -1,0 +1,641 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn() && request.auth.token.email == 'sahilhussain19@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'displayName', 'role', 'memberCode',
+        'rank', 'walletBalance', 'totalEarned', 'directBonus',
+        'clinicCashback', 'status', 'language', 'pushEnabled',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'phone', 'role', 'memberCode',
+        'sponsorUid', 'sponsorCode', 'rank', 'walletBalance', 'totalEarned',
+        'directBonus', 'clinicCashback', 'personalSales', 'leftSales',
+        'rightSales', 'binaryBonus', 'leftBv', 'rightBv', 'personalBv',
+        'status', 'language', 'pushEnabled', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+      && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+      && data.role in ['member', 'therapist', 'admin']
+      && data.memberCode is string && data.memberCode.size() >= 3 && data.memberCode.size() <= 24
+      && (!('sponsorUid' in data) || (data.sponsorUid is string && data.sponsorUid.size() <= 128))
+      && (!('sponsorCode' in data) || (data.sponsorCode is string && data.sponsorCode.size() <= 24))
+      && data.rank in ['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond']
+      && data.walletBalance is number && data.walletBalance >= 0
+      && data.totalEarned is number && data.totalEarned >= 0
+      && data.directBonus is number && data.directBonus >= 0
+      && data.clinicCashback is number && data.clinicCashback >= 0
+      && (!('personalSales' in data) || (data.personalSales is number && data.personalSales >= 0))
+      && (!('leftSales' in data) || (data.leftSales is number && data.leftSales >= 0))
+      && (!('rightSales' in data) || (data.rightSales is number && data.rightSales >= 0))
+      && data.status in ['active', 'pending', 'suspended']
+      && data.language in ['en', 'hi', 'hg']
+      && data.pushEnabled is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidGenealogyNode(data) {
+      return data.keys().hasAll([
+        'uid', 'memberCode', 'displayName', 'rank', 'leg',
+        'status', 'joinedMonth', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'memberCode', 'displayName', 'rank', 'sponsorUid',
+        'parentNodeId', 'leg', 'leftSales', 'rightSales', 'personalSales',
+        'leftBv', 'rightBv', 'personalBv', 'status', 'joinedMonth',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.memberCode is string && data.memberCode.size() >= 3 && data.memberCode.size() <= 24
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+      && data.rank in ['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond']
+      && (!('sponsorUid' in data) || (data.sponsorUid is string && data.sponsorUid.size() <= 128))
+      && (!('parentNodeId' in data) || (data.parentNodeId is string && data.parentNodeId.size() <= 128))
+      && data.leg in ['root', 'left', 'right']
+      && (!('leftSales' in data) || (data.leftSales is number && data.leftSales >= 0))
+      && (!('rightSales' in data) || (data.rightSales is number && data.rightSales >= 0))
+      && (!('personalSales' in data) || (data.personalSales is number && data.personalSales >= 0))
+      && data.status in ['active', 'pending', 'suspended']
+      && data.joinedMonth is string && data.joinedMonth.size() >= 6 && data.joinedMonth.size() <= 16
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogItem(data) {
+      return data.keys().hasAll([
+        'id', 'type', 'title', 'category', 'price',
+        'stock', 'imageUrl', 'inStock', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'type', 'title', 'titleHi', 'subtitle', 'subtitleHi',
+        'category', 'price', 'directCommission', 'bvPoints', 'commissionPct',
+        'durationMin', 'stock', 'imageUrl', 'inStock', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.type in ['product', 'service']
+      && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+      && (!('titleHi' in data) || (data.titleHi is string && data.titleHi.size() <= 140))
+      && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 280))
+      && (!('subtitleHi' in data) || (data.subtitleHi is string && data.subtitleHi.size() <= 280))
+      && data.category is string && data.category.size() >= 2 && data.category.size() <= 64
+      && data.price is number && data.price > 0 && data.price <= 500000
+      && (!('directCommission' in data) || (data.directCommission is number && data.directCommission >= 0 && data.directCommission <= 100000))
+      && (!('commissionPct' in data) || (data.commissionPct is number && data.commissionPct >= 0 && data.commissionPct <= 50))
+      && (!('durationMin' in data) || (data.durationMin is number && data.durationMin >= 0 && data.durationMin <= 480))
+      && data.stock is number && data.stock >= 0
+      && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 120000
+      && data.inStock is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderRecord(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'memberCode', 'customerName', 'itemType',
+        'itemsCount', 'summary', 'subtotal', 'directCommission', 'paymentMethod',
+        'paymentStatus', 'paymentSignature', 'gatewayRef', 'status',
+        'monthKey', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userId', 'memberCode', 'customerName', 'itemType',
+        'itemsCount', 'summary', 'subtotal', 'directCommission', 'totalBv',
+        'paymentMethod', 'paymentStatus', 'paymentSignature', 'gatewayRef',
+        'appointmentDate', 'status', 'monthKey', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userId)
+      && data.memberCode is string && data.memberCode.size() >= 3 && data.memberCode.size() <= 24
+      && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+      && data.itemType in ['product', 'service', 'mixed']
+      && data.itemsCount is number && data.itemsCount >= 1 && data.itemsCount <= 100
+      && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+      && data.subtotal is number && data.subtotal > 0 && data.subtotal <= 1000000
+      && data.directCommission is number && data.directCommission >= 0 && data.directCommission <= 250000
+      && data.paymentMethod in ['upi', 'card', 'netbanking', 'wallet']
+      && data.paymentStatus in ['pending', 'paid', 'failed']
+      && data.paymentSignature is string && data.paymentSignature.size() >= 16 && data.paymentSignature.size() <= 128
+      && data.gatewayRef is string && data.gatewayRef.size() >= 4 && data.gatewayRef.size() <= 128
+      && (!('appointmentDate' in data) || (data.appointmentDate is string && data.appointmentDate.size() <= 40))
+      && data.status in ['processing', 'confirmed', 'completed', 'cancelled']
+      && data.monthKey is string && data.monthKey.size() == 7
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCommissionEntry(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'type', 'amount',
+        'description', 'status', 'monthKey', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userId', 'sourceOrderId', 'sourceMemberCode', 'type',
+        'amount', 'bvCredited', 'description', 'status', 'monthKey',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userId)
+      && (!('sourceOrderId' in data) || (data.sourceOrderId is string && data.sourceOrderId.size() <= 128))
+      && (!('sourceMemberCode' in data) || (data.sourceMemberCode is string && data.sourceMemberCode.size() <= 24))
+      && data.type in ['direct', 'cashback', 'withdrawal']
+      && data.amount is number && data.amount > 0 && data.amount <= 250000
+      && data.description is string && data.description.size() >= 2 && data.description.size() <= 240
+      && data.status in ['credited', 'pending_payout', 'paid_out']
+      && data.monthKey is string && data.monthKey.size() == 7
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationAlert(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'title', 'body', 'category', 'read', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userId', 'title', 'body', 'category', 'read', 'createdAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userId)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+      && data.body is string && data.body.size() >= 1 && data.body.size() <= 300
+      && data.category in ['commission', 'genealogy', 'order', 'clinic', 'system']
+      && data.read is bool
+      && data.createdAt is timestamp;
+    }
+
+    function isValidMonthlyReport(data) {
+      return data.keys().hasAll([
+        'monthKey', 'label', 'productRevenue', 'clinicRevenue',
+        'totalCommissionPaid', 'newMembers', 'ordersCount',
+        'payoutsApproved', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'monthKey', 'label', 'productRevenue', 'clinicRevenue',
+        'totalCommissionPaid', 'newMembers', 'totalBv', 'ordersCount',
+        'payoutsApproved', 'updatedAt'
+      ])
+      && data.monthKey is string && data.monthKey.matches('^[0-9]{4}-[0-9]{2}$')
+      && data.label is string && data.label.size() >= 3 && data.label.size() <= 32
+      && data.productRevenue is number && data.productRevenue >= 0
+      && data.clinicRevenue is number && data.clinicRevenue >= 0
+      && data.totalCommissionPaid is number && data.totalCommissionPaid >= 0
+      && data.newMembers is number && data.newMembers >= 0
+      && data.ordersCount is number && data.ordersCount >= 0
+      && data.payoutsApproved is number && data.payoutsApproved >= 0
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+      && isValidId(data.uid)
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+      && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+      && data.createdAt is timestamp;
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll([
+        'id', 'directRatePct', 'clinicCashbackPct',
+        'minPayoutAmount', 'updatedBy', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'directRatePct', 'binaryRatePct', 'clinicCashbackPct',
+        'minPayoutAmount', 'updatedBy', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.directRatePct is number && data.directRatePct >= 0 && data.directRatePct <= 40
+      && data.clinicCashbackPct is number && data.clinicCashbackPct >= 0 && data.clinicCashbackPct <= 25
+      && data.minPayoutAmount is number && data.minPayoutAmount >= 100 && data.minPayoutAmount <= 50000
+      && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidHeroSlide(data) {
+      return data.keys().hasAll([
+        'id', 'order', 'imageUrl', 'titleEn', 'ctaEn',
+        'filterTarget', 'active', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'order', 'imageUrl', 'tagEn', 'tagHi', 'tagHg',
+        'titleEn', 'titleHi', 'titleHg', 'descEn', 'descHi', 'descHg',
+        'ctaEn', 'ctaHi', 'ctaHg', 'filterTarget', 'active', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.order is number && data.order >= 0 && data.order <= 50
+      && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 120000
+      && (!('tagEn' in data) || (data.tagEn is string && data.tagEn.size() <= 140))
+      && (!('tagHi' in data) || (data.tagHi is string && data.tagHi.size() <= 140))
+      && (!('tagHg' in data) || (data.tagHg is string && data.tagHg.size() <= 140))
+      && data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 160
+      && (!('titleHi' in data) || (data.titleHi is string && data.titleHi.size() <= 160))
+      && (!('titleHg' in data) || (data.titleHg is string && data.titleHg.size() <= 160))
+      && (!('descEn' in data) || (data.descEn is string && data.descEn.size() <= 360))
+      && (!('descHi' in data) || (data.descHi is string && data.descHi.size() <= 360))
+      && (!('descHg' in data) || (data.descHg is string && data.descHg.size() <= 360))
+      && data.ctaEn is string && data.ctaEn.size() >= 1 && data.ctaEn.size() <= 80
+      && (!('ctaHi' in data) || (data.ctaHi is string && data.ctaHi.size() <= 80))
+      && (!('ctaHg' in data) || (data.ctaHg is string && data.ctaHg.size() <= 80))
+      && data.filterTarget in ['service', 'product', 'tree', 'plan']
+      && data.active is bool
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidMlmLevel(data) {
+      return data.keys().hasAll([
+        'id', 'level', 'tierLabel', 'commissionRatePct',
+        'unlockRequirement', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'level', 'tierLabel', 'tierLabelHi', 'commissionRatePct',
+        'unlockRequirement', 'unlockRequirementHi', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.level is number && data.level >= 1 && data.level <= 20
+      && data.tierLabel is string && data.tierLabel.size() >= 2 && data.tierLabel.size() <= 120
+      && (!('tierLabelHi' in data) || (data.tierLabelHi is string && data.tierLabelHi.size() <= 120))
+      && data.commissionRatePct is number && data.commissionRatePct >= 0 && data.commissionRatePct <= 50
+      && data.unlockRequirement is string && data.unlockRequirement.size() >= 1 && data.unlockRequirement.size() <= 180
+      && (!('unlockRequirementHi' in data) || (data.unlockRequirementHi is string && data.unlockRequirementHi.size() <= 180))
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidRankReward(data) {
+      return data.keys().hasAll([
+        'id', 'order', 'rankName', 'minTeamSales',
+        'minDirectReferrals', 'rewardTitle', 'rewardBonusInr',
+        'active', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'order', 'rankName', 'minTeamSales',
+        'minDirectReferrals', 'rewardTitle', 'rewardTitleHi',
+        'rewardBonusInr', 'active', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.order is number && data.order >= 1 && data.order <= 50
+      && data.rankName is string && data.rankName.size() >= 2 && data.rankName.size() <= 64
+      && data.minTeamSales is number && data.minTeamSales >= 0 && data.minTeamSales <= 100000000
+      && data.minDirectReferrals is number && data.minDirectReferrals >= 0 && data.minDirectReferrals <= 10000
+      && data.rewardTitle is string && data.rewardTitle.size() >= 2 && data.rewardTitle.size() <= 180
+      && (!('rewardTitleHi' in data) || (data.rewardTitleHi is string && data.rewardTitleHi.size() <= 180))
+      && data.rewardBonusInr is number && data.rewardBonusInr >= 0 && data.rewardBonusInr <= 10000000
+      && data.active is bool
+      && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Private User Profiles (PII isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            userId == request.auth.uid
+            && incoming().uid == request.auth.uid
+            && incoming().role == 'member'
+            && incoming().status == 'active'
+            && incoming().walletBalance == 0
+            && incoming().totalEarned == 0
+            && incoming().directBonus == 0
+            && incoming().clinicCashback == 0
+            && incoming().personalSales == 0
+            && incoming().leftSales == 0
+            && incoming().rightSales == 0
+            && incoming().rank == 'Associate'
+          )
+        );
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().rank == existing().rank
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'language', 'pushEnabled', 'updatedAt'])
+              ) || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'updatedAt'])
+                && incoming().walletBalance < existing().walletBalance
+                && incoming().walletBalance >= 0
+              ) || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['personalSales', 'walletBalance', 'totalEarned', 'clinicCashback', 'updatedAt'])
+                && (!('personalSales' in existing()) || incoming().personalSales >= existing().personalSales)
+                && incoming().clinicCashback >= existing().clinicCashback
+                && incoming().walletBalance <= existing().walletBalance + 50000
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. Genealogy Network Nodes (Non-PII real-time referral tree)
+    match /genealogyNodes/{nodeId} {
+      allow get: if isValidId(nodeId) && isSignedIn();
+      allow list: if isSignedIn() && (existing().status in ['active', 'pending', 'suspended'] || existing().uid == request.auth.uid);
+      allow create: if isValidId(nodeId)
+        && isSignedIn()
+        && isValidGenealogyNode(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            nodeId == request.auth.uid
+            && incoming().uid == request.auth.uid
+            && incoming().rank == 'Associate'
+          ) || (
+            incoming().sponsorUid == request.auth.uid
+            && incoming().status == 'pending'
+            && incoming().rank == 'Associate'
+          )
+        );
+      allow update: if isValidId(nodeId)
+        && isSignedIn()
+        && isValidGenealogyNode(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(existing().uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'personalSales', 'updatedAt'])
+            && (!('personalSales' in existing()) || incoming().personalSales >= existing().personalSales)
+            && incoming().personalSales <= 10000000
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['leftSales', 'rightSales', 'updatedAt'])
+            && (!('leftSales' in existing()) || incoming().leftSales >= existing().leftSales)
+            && (!('rightSales' in existing()) || incoming().rightSales >= existing().rightSales)
+            && incoming().leftSales <= 50000000
+            && incoming().rightSales <= 50000000
+          )
+        );
+      allow delete: if isValidId(nodeId) && isAdmin();
+    }
+
+    // 3. Physiotherapy Services & Products Catalog
+    match /catalog/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if existing().price > 0;
+      allow create: if isValidId(itemId)
+        && isAdmin()
+        && isValidCatalogItem(incoming())
+        && incoming().id == itemId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId)
+        && isAdmin()
+        && isValidCatalogItem(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // 4. Orders & Clinic Bookings
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(orderId)
+        && isSignedIn()
+        && isValidOrderRecord(incoming())
+        && incoming().id == orderId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (incoming().userId == request.auth.uid && incoming().status in ['processing', 'confirmed']));
+      allow update: if isValidId(orderId)
+        && isSignedIn()
+        && isValidOrderRecord(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().status in ['processing', 'confirmed']
+            && existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && incoming().status == 'cancelled'
+          )
+        );
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // 5. Commissions & Payout Ledger
+    match /commissions/{commissionId} {
+      allow get: if isValidId(commissionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(commissionId)
+        && isSignedIn()
+        && isValidCommissionEntry(incoming())
+        && incoming().id == commissionId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            incoming().userId == request.auth.uid
+            && incoming().type in ['cashback', 'withdrawal']
+          ) || (
+            incoming().type == 'direct'
+            && ('sourceOrderId' in incoming())
+            && isValidId(incoming().sourceOrderId)
+            && existsAfter(/databases/$(database)/documents/orders/$(incoming().sourceOrderId))
+          )
+        );
+      allow update: if isValidId(commissionId)
+        && isAdmin()
+        && isValidCommissionEntry(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(commissionId) && isAdmin();
+    }
+
+    // 6. Push & Activity Notifications
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(notifId)
+        && isSignedIn()
+        && isValidNotificationAlert(incoming())
+        && incoming().id == notifId
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() || incoming().userId == request.auth.uid || (
+            incoming().category in ['commission', 'genealogy']
+          )
+        );
+      allow update: if isValidId(notifId)
+        && isSignedIn()
+        && isValidNotificationAlert(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() || (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          )
+        );
+      allow delete: if isValidId(notifId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // 7. Monthly Analytical Reports
+    match /monthlyReports/{monthKey} {
+      allow get: if isValidId(monthKey) && isSignedIn();
+      allow list: if isSignedIn() && existing().ordersCount >= 0;
+      allow create: if isValidId(monthKey)
+        && isSignedIn()
+        && isValidMonthlyReport(incoming())
+        && incoming().monthKey == monthKey
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(monthKey)
+        && isSignedIn()
+        && isValidMonthlyReport(incoming())
+        && incoming().monthKey == existing().monthKey
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            incoming().productRevenue >= existing().productRevenue
+            && incoming().clinicRevenue >= existing().clinicRevenue
+            && incoming().ordersCount >= existing().ordersCount
+            && incoming().productRevenue <= existing().productRevenue + 1000000
+          )
+        );
+      allow delete: if isValidId(monthKey) && isAdmin();
+    }
+
+    // 8. RBAC Admin Registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().uid == adminId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isBootstrapAdmin();
+    }
+
+    // 9. Direct Commission System Configuration
+    match /systemConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if existing().minPayoutAmount >= 100;
+      allow create: if isValidId(configId)
+        && isAdmin()
+        && isValidSystemConfig(incoming())
+        && incoming().id == configId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId)
+        && isAdmin()
+        && isValidSystemConfig(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // 10. Dynamic Hero Section Slides (Admin Controlled)
+    match /heroSlides/{slideId} {
+      allow get: if isValidId(slideId);
+      allow list: if existing().order >= 0;
+      allow create: if isValidId(slideId)
+        && isAdmin()
+        && isValidHeroSlide(incoming())
+        && incoming().id == slideId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(slideId)
+        && isAdmin()
+        && isValidHeroSlide(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(slideId) && isAdmin();
+    }
+
+    // 11. 10-Level MLM Commission Tiers (Admin Controlled)
+    match /mlmLevels/{levelId} {
+      allow get: if isValidId(levelId);
+      allow list: if existing().level >= 1;
+      allow create: if isValidId(levelId)
+        && isAdmin()
+        && isValidMlmLevel(incoming())
+        && incoming().id == levelId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(levelId)
+        && isAdmin()
+        && isValidMlmLevel(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(levelId) && isAdmin();
+    }
+
+    // 12. Partner Rank & Rewards (Admin Controlled)
+    match /rankRewards/{rankId} {
+      allow get: if isValidId(rankId);
+      allow list: if existing().order >= 1;
+      allow create: if isValidId(rankId)
+        && isAdmin()
+        && isValidRankReward(incoming())
+        && incoming().id == rankId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(rankId)
+        && isAdmin()
+        && isValidRankReward(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(rankId) && isAdmin();
+    }
+  }
+}

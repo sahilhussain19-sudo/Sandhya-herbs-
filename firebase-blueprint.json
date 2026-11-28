@@ -1,0 +1,292 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated clinic patient, MLM distributor, therapist, or administrator profile with wallet and Rupee sales metrics.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["member", "therapist", "admin"] },
+        "memberCode": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "sponsorUid": { "type": "string", "maxLength": 128 },
+        "sponsorCode": { "type": "string", "maxLength": 24 },
+        "rank": { "type": "string", "enum": ["Associate", "Silver", "Gold", "Platinum", "Diamond"] },
+        "walletBalance": { "type": "number" },
+        "totalEarned": { "type": "number" },
+        "directBonus": { "type": "number" },
+        "clinicCashback": { "type": "number" },
+        "personalSales": { "type": "number" },
+        "leftSales": { "type": "number" },
+        "rightSales": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended"] },
+        "language": { "type": "string", "enum": ["en", "hi", "hg"] },
+        "pushEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "memberCode", "rank", "walletBalance", "totalEarned", "status", "createdAt", "updatedAt"]
+    },
+    "GenealogyNode": {
+      "title": "GenealogyNode",
+      "description": "Public network node without PII for real-time referral genealogy tree visualization.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberCode": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rank": { "type": "string", "enum": ["Associate", "Silver", "Gold", "Platinum", "Diamond"] },
+        "sponsorUid": { "type": "string", "maxLength": 128 },
+        "parentNodeId": { "type": "string", "maxLength": 128 },
+        "leg": { "type": "string", "enum": ["root", "left", "right"] },
+        "leftSales": { "type": "number" },
+        "rightSales": { "type": "number" },
+        "personalSales": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended"] },
+        "joinedMonth": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "memberCode", "displayName", "rank", "leg", "leftSales", "rightSales", "personalSales", "status", "createdAt", "updatedAt"]
+    },
+    "CatalogItem": {
+      "title": "CatalogItem",
+      "description": "Physiotherapy clinic treatments and therapeutic health products with direct Rupee commission.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["product", "service"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "titleHi": { "type": "string", "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 280 },
+        "subtitleHi": { "type": "string", "maxLength": 280 },
+        "category": { "type": "string", "maxLength": 64 },
+        "price": { "type": "number" },
+        "directCommission": { "type": "number" },
+        "commissionPct": { "type": "number" },
+        "durationMin": { "type": "number" },
+        "stock": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 120000 },
+        "inStock": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "title", "category", "price", "directCommission", "inStock", "createdAt", "updatedAt"]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "Verified product orders and physiotherapy appointment bookings with gateway payment proof.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberCode": { "type": "string", "maxLength": 24 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "itemType": { "type": "string", "enum": ["product", "service", "mixed"] },
+        "itemsCount": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 300 },
+        "subtotal": { "type": "number" },
+        "directCommission": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["upi", "card", "netbanking", "wallet"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "failed"] },
+        "paymentSignature": { "type": "string", "maxLength": 128 },
+        "gatewayRef": { "type": "string", "maxLength": 128 },
+        "appointmentDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["processing", "confirmed", "completed", "cancelled"] },
+        "monthKey": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "itemType", "itemsCount", "subtotal", "directCommission", "paymentMethod", "paymentStatus", "paymentSignature", "status", "monthKey", "createdAt", "updatedAt"]
+    },
+    "CommissionEntry": {
+      "title": "CommissionEntry",
+      "description": "Ledger entry for direct Rupee referral commissions, clinic cashback, and withdrawals.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceOrderId": { "type": "string", "maxLength": 128 },
+        "sourceMemberCode": { "type": "string", "maxLength": 24 },
+        "type": { "type": "string", "enum": ["direct", "cashback", "withdrawal"] },
+        "amount": { "type": "number" },
+        "description": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["credited", "pending_payout", "paid_out"] },
+        "monthKey": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "type", "amount", "description", "status", "monthKey", "createdAt", "updatedAt"]
+    },
+    "NotificationAlert": {
+      "title": "NotificationAlert",
+      "description": "Real-time activity alerts for earnings, downline joins, clinic appointments, and orders.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "category": { "type": "string", "enum": ["commission", "genealogy", "order", "clinic", "system"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "body", "category", "read", "createdAt"]
+    },
+    "MonthlyReport": {
+      "title": "MonthlyReport",
+      "description": "Aggregated monthly operational and financial analytics for clinic bookings, product sales, and direct commission payouts.",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "minLength": 6, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "label": { "type": "string", "maxLength": 32 },
+        "productRevenue": { "type": "number" },
+        "clinicRevenue": { "type": "number" },
+        "totalCommissionPaid": { "type": "number" },
+        "newMembers": { "type": "number" },
+        "ordersCount": { "type": "number" },
+        "payoutsApproved": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "label", "productRevenue", "clinicRevenue", "totalCommissionPaid", "newMembers", "ordersCount", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted RBAC administrator registry document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Global direct commission percentages and clinic payout parameters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "directRatePct": { "type": "number" },
+        "clinicCashbackPct": { "type": "number" },
+        "minPayoutAmount": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "directRatePct", "clinicCashbackPct", "minPayoutAmount", "updatedAt"]
+    },
+    "HeroSlide": {
+      "title": "HeroSlide",
+      "description": "Admin-managed dynamic hero slider slide with image, multilingual headline, and target route.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "order": { "type": "number" },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 120000 },
+        "tagEn": { "type": "string", "maxLength": 140 },
+        "tagHi": { "type": "string", "maxLength": 140 },
+        "tagHg": { "type": "string", "maxLength": 140 },
+        "titleEn": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "titleHi": { "type": "string", "maxLength": 160 },
+        "titleHg": { "type": "string", "maxLength": 160 },
+        "descEn": { "type": "string", "maxLength": 360 },
+        "descHi": { "type": "string", "maxLength": 360 },
+        "descHg": { "type": "string", "maxLength": 360 },
+        "ctaEn": { "type": "string", "maxLength": 80 },
+        "ctaHi": { "type": "string", "maxLength": 80 },
+        "ctaHg": { "type": "string", "maxLength": 80 },
+        "filterTarget": { "type": "string", "enum": ["service", "product", "tree", "plan"] },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "order", "imageUrl", "titleEn", "ctaEn", "filterTarget", "active", "updatedAt"]
+    },
+    "MlmLevelConfig": {
+      "title": "MlmLevelConfig",
+      "description": "Admin-configurable 10-level direct Rupee commission tier settings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "level": { "type": "number" },
+        "tierLabel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "tierLabelHi": { "type": "string", "maxLength": 120 },
+        "commissionRatePct": { "type": "number" },
+        "unlockRequirement": { "type": "string", "maxLength": 180 },
+        "unlockRequirementHi": { "type": "string", "maxLength": 180 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "level", "tierLabel", "commissionRatePct", "unlockRequirement", "updatedAt"]
+    },
+    "RankReward": {
+      "title": "RankReward",
+      "description": "Admin-managed partner rank thresholds (in Rupee sales) and reward bonuses.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "order": { "type": "number" },
+        "rankName": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "minTeamSales": { "type": "number" },
+        "minDirectReferrals": { "type": "number" },
+        "rewardTitle": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "rewardTitleHi": { "type": "string", "maxLength": 180 },
+        "rewardBonusInr": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "order", "rankName", "minTeamSales", "minDirectReferrals", "rewardTitle", "rewardBonusInr", "active", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private member, therapist, and admin profile records."
+    },
+    "/genealogyNodes/{nodeId}": {
+      "schema": { "$ref": "#/entities/GenealogyNode" },
+      "description": "Non-PII genealogy nodes for real-time tree visualization."
+    },
+    "/catalog/{itemId}": {
+      "schema": { "$ref": "#/entities/CatalogItem" },
+      "description": "Physiotherapy clinic services and product catalog."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Verified product purchases and physiotherapy session bookings."
+    },
+    "/commissions/{commissionId}": {
+      "schema": { "$ref": "#/entities/CommissionEntry" },
+      "description": "Member earnings, cashback, and payout withdrawal ledger."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationAlert" },
+      "description": "Activity notifications and push alerts per user."
+    },
+    "/monthlyReports/{monthKey}": {
+      "schema": { "$ref": "#/entities/MonthlyReport" },
+      "description": "Monthly analytical reporting summaries."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "RBAC administrator role assignments."
+    },
+    "/systemConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "MLM compensation plan and clinic system configuration."
+    },
+    "/heroSlides/{slideId}": {
+      "schema": { "$ref": "#/entities/HeroSlide" },
+      "description": "Admin-controlled dynamic hero slider content."
+    },
+    "/mlmLevels/{levelId}": {
+      "schema": { "$ref": "#/entities/MlmLevelConfig" },
+      "description": "Admin-controlled 10-level direct Rupee commission settings."
+    },
+    "/rankRewards/{rankId}": {
+      "schema": { "$ref": "#/entities/RankReward" },
+      "description": "Admin-controlled partner rank milestones and Rupee/gift rewards."
+    }
+  }
+}

@@ -1,0 +1,49 @@
+import React, { useEffect, useState } from 'react';
+import { Activity } from 'lucide-react';
+
+interface ResilientImageProps {
+  src: string;
+  alt: string;
+  className?: string;
+  fallbackTitle?: string;
+}
+
+export const ResilientImage: React.FC<ResilientImageProps> = ({
+  src,
+  alt,
+  className = '',
+  fallbackTitle,
+}) => {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (failed || !src) {
+    return (
+      <div
+        role="img"
+        aria-label={alt}
+        className={`flex flex-col items-center justify-center bg-gradient-to-br from-[#F1F7ED] to-[#E2EFE0] text-[#14532D] ${className}`}
+      >
+        <Activity className="h-7 w-7 opacity-75" />
+        {fallbackTitle && (
+          <span className="mt-2 px-3 text-center text-xs font-medium text-[#2E4B38] line-clamp-2">
+            {fallbackTitle}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  );
+};

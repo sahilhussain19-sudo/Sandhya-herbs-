@@ -1,0 +1,1464 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Award,
+  BarChart3,
+  Download,
+  Image as ImageIcon,
+  Layers,
+  PackagePlus,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  Users,
+} from 'lucide-react';
+import { useApp } from '../core/AppContext';
+import { formatINR, t } from '../core/i18n';
+import { compressImageFileToDataUrl } from '../core/imageUpload';
+import { PRESET_GALLERY_IMAGES } from '../core/seedData';
+import type { HeroSlide, MemberRank, MlmLevelTier, RankReward, UserRole } from '../core/types';
+
+type AdminTab = 'analytics' | 'hero' | 'catalog' | 'mlm' | 'ranks' | 'rbac';
+
+export const DesktopAdmin: React.FC = () => {
+  const {
+    isAdmin,
+    isStaffOrAdmin,
+    language,
+    monthlyReports,
+    allMembers,
+    allOrders,
+    genealogyNodes,
+    catalog,
+    heroSlides,
+    mlmLevels,
+    rankRewards,
+    commissions,
+    systemConfig,
+    adminUpsertCatalogItem,
+    adminDeleteCatalogItem,
+    adminUpsertHeroSlide,
+    adminDeleteHeroSlide,
+    adminSaveMlmLevels,
+    adminUpsertRankReward,
+    adminDeleteRankReward,
+    adminUpdateMemberRole,
+    adminApprovePayout,
+    adminUpdateSystemConfig,
+    showToast,
+  } = useApp();
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
+  const [hoveredMonth, setHoveredMonth] = useState<string | null>(null);
+
+  // Catalog form state (Add or Edit)
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [catTitle, setCatTitle] = useState('');
+  const [catSubtitle, setCatSubtitle] = useState('');
+  const [catType, setCatType] = useState<'service' | 'product'>('product');
+  const [catCategory, setCatCategory] = useState('Ayurvedic Formulation');
+  const [catPrice, setCatPrice] = useState('1500');
+  const [catCommission, setCatCommission] = useState('200');
+  const [catStock, setCatStock] = useState('50');
+  const [catImageUrl, setCatImageUrl] = useState(PRESET_GALLERY_IMAGES[4].url);
+  const [catInStock, setCatInStock] = useState(true);
+  const [catSaving, setCatSaving] = useState(false);
+
+  // Hero Slide form state (Add or Edit)
+  const [editingSlideId, setEditingSlideId] = useState<string | null>(null);
+  const [slideOrder, setSlideOrder] = useState('1');
+  const [slideTitleEn, setSlideTitleEn] = useState('');
+  const [slideTitleHi, setSlideTitleHi] = useState('');
+  const [slideTagEn, setSlideTagEn] = useState('Physiotherapy + Ayurveda');
+  const [slideDescEn, setSlideDescEn] = useState('');
+  const [slideCtaEn, setSlideCtaEn] = useState('Book Physiotherapy Session');
+  const [slideImageUrl, setSlideImageUrl] = useState(PRESET_GALLERY_IMAGES[0].url);
+  const [slideTarget, setSlideTarget] = useState<HeroSlide['filterTarget']>('service');
+  const [slideActive, setSlideActive] = useState(true);
+  const [slideSaving, setSlideSaving] = useState(false);
+
+  // MLM System Config & 10-Level Rates state
+  const [directPct, setDirectPct] = useState(String(systemConfig.directRatePct));
+  const [cashbackPct, setCashbackPct] = useState(String(systemConfig.clinicCashbackPct));
+  const [minPayout, setMinPayout] = useState(String(systemConfig.minPayoutAmount));
+  const [cfgSaving, setCfgSaving] = useState(false);
+
+  const [levelDrafts, setLevelDrafts] = useState<MlmLevelTier[]>(mlmLevels);
+  const [levelsSaving, setLevelsSaving] = useState(false);
+
+  useEffect(() => {
+    setLevelDrafts(mlmLevels);
+  }, [mlmLevels]);
+
+  useEffect(() => {
+    setDirectPct(String(systemConfig.directRatePct));
+    setCashbackPct(String(systemConfig.clinicCashbackPct));
+    setMinPayout(String(systemConfig.minPayoutAmount));
+  }, [systemConfig]);
+
+  // Rank & Reward form state
+  const [editingRankId, setEditingRankId] = useState<string | null>(null);
+  const [rankOrder, setRankOrder] = useState('6');
+  const [rankName, setRankName] = useState('');
+  const [rankTeamSales, setRankTeamSales] = useState('50000');
+  const [rankDirectRefs, setRankDirectRefs] = useState('5');
+  const [rankRewardTitle, setRankRewardTitle] = useState('');
+  const [rankBonusInr, setRankBonusInr] = useState('5000');
+  const [rankActive, setRankActive] = useState(true);
+  const [rankSaving, setRankSaving] = useState(false);
+
+  const totals = useMemo(() => {
+    return monthlyReports.reduce(
+      (acc, r) => ({
+        productRev: acc.productRev + r.productRevenue,
+        clinicRev: acc.clinicRev + r.clinicRevenue,
+        commissions: acc.commissions + r.totalCommissionPaid,
+        orders: acc.orders + r.ordersCount,
+        members: acc.members + r.newMembers,
+      }),
+      { productRev: 0, clinicRev: 0, commissions: 0, orders: 0, members: 0 },
+    );
+  }, [monthlyReports]);
+
+  const maxChartVal = useMemo(() => {
+    let max = 100000;
+    for (const r of monthlyReports) {
+      max = Math.max(max, r.productRevenue, r.clinicRevenue, r.totalCommissionPaid);
+    }
+    return max;
+  }, [monthlyReports]);
+
+  if (!isStaffOrAdmin) {
+    return (
+      <div className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-10 text-center">
+        <ShieldCheck className="mx-auto h-8 w-8 text-[#5A7261]" />
+        <h2 className="mt-3 text-lg font-semibold text-[#0F2417]">Restricted Admin &amp; Staff Console</h2>
+        <p className="mx-auto mt-1 max-w-md text-sm text-[#43594A]">
+          Role-Based Access Control (RBAC) requires an Administrator or Therapist account to access system management and website controls.
+        </p>
+      </div>
+    );
+  }
+
+  const handleExportCsv = () => {
+    const header = [
+      'MonthKey',
+      'Label',
+      'ProductRevenueINR',
+      'ClinicRevenueINR',
+      'TotalCommissionPaidINR',
+      'NewMembers',
+      'OrdersCount',
+      'PayoutsApproved',
+    ].join(',');
+    const rows = monthlyReports.map((r) =>
+      [
+        r.monthKey,
+        `"${r.label}"`,
+        r.productRevenue,
+        r.clinicRevenue,
+        r.totalCommissionPaid,
+        r.newMembers,
+        r.ordersCount,
+        r.payoutsApproved,
+      ].join(','),
+    );
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sandhya-herbs-monthly-analytics.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleUploadImage = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    onResult: (url: string) => void,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      onResult(dataUrl);
+      showToast('Image compressed and ready to save.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to process image.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const resetCatalogForm = () => {
+    setEditingCatId(null);
+    setCatTitle('');
+    setCatSubtitle('');
+    setCatType('product');
+    setCatCategory('Ayurvedic Formulation');
+    setCatPrice('1500');
+    setCatCommission('200');
+    setCatStock('50');
+    setCatImageUrl(PRESET_GALLERY_IMAGES[4].url);
+    setCatInStock(true);
+  };
+
+  const startEditCatalog = (itemId: string) => {
+    const found = catalog.find((c) => c.id === itemId);
+    if (!found) return;
+    setEditingCatId(found.id);
+    setCatTitle(found.title);
+    setCatSubtitle(found.subtitle || '');
+    setCatType(found.type);
+    setCatCategory(found.category);
+    setCatPrice(String(found.price));
+    setCatCommission(String(found.directCommission));
+    setCatStock(String(found.stock));
+    setCatImageUrl(found.imageUrl);
+    setCatInStock(found.inStock);
+  };
+
+  const handleSaveCatalog = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!catTitle.trim()) return;
+    setCatSaving(true);
+    try {
+      const id = editingCatId || `${catType === 'service' ? 'svc' : 'prd'}-${Date.now()}`;
+      const commAmt = Math.max(0, Number(catCommission) || 0);
+      await adminUpsertCatalogItem({
+        id,
+        type: catType,
+        title: catTitle.trim(),
+        subtitle: catSubtitle.trim() || `${catCategory} offering with ₹${commAmt} direct commission.`,
+        category: catCategory.trim(),
+        price: Math.max(1, Number(catPrice) || 100),
+        directCommission: commAmt,
+        durationMin: catType === 'service' ? 40 : 0,
+        stock: Math.max(0, Number(catStock) || 0),
+        imageUrl: catImageUrl.trim() || PRESET_GALLERY_IMAGES[4].url,
+        inStock: catInStock,
+      });
+      resetCatalogForm();
+    } finally {
+      setCatSaving(false);
+    }
+  };
+
+  const resetHeroForm = () => {
+    setEditingSlideId(null);
+    setSlideOrder(String(heroSlides.length + 1));
+    setSlideTitleEn('');
+    setSlideTitleHi('');
+    setSlideTagEn('Physiotherapy + Ayurveda');
+    setSlideDescEn('');
+    setSlideCtaEn('Book Physiotherapy Session');
+    setSlideImageUrl(PRESET_GALLERY_IMAGES[0].url);
+    setSlideTarget('service');
+    setSlideActive(true);
+  };
+
+  const startEditSlide = (slide: HeroSlide) => {
+    setEditingSlideId(slide.id);
+    setSlideOrder(String(slide.order));
+    setSlideTitleEn(slide.titleEn);
+    setSlideTitleHi(slide.titleHi);
+    setSlideTagEn(slide.tagEn);
+    setSlideDescEn(slide.descEn);
+    setSlideCtaEn(slide.ctaEn);
+    setSlideImageUrl(slide.imageUrl);
+    setSlideTarget(slide.filterTarget);
+    setSlideActive(slide.active);
+  };
+
+  const handleSaveSlide = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!slideTitleEn.trim()) return;
+    setSlideSaving(true);
+    try {
+      const id = editingSlideId || `slide-${Date.now()}`;
+      const existing = heroSlides.find((s) => s.id === editingSlideId);
+      await adminUpsertHeroSlide({
+        id,
+        order: Math.max(0, Number(slideOrder) || 1),
+        imageUrl: slideImageUrl.trim() || PRESET_GALLERY_IMAGES[0].url,
+        tagEn: slideTagEn.trim() || 'Sandhya Herbs Wellness',
+        tagHi: existing?.tagHi || slideTagEn.trim(),
+        tagHg: existing?.tagHg || slideTagEn.trim(),
+        titleEn: slideTitleEn.trim(),
+        titleHi: slideTitleHi.trim() || slideTitleEn.trim(),
+        titleHg: existing?.titleHg || slideTitleEn.trim(),
+        descEn: slideDescEn.trim() || 'Expert physiotherapy & authentic herbal wellness formulations.',
+        descHi: existing?.descHi || slideDescEn.trim(),
+        descHg: existing?.descHg || slideDescEn.trim(),
+        ctaEn: slideCtaEn.trim() || 'Explore Offerings',
+        ctaHi: existing?.ctaHi || slideCtaEn.trim(),
+        ctaHg: existing?.ctaHg || slideCtaEn.trim(),
+        filterTarget: slideTarget,
+        active: slideActive,
+      });
+      resetHeroForm();
+    } finally {
+      setSlideSaving(false);
+    }
+  };
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCfgSaving(true);
+    try {
+      await adminUpdateSystemConfig({
+        directRatePct: Number(directPct),
+        clinicCashbackPct: Number(cashbackPct),
+        minPayoutAmount: Number(minPayout),
+      });
+    } finally {
+      setCfgSaving(false);
+    }
+  };
+
+  const handleLevelDraftChange = (levelNum: number, field: keyof MlmLevelTier, value: string | number) => {
+    setLevelDrafts((prev) =>
+      prev.map((lvl) => (lvl.level === levelNum ? { ...lvl, [field]: value } : lvl)),
+    );
+  };
+
+  const handleSaveAllLevels = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLevelsSaving(true);
+    try {
+      await adminSaveMlmLevels(levelDrafts);
+    } finally {
+      setLevelsSaving(false);
+    }
+  };
+
+  const resetRankForm = () => {
+    setEditingRankId(null);
+    setRankOrder(String(rankRewards.length + 1));
+    setRankName('');
+    setRankTeamSales('50000');
+    setRankDirectRefs('5');
+    setRankRewardTitle('');
+    setRankBonusInr('5000');
+    setRankActive(true);
+  };
+
+  const startEditRank = (rk: RankReward) => {
+    setEditingRankId(rk.id);
+    setRankOrder(String(rk.order));
+    setRankName(rk.rankName);
+    setRankTeamSales(String(rk.minTeamSales));
+    setRankDirectRefs(String(rk.minDirectReferrals));
+    setRankRewardTitle(rk.rewardTitle);
+    setRankBonusInr(String(rk.rewardBonusInr));
+    setRankActive(rk.active);
+  };
+
+  const handleSaveRank = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rankName.trim() || !rankRewardTitle.trim()) return;
+    setRankSaving(true);
+    try {
+      const id = editingRankId || `rank-${Date.now()}`;
+      await adminUpsertRankReward({
+        id,
+        order: Math.max(1, Number(rankOrder) || 1),
+        rankName: rankName.trim(),
+        minTeamSales: Math.max(0, Number(rankTeamSales) || 0),
+        minDirectReferrals: Math.max(0, Number(rankDirectRefs) || 0),
+        rewardTitle: rankRewardTitle.trim(),
+        rewardTitleHi: rankRewardTitle.trim(),
+        rewardBonusInr: Math.max(0, Number(rankBonusInr) || 0),
+        active: rankActive,
+      });
+      resetRankForm();
+    } finally {
+      setRankSaving(false);
+    }
+  };
+
+  const pendingWithdrawals = commissions.filter((c) => c.type === 'withdrawal' && c.status === 'pending_payout');
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Admin Control Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">
+        <div>
+          <h2 className="text-lg font-bold text-[#0F2417]">{t(language, 'adminPanel')}</h2>
+          <p className="text-xs text-[#43594A]">
+            Full website CMS &amp; MLM control <span aria-hidden="true">·</span>{' '}
+            {isAdmin ? 'Super Admin' : 'Clinic Therapist'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#DCE7D6] p-1">
+          {(
+            [
+              { id: 'analytics', label: 'Reports', icon: BarChart3 },
+              { id: 'hero', label: 'Hero Slider', icon: ImageIcon },
+              { id: 'catalog', label: 'Products & Price', icon: PackagePlus },
+              { id: 'mlm', label: 'MLM & 10-Levels', icon: Layers },
+              { id: 'ranks', label: 'Rank Rewards', icon: Award },
+              { id: 'rbac', label: 'Members RBAC', icon: Users },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === tab.id
+                    ? 'bg-[#14532D] text-white shadow-xs'
+                    : 'text-[#2E4B38] hover:text-[#0F2417]'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* TAB 1: MONTHLY ANALYTICS */}
+      {activeTab === 'analytics' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-5">
+              <p className="text-xs text-[#43594A]">Product Revenue (6M)</p>
+              <p className="mt-1 font-mono text-2xl font-semibold text-[#0F2417] tabular-nums">
+                {formatINR(totals.productRev)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-5">
+              <p className="text-xs text-[#43594A]">Clinic Revenue (6M)</p>
+              <p className="mt-1 font-mono text-2xl font-semibold text-[#14532D] tabular-nums">
+                {formatINR(totals.clinicRev)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-5">
+              <p className="text-xs text-[#43594A]">Commissions Disbursed</p>
+              <p className="mt-1 font-mono text-2xl font-semibold text-[#0F2417] tabular-nums">
+                {formatINR(totals.commissions)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-5">
+              <p className="text-xs text-[#43594A]">Verified Orders &amp; New Partners</p>
+              <p className="mt-1 font-mono text-2xl font-semibold text-[#0F2417] tabular-nums">
+                {totals.orders} / +{totals.members}
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h3 className="text-base font-semibold text-[#0F2417]">{t(language, 'monthlyAnalytics')}</h3>
+                <p className="text-xs text-[#43594A]">
+                  Product Sales vs Clinic Bookings vs Direct Commission Payouts
+                </p>
+              </div>
+              <div className="flex items-center gap-4 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-[#2E4B38]">
+                  <span className="h-2.5 w-2.5 rounded-xs bg-[#0B311A]" /> Product
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[#2E4B38]">
+                  <span className="h-2.5 w-2.5 rounded-xs bg-[#166534]" /> Clinic
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[#2E4B38]">
+                  <span className="h-2.5 w-2.5 rounded-xs bg-[#D99B16]" /> Commission
+                </span>
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-1.5 font-medium text-[#2E4B38] hover:bg-[#DCE7D6]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {t(language, 'exportCsv')}
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-6 overflow-x-auto">
+              <svg viewBox="0 0 720 240" className="h-60 w-full min-w-[540px]">
+                {[0.25, 0.5, 0.75, 1].map((step) => {
+                  const y = 200 - step * 170;
+                  return (
+                    <g key={step}>
+                      <line x1="56" y1={y} x2="700" y2={y} stroke="#DCE6D8" strokeDasharray="3 3" />
+                      <text x="4" y={y + 4} className="fill-[#6B8573] text-[10px] font-mono">
+                        {Math.round((maxChartVal * step) / 1000)}k
+                      </text>
+                    </g>
+                  );
+                })}
+                {monthlyReports.map((rep, idx) => {
+                  const groupX = 76 + idx * 104;
+                  const pHeight = Math.max(4, (rep.productRevenue / maxChartVal) * 170);
+                  const cHeight = Math.max(4, (rep.clinicRevenue / maxChartVal) * 170);
+                  const mHeight = Math.max(4, (rep.totalCommissionPaid / maxChartVal) * 170);
+                  const isHover = hoveredMonth === rep.monthKey;
+
+                  return (
+                    <g
+                      key={rep.monthKey}
+                      onMouseEnter={() => setHoveredMonth(rep.monthKey)}
+                      onMouseLeave={() => setHoveredMonth(null)}
+                      className="cursor-pointer"
+                    >
+                      <rect
+                        x={groupX}
+                        y={200 - pHeight}
+                        width="20"
+                        height={pHeight}
+                        rx="3"
+                        fill={isHover ? '#071F10' : '#0B311A'}
+                      />
+                      <rect
+                        x={groupX + 24}
+                        y={200 - cHeight}
+                        width="20"
+                        height={cHeight}
+                        rx="3"
+                        fill={isHover ? '#14532D' : '#166534'}
+                      />
+                      <rect
+                        x={groupX + 48}
+                        y={200 - mHeight}
+                        width="20"
+                        height={mHeight}
+                        rx="3"
+                        fill="#D99B16"
+                      />
+                      <text x={groupX + 34} y="222" textAnchor="middle" className="fill-[#43594A] text-[11px]">
+                        {rep.label}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+
+            <div className="mt-6 overflow-x-auto border-t border-[#DCE6D6] pt-4">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#C7D7C0] text-xs text-[#43594A]">
+                    <th className="py-2 font-medium">Month</th>
+                    <th className="py-2 text-right font-medium">Product Sales</th>
+                    <th className="py-2 text-right font-medium">Clinic Revenue</th>
+                    <th className="py-2 text-right font-medium">Commissions</th>
+                    <th className="py-2 text-right font-medium">New Members</th>
+                    <th className="py-2 text-right font-medium">Orders</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#DCE6D6]">
+                  {monthlyReports.map((r) => (
+                    <tr key={r.monthKey} className="hover:bg-[#E9F0E4]">
+                      <td className="py-2.5 text-xs font-semibold text-[#0F2417]">{r.label}</td>
+                      <td className="py-2.5 text-right font-mono text-xs text-[#2E4B38] tabular-nums">
+                        {formatINR(r.productRevenue)}
+                      </td>
+                      <td className="py-2.5 text-right font-mono text-xs text-[#14532D] tabular-nums">
+                        {formatINR(r.clinicRevenue)}
+                      </td>
+                      <td className="py-2.5 text-right font-mono text-xs text-amber-700 tabular-nums">
+                        {formatINR(r.totalCommissionPaid)}
+                      </td>
+                      <td className="py-2.5 text-right font-mono text-xs text-[#2E4B38] tabular-nums">
+                        +{r.newMembers}
+                      </td>
+                      <td className="py-2.5 text-right font-mono text-xs text-[#0F2417] tabular-nums">
+                        {r.ordersCount}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: HERO SECTION MANAGER */}
+      {activeTab === 'hero' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-5 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-[#0F2417]">
+                {editingSlideId ? 'Edit Hero Slide' : 'Add New Hero Slide'}
+              </h3>
+              {editingSlideId && (
+                <button
+                  type="button"
+                  onClick={resetHeroForm}
+                  className="text-xs font-semibold text-[#14532D] hover:underline"
+                >
+                  + New Slide
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveSlide} className="mt-4 space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Slide Order</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="50"
+                    value={slideOrder}
+                    onChange={(e) => setSlideOrder(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">CTA Target</label>
+                  <select
+                    value={slideTarget}
+                    onChange={(e) => setSlideTarget(e.target.value as HeroSlide['filterTarget'])}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                  >
+                    <option value="service">Clinic Sessions</option>
+                    <option value="product">Products Shop</option>
+                    <option value="plan">10-Level MLM Plan</option>
+                    <option value="tree">Genealogy Tree</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#2E4B38]">Headline (English)</label>
+                <input
+                  type="text"
+                  value={slideTitleEn}
+                  onChange={(e) => setSlideTitleEn(e.target.value)}
+                  placeholder="e.g. Ayurvedic Joint & Spine Relief"
+                  className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#2E4B38]">Headline (Hindi)</label>
+                <input
+                  type="text"
+                  value={slideTitleHi}
+                  onChange={(e) => setSlideTitleHi(e.target.value)}
+                  placeholder="हिन्दी शीर्षक (वैकल्पिक)"
+                  className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Badge / Tagline</label>
+                  <input
+                    type="text"
+                    value={slideTagEn}
+                    onChange={(e) => setSlideTagEn(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">CTA Button Label</label>
+                  <input
+                    type="text"
+                    value={slideCtaEn}
+                    onChange={(e) => setSlideCtaEn(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#2E4B38]">Subtitle Description</label>
+                <textarea
+                  rows={2}
+                  value={slideDescEn}
+                  onChange={(e) => setSlideDescEn(e.target.value)}
+                  placeholder="Short description shown on hero banner..."
+                  className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                />
+              </div>
+
+              {/* Hero Image Upload + URL + Preset */}
+              <div>
+                <label className="block text-xs font-medium text-[#2E4B38]">Hero Banner Image</label>
+                <div className="mt-1.5 flex items-center gap-3">
+                  <img
+                    src={slideImageUrl}
+                    alt="Hero slide preview"
+                    referrerPolicy="no-referrer"
+                    className="h-14 w-24 shrink-0 rounded-lg border border-[#C7D7C0] object-cover bg-[#E9F0E4]"
+                  />
+                  <div className="flex-1 space-y-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-1.5 text-xs font-semibold text-[#14532D] hover:bg-[#DCE7D6]">
+                      <Upload className="h-3.5 w-3.5" />
+                      Upload Photo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleUploadImage(e, setSlideImageUrl)}
+                      />
+                    </label>
+                    <select
+                      value=""
+                      onChange={(e) => e.target.value && setSlideImageUrl(e.target.value)}
+                      className="block w-full rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1 text-xs"
+                    >
+                      <option value="">Or pick preset gallery photo...</option>
+                      {PRESET_GALLERY_IMAGES.map((img) => (
+                        <option key={img.url} value={img.url}>
+                          {img.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={slideImageUrl}
+                  onChange={(e) => setSlideImageUrl(e.target.value)}
+                  placeholder="Paste image URL or upload above"
+                  className="mt-1.5 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-1.5 font-mono text-xs"
+                  required
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-medium text-[#0F2417]">
+                <input
+                  type="checkbox"
+                  checked={slideActive}
+                  onChange={(e) => setSlideActive(e.target.checked)}
+                  className="h-4 w-4 rounded border-[#C7D7C0] text-[#14532D]"
+                />
+                Slide visible on public homepage
+              </label>
+
+              <button
+                type="submit"
+                disabled={!isAdmin || slideSaving}
+                className="w-full rounded-xl bg-[#14532D] py-2.5 text-sm font-medium text-white hover:bg-[#0F3F22] disabled:opacity-50"
+              >
+                {slideSaving ? 'Saving Slide...' : editingSlideId ? 'Update Hero Slide' : 'Publish Hero Slide'}
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-7 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+            <h3 className="text-base font-semibold text-[#0F2417]">
+              Live Hero Slider Banners ({heroSlides.length})
+            </h3>
+            <div className="mt-4 divide-y divide-[#DCE6D6]">
+              {heroSlides.map((slide) => (
+                <div key={slide.id} className="flex items-center justify-between gap-4 py-3.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <img
+                      src={slide.imageUrl}
+                      alt={slide.titleEn}
+                      referrerPolicy="no-referrer"
+                      className="h-14 w-24 shrink-0 rounded-lg border border-[#C7D7C0] object-cover bg-[#E9F0E4]"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#0F2417]">
+                        #{slide.order} · {slide.titleEn}
+                      </p>
+                      <p className="truncate text-xs text-[#43594A]">
+                        CTA: {slide.ctaEn} · Target: {slide.filterTarget} ·{' '}
+                        <span className={slide.active ? 'text-[#166534] font-semibold' : 'text-amber-700'}>
+                          {slide.active ? 'Active' : 'Hidden'}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startEditSlide(slide)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 py-1.5 text-xs font-medium text-[#0F2417] hover:bg-[#E9F0E4]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isAdmin || heroSlides.length <= 1}
+                      onClick={() => adminDeleteHeroSlide(slide.id)}
+                      aria-label="Delete slide"
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: PRODUCTS & SERVICES CATALOG WITH IMAGE, PRICE, COMMISSION */}
+      {activeTab === 'catalog' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-5 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-[#0F2417]">
+                {editingCatId ? 'Edit Product / Clinic Service' : 'Add Product or Service'}
+              </h3>
+              {editingCatId && (
+                <button
+                  type="button"
+                  onClick={resetCatalogForm}
+                  className="text-xs font-semibold text-[#14532D] hover:underline"
+                >
+                  + Add New
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveCatalog} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-[#2E4B38]">Product / Service Name</label>
+                <input
+                  type="text"
+                  value={catTitle}
+                  onChange={(e) => setCatTitle(e.target.value)}
+                  placeholder="e.g. Sandhya Herbs Ashwagandha Joint Oil"
+                  className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#2E4B38]">Description</label>
+                <input
+                  type="text"
+                  value={catSubtitle}
+                  onChange={(e) => setCatSubtitle(e.target.value)}
+                  placeholder="Short clinical or herbal formulation details"
+                  className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Type</label>
+                  <select
+                    value={catType}
+                    onChange={(e) => setCatType(e.target.value as 'service' | 'product')}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                  >
+                    <option value="product">Herbal / Therapy Product</option>
+                    <option value="service">Clinic Service</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Category</label>
+                  <input
+                    type="text"
+                    value={catCategory}
+                    onChange={(e) => setCatCategory(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Price (₹)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={catPrice}
+                    onChange={(e) => setCatPrice(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 font-mono text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Direct Comm (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={catCommission}
+                    onChange={(e) => setCatCommission(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 font-mono text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Stock Qty</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={catStock}
+                    onChange={(e) => setCatStock(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 font-mono text-sm"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Product Image Upload + URL + Preset */}
+              <div>
+                <label className="block text-xs font-medium text-[#2E4B38]">Product Image</label>
+                <div className="mt-1.5 flex items-center gap-3">
+                  <img
+                    src={catImageUrl}
+                    alt="Product preview"
+                    referrerPolicy="no-referrer"
+                    className="h-14 w-16 shrink-0 rounded-lg border border-[#C7D7C0] object-cover bg-[#E9F0E4]"
+                  />
+                  <div className="flex-1 space-y-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-1.5 text-xs font-semibold text-[#14532D] hover:bg-[#DCE7D6]">
+                      <Upload className="h-3.5 w-3.5" />
+                      Upload Image
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleUploadImage(e, setCatImageUrl)}
+                      />
+                    </label>
+                    <select
+                      value=""
+                      onChange={(e) => e.target.value && setCatImageUrl(e.target.value)}
+                      className="block w-full rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1 text-xs"
+                    >
+                      <option value="">Or choose preset image...</option>
+                      {PRESET_GALLERY_IMAGES.map((img) => (
+                        <option key={img.url} value={img.url}>
+                          {img.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={catImageUrl}
+                  onChange={(e) => setCatImageUrl(e.target.value)}
+                  placeholder="Paste image URL or upload file"
+                  className="mt-1.5 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-1.5 font-mono text-xs"
+                  required
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-medium text-[#0F2417]">
+                <input
+                  type="checkbox"
+                  checked={catInStock}
+                  onChange={(e) => setCatInStock(e.target.checked)}
+                  className="h-4 w-4 rounded border-[#C7D7C0] text-[#14532D]"
+                />
+                Available &amp; in stock on storefront
+              </label>
+
+              <button
+                type="submit"
+                disabled={!isAdmin || catSaving}
+                className="w-full rounded-xl bg-[#14532D] py-2.5 text-sm font-medium text-white hover:bg-[#0F3F22] disabled:opacity-50"
+              >
+                {catSaving ? 'Saving...' : editingCatId ? 'Update Product / Service' : 'Add to Live Storefront'}
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-7 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+            <h3 className="text-base font-semibold text-[#0F2417]">Active Catalog ({catalog.length})</h3>
+            <div className="mt-4 divide-y divide-[#DCE6D6]">
+              {catalog.map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-3 py-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      className="h-12 w-12 shrink-0 rounded-lg border border-[#C7D7C0] object-cover bg-[#E9F0E4]"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#0F2417]">{item.title}</p>
+                      <p className="truncate text-xs text-[#43594A]">
+                        {item.type} · {item.category} · Price:{' '}
+                        <span className="font-mono font-semibold text-[#0F2417]">
+                          {formatINR(item.price)}
+                        </span>{' '}
+                        · Comm:{' '}
+                        <span className="font-mono font-semibold text-[#166534]">
+                          +{formatINR(item.directCommission)}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startEditCatalog(item.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 py-1.5 text-xs font-medium text-[#0F2417] hover:bg-[#E9F0E4]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isAdmin}
+                      onClick={() => adminDeleteCatalogItem(item.id)}
+                      aria-label="Delete item"
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: MLM GLOBAL SETTINGS, 10-LEVEL COMMISSION EDITOR & PAYOUTS */}
+      {activeTab === 'mlm' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-5 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+              <h3 className="text-base font-semibold text-[#0F2417]">Global MLM &amp; Payout Settings</h3>
+              <form onSubmit={handleSaveConfig} className="mt-4 space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#2E4B38]">Default Direct Rate (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="40"
+                      value={directPct}
+                      onChange={(e) => setDirectPct(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2 font-mono text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#2E4B38]">Clinic Cashback (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="25"
+                      value={cashbackPct}
+                      onChange={(e) => setCashbackPct(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2 font-mono text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Min Payout (₹)</label>
+                  <input
+                    type="number"
+                    min="100"
+                    max="50000"
+                    value={minPayout}
+                    onChange={(e) => setMinPayout(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={!isAdmin || cfgSaving}
+                  className="w-full rounded-xl bg-[#0B311A] py-2.5 text-sm font-medium text-white hover:bg-[#14532D] disabled:opacity-50"
+                >
+                  {cfgSaving ? 'Updating...' : 'Save Global MLM Settings'}
+                </button>
+              </form>
+            </div>
+
+            <div className="lg:col-span-7 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+              <h3 className="text-base font-semibold text-[#0F2417]">
+                Pending Payout Approvals &amp; Recent Orders ({allOrders.length})
+              </h3>
+              {pendingWithdrawals.length === 0 ? (
+                <p className="mt-3 text-sm text-[#43594A]">No pending payout requests in queue.</p>
+              ) : (
+                <div className="mt-4 space-y-2">
+                  {pendingWithdrawals.map((w) => (
+                    <div
+                      key={w.id}
+                      className="flex items-center justify-between rounded-xl border border-[#C7D7C0] bg-[#E9F0E4] p-3"
+                    >
+                      <div>
+                        <p className="text-sm font-medium text-[#0F2417]">{w.description}</p>
+                        <p className="font-mono text-xs text-[#43594A]">{formatINR(w.amount)}</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!isAdmin}
+                        onClick={() => adminApprovePayout(w.id)}
+                        className="rounded-lg bg-[#14532D] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0F3F22]"
+                      >
+                        Approve Settlement
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {allOrders.length > 0 && (
+                <div className="mt-5 border-t border-[#EDF3EA] pt-4">
+                  <p className="text-xs font-medium text-[#43594A]">Latest Verified Orders</p>
+                  <div className="mt-2 divide-y divide-[#EDF3EA]">
+                    {allOrders.slice(0, 5).map((o) => (
+                      <div key={o.id} className="flex items-center justify-between py-2 text-xs">
+                        <span className="text-[#0F2417]">
+                          {o.customerName} ({o.memberCode}) · {o.gatewayRef}
+                        </span>
+                        <span className="font-mono font-semibold text-[#14532D] tabular-nums">
+                          {formatINR(o.subtotal)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 10-Level Commission Editor */}
+          <form onSubmit={handleSaveAllLevels} className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE6D6] pb-4">
+              <div>
+                <h3 className="text-base font-semibold text-[#0F2417]">
+                  10-Level Direct Rupee Commission Settings
+                </h3>
+                <p className="text-xs text-[#43594A]">
+                  Edit tier names, commission percentages, and unlock targets across all 10 levels (updates live MLM chart immediately).
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={!isAdmin || levelsSaving}
+                className="rounded-xl bg-[#14532D] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
+              >
+                {levelsSaving ? 'Saving 10 Levels...' : 'Save All 10 Levels'}
+              </button>
+            </div>
+
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#C7D7C0] text-xs text-[#43594A]">
+                    <th className="py-2 font-medium">Level</th>
+                    <th className="py-2 font-medium">Tier Label</th>
+                    <th className="py-2 font-medium">Rate (%)</th>
+                    <th className="py-2 font-medium">Unlock Requirement (₹)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#DCE6D6]">
+                  {levelDrafts.map((lvl) => (
+                    <tr key={lvl.level}>
+                      <td className="py-2.5 font-mono text-xs font-bold text-[#14532D] whitespace-nowrap">
+                        Level {lvl.level}
+                      </td>
+                      <td className="py-2 pr-3">
+                        <input
+                          type="text"
+                          value={lvl.tierLabel}
+                          onChange={(e) => handleLevelDraftChange(lvl.level, 'tierLabel', e.target.value)}
+                          className="w-full min-w-[180px] rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1.5 text-xs"
+                        />
+                      </td>
+                      <td className="py-2 pr-3">
+                        <input
+                          type="number"
+                          step="0.25"
+                          min="0"
+                          max="50"
+                          value={lvl.commissionRatePct}
+                          onChange={(e) =>
+                            handleLevelDraftChange(lvl.level, 'commissionRatePct', Number(e.target.value))
+                          }
+                          className="w-24 rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1.5 font-mono text-xs tabular-nums"
+                        />
+                      </td>
+                      <td className="py-2">
+                        <input
+                          type="text"
+                          value={lvl.unlockRequirement}
+                          onChange={(e) =>
+                            handleLevelDraftChange(lvl.level, 'unlockRequirement', e.target.value)
+                          }
+                          className="w-full min-w-[220px] rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1.5 text-xs"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 5: RANK & REWARDS MANAGER */}
+      {activeTab === 'ranks' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-5 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-[#0F2417]">
+                {editingRankId ? 'Edit Rank Reward' : 'Add Partner Rank Reward'}
+              </h3>
+              {editingRankId && (
+                <button
+                  type="button"
+                  onClick={resetRankForm}
+                  className="text-xs font-semibold text-[#14532D] hover:underline"
+                >
+                  + New Rank
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveRank} className="mt-4 space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Rank Order</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="50"
+                    value={rankOrder}
+                    onChange={(e) => setRankOrder(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Rank Name</label>
+                  <input
+                    type="text"
+                    value={rankName}
+                    onChange={(e) => setRankName(e.target.value)}
+                    placeholder="e.g. Emerald"
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Team Sales Target (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={rankTeamSales}
+                    onChange={(e) => setRankTeamSales(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 font-mono text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#2E4B38]">Min Direct Referrals</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={rankDirectRefs}
+                    onChange={(e) => setRankDirectRefs(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 font-mono text-sm"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#2E4B38]">Reward Title / Gift</label>
+                <input
+                  type="text"
+                  value={rankRewardTitle}
+                  onChange={(e) => setRankRewardTitle(e.target.value)}
+                  placeholder="e.g. ₹15,000 Cash Bonus + Wellness Trip"
+                  className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#2E4B38]">Cash Bonus Amount (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={rankBonusInr}
+                  onChange={(e) => setRankBonusInr(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 py-2 font-mono text-sm"
+                  required
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-medium text-[#0F2417]">
+                <input
+                  type="checkbox"
+                  checked={rankActive}
+                  onChange={(e) => setRankActive(e.target.checked)}
+                  className="h-4 w-4 rounded border-[#C7D7C0] text-[#14532D]"
+                />
+                Rank visible in public MLM Plan
+              </label>
+
+              <button
+                type="submit"
+                disabled={!isAdmin || rankSaving}
+                className="w-full rounded-xl bg-[#14532D] py-2.5 text-sm font-medium text-white hover:bg-[#0F3F22] disabled:opacity-50"
+              >
+                {rankSaving ? 'Saving...' : editingRankId ? 'Update Rank Reward' : 'Add Rank Reward'}
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-7 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+            <h3 className="text-base font-semibold text-[#0F2417]">
+              Partner Rank Milestones &amp; Rewards ({rankRewards.length})
+            </h3>
+            <div className="mt-4 divide-y divide-[#DCE6D6]">
+              {rankRewards.map((rk) => (
+                <div key={rk.id} className="flex items-center justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#14532D]">
+                      #{rk.order} · {rk.rankName}
+                    </p>
+                    <p className="text-xs text-[#0F2417]">{rk.rewardTitle}</p>
+                    <p className="font-mono text-[11px] text-[#43594A]">
+                      Team Sales: {formatINR(rk.minTeamSales)} · Directs: {rk.minDirectReferrals} · Bonus:{' '}
+                      {formatINR(rk.rewardBonusInr)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startEditRank(rk)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 py-1.5 text-xs font-medium text-[#0F2417] hover:bg-[#E9F0E4]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isAdmin || rankRewards.length <= 1}
+                      onClick={() => adminDeleteRankReward(rk.id)}
+                      aria-label="Delete rank"
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: MEMBERS RBAC & RANK ASSIGNMENT */}
+      {activeTab === 'rbac' && (
+        <div className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+          <h3 className="text-base font-semibold text-[#0F2417]">
+            Member Directory, Rank Assignment &amp; Role-Based Access Control
+          </h3>
+          <p className="mt-1 text-xs text-[#43594A]">
+            Assign Partner Rank, Therapist/Admin permissions, and account status.
+          </p>
+
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-[#C7D7C0] text-xs text-[#43594A]">
+                  <th className="py-2 font-medium">Partner</th>
+                  <th className="py-2 font-medium">Code</th>
+                  <th className="py-2 font-medium">Rank</th>
+                  <th className="py-2 text-right font-medium">Personal Sales</th>
+                  <th className="py-2 font-medium">Role</th>
+                  <th className="py-2 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#DCE6D6]">
+                {(allMembers.length > 0
+                  ? allMembers
+                  : genealogyNodes.map((n) => ({
+                      uid: n.uid,
+                      displayName: n.displayName,
+                      email: 'network-node',
+                      memberCode: n.memberCode,
+                      rank: n.rank,
+                      personalSales: n.personalSales,
+                      role: 'member' as UserRole,
+                      status: n.status,
+                    }))
+                ).map((m) => (
+                  <tr key={m.uid} className="hover:bg-[#E9F0E4]">
+                    <td className="py-2.5 text-xs font-medium text-[#0F2417]">
+                      {m.displayName}
+                      <span className="block text-[11px] text-[#5A7261]">{m.email}</span>
+                    </td>
+                    <td className="py-2.5 font-mono text-xs text-[#14532D]">{m.memberCode}</td>
+                    <td className="py-2.5">
+                      <select
+                        disabled={!isAdmin || allMembers.length === 0}
+                        value={m.rank}
+                        onChange={(e) =>
+                          adminUpdateMemberRole(m.uid, m.role, m.status, e.target.value as MemberRank)
+                        }
+                        className="rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-2 py-1 text-xs text-[#0F2417]"
+                      >
+                        {(['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond'] as MemberRank[]).map(
+                          (rk) => (
+                            <option key={rk} value={rk}>
+                              {rk}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </td>
+                    <td className="py-2.5 text-right font-mono text-xs text-[#2E4B38] tabular-nums">
+                      {formatINR(m.personalSales)}
+                    </td>
+                    <td className="py-2.5">
+                      <select
+                        disabled={!isAdmin || allMembers.length === 0}
+                        value={m.role}
+                        onChange={(e) =>
+                          adminUpdateMemberRole(m.uid, e.target.value as UserRole, m.status, m.rank)
+                        }
+                        className="rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-2 py-1 text-xs text-[#0F2417]"
+                      >
+                        <option value="member">member</option>
+                        <option value="therapist">therapist</option>
+                        <option value="admin">admin</option>
+                      </select>
+                    </td>
+                    <td className="py-2.5">
+                      <select
+                        disabled={!isAdmin || allMembers.length === 0}
+                        value={m.status}
+                        onChange={(e) =>
+                          adminUpdateMemberRole(
+                            m.uid,
+                            m.role,
+                            e.target.value as 'active' | 'pending' | 'suspended',
+                            m.rank,
+                          )
+                        }
+                        className="rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-2 py-1 text-xs text-[#0F2417]"
+                      >
+                        <option value="active">active</option>
+                        <option value="pending">pending</option>
+                        <option value="suspended">suspended</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

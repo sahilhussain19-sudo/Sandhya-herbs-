@@ -1,0 +1,53 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Lora', Georgia, serif;
+    --font-sans: 'DM Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --sh-forest: #145A1A;
+    --sh-forest-hover: #0E4413;
+    --sh-forest-deep: #0A3D12;
+    --sh-gold: #FACC15;
+    --sh-gold-soft: #FEF3C7;
+    --sh-canvas: #FAFBF8;
+    --sh-surface: #FFFFFF;
+    --sh-border: #DCE5D5;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--sh-canvas);
+    background-image: radial-gradient(1200px 560px at 50% -100px, #FFFFFF 0%, #FAFBF8 65%, #F3F7EE 100%);
+    background-attachment: fixed;
+    color: #111827;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Smooth mobile app-shell momentum scrolling & safe area support */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

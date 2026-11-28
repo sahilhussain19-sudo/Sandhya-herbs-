@@ -1,0 +1,6 @@
+{
+  "name": "KinetixCare",
+  "description": "Physiotherapy clinic, therapeutic wellness products, and real-time MLM partner network with separate desktop and mobile app interfaces.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
