@@ -1,32 +1,30 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
+  Building2,
   GitBranch,
   Layers,
   LayoutDashboard,
-  ShieldCheck,
+  LogOut,
   ShoppingBag,
-  Smartphone,
   X,
 } from 'lucide-react';
 import { useApp } from '../core/AppContext';
-import { LANGUAGE_LABELS, t } from '../core/i18n';
-import type { LanguageCode } from '../core/types';
-import { DesktopAdmin } from './DesktopAdmin';
+import { LANGUAGE_LABELS, SUPPORTED_LANGUAGES, t } from '../core/i18n';
 import { DesktopCheckoutDrawer } from './DesktopCheckoutDrawer';
 import { DesktopDashboard } from './DesktopDashboard';
+import { DesktopFranchise } from './DesktopFranchise';
 import { DesktopGenealogy } from './DesktopGenealogy';
 import { DesktopLanding, type DesktopRoute } from './DesktopLanding';
 import { DesktopMlmPlan } from './DesktopMlmPlan';
 
 export const DesktopApp: React.FC = () => {
   const {
+    authUser,
     profile,
-    isStaffOrAdmin,
     language,
     setLanguage,
-    setDeviceViewMode,
     cartCount,
     notifications,
     unreadCount,
@@ -34,16 +32,33 @@ export const DesktopApp: React.FC = () => {
     enablePushNotifications,
     markNotificationRead,
     markAllNotificationsRead,
+    logout,
   } = useApp();
 
-  const [route, setRoute] = useState<DesktopRoute>('landing');
+  const [route, setRoute] = useState<DesktopRoute>(() => (authUser ? 'dashboard' : 'landing'));
   const [cartOpen, setCartOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const prevAuthUidRef = useRef<string | null>(authUser?.uid || null);
+
+  useEffect(() => {
+    const nextUid = authUser?.uid || null;
+    if (nextUid && prevAuthUidRef.current !== nextUid) {
+      setRoute('dashboard');
+    } else if (!nextUid && prevAuthUidRef.current) {
+      setRoute('landing');
+    }
+    prevAuthUidRef.current = nextUid;
+  }, [authUser]);
 
   return (
     <>
       {route === 'landing' ? (
         <DesktopLanding onNavigate={setRoute} onOpenCart={() => setCartOpen(true)} />
+      ) : route === 'franchise' ? (
+        <DesktopFranchise
+          onBackToClinic={() => setRoute('landing')}
+          onOpenDashboard={() => setRoute('dashboard')}
+        />
       ) : (
         <div className="flex min-h-screen bg-[radial-gradient(ellipse_at_top,#F4F8EF_0%,#E9F0E4_62%,#E1EBD8_100%)] text-[#0F2417]">
           {/* Desktop Workspace Sidebar */}
@@ -97,26 +112,20 @@ export const DesktopApp: React.FC = () => {
                   <Layers className="h-4 w-4" />
                   {t(language, 'navMlmPlan')}
                 </button>
-                {isStaffOrAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setRoute('admin')}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                      route === 'admin'
-                        ? 'bg-[#175732] text-[#FACC15]'
-                        : 'text-[#DCEAD8] hover:bg-[#144729] hover:text-white'
-                    }`}
-                  >
-                    <ShieldCheck className="h-4 w-4" />
-                    {t(language, 'navAdmin')}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setRoute('franchise')}
+                  className="flex w-full items-center gap-2.5 rounded-xl border border-[#FACC15]/40 bg-[#144729] px-3 py-2.5 text-sm font-semibold text-[#FACC15] hover:bg-[#175732] transition-colors"
+                >
+                  <Building2 className="h-4 w-4" />
+                  {t(language, 'navFranchise')}
+                </button>
               </nav>
             </div>
 
             <div className="space-y-3 border-t border-white/15 pt-4">
-              <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#082414] p-1">
-                {(['en', 'hi', 'hg'] as LanguageCode[]).map((code) => (
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#082414] p-1">
+                {SUPPORTED_LANGUAGES.map((code) => (
                   <button
                     key={code}
                     type="button"
@@ -132,21 +141,23 @@ export const DesktopApp: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setDeviceViewMode('mobile')}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 px-3 py-2 text-xs font-medium text-[#E4EFE0] hover:bg-white/10"
-              >
-                <Smartphone className="h-3.5 w-3.5 text-[#EAB308]" />
-                {t(language, 'switchToMobile')}
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setRoute('landing')}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#EAB308] px-3 py-2 text-xs font-semibold text-[#0B311A] hover:bg-[#FACC15]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Back to Clinic Store
               </button>
+
+              {authUser && (
+                <button
+                  type="button"
+                  onClick={() => logout()}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 px-3 py-2 text-xs font-medium text-[#E4EFE0] hover:bg-white/10"
+                >
+                  <LogOut className="h-3.5 w-3.5 text-[#FACC15]" />
+                  {t(language, 'signOut')}
+                </button>
+              )}
             </div>
           </aside>
 
@@ -183,10 +194,19 @@ export const DesktopApp: React.FC = () => {
             </header>
 
             <main className="mx-auto max-w-6xl p-8">
-              {route === 'dashboard' && <DesktopDashboard onOpenMlmPlan={() => setRoute('plan')} />}
+              {route === 'dashboard' && (
+                <DesktopDashboard
+                  onOpenMlmPlan={() => setRoute('plan')}
+                  onOpenCart={() => setCartOpen(true)}
+                />
+              )}
               {route === 'genealogy' && <DesktopGenealogy />}
-              {route === 'plan' && <DesktopMlmPlan onBackToAccount={() => setRoute('dashboard')} />}
-              {route === 'admin' && <DesktopAdmin />}
+              {route === 'plan' && (
+                <DesktopMlmPlan
+                  onBackToAccount={() => setRoute('dashboard')}
+                  onOpenCart={() => setCartOpen(true)}
+                />
+              )}
             </main>
           </div>
         </div>

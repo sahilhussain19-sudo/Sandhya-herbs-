@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Building2,
   Calendar,
   CalendarCheck,
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
   Layers,
   LayoutDashboard,
   Leaf,
+  Lock,
   LogOut,
   MapPin,
   Pause,
@@ -21,13 +23,12 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
-  Smartphone,
   Smile,
   Stethoscope,
   UserCheck,
 } from 'lucide-react';
 import { useApp } from '../core/AppContext';
-import { formatINR, LANGUAGE_LABELS, t } from '../core/i18n';
+import { formatINR, LANGUAGE_LABELS, SUPPORTED_LANGUAGES, t } from '../core/i18n';
 import {
   REFERENCE_HOW_IT_WORKS,
   REFERENCE_PHYSIO_SERVICES,
@@ -35,11 +36,11 @@ import {
   REFERENCE_WHY_CHOOSE,
 } from '../core/referenceSections';
 import { HERO_SLIDES } from '../core/seedData';
-import type { LanguageCode } from '../core/types';
+import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 import { ResilientImage } from '../components/ResilientImage';
 import { SandhyaBrandMark } from '../components/SandhyaLogo';
 
-export type DesktopRoute = 'landing' | 'dashboard' | 'genealogy' | 'plan' | 'admin';
+export type DesktopRoute = 'landing' | 'dashboard' | 'genealogy' | 'plan' | 'franchise';
 
 interface DesktopLandingProps {
   onNavigate: (route: DesktopRoute) => void;
@@ -50,14 +51,14 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
   const {
     authUser,
     profile,
-    isStaffOrAdmin,
     language,
     setLanguage,
-    setDeviceViewMode,
     catalog,
     heroSlides,
     cartCount,
     addToCart,
+    openAuthModal,
+    registerWithPortal,
     loginWithGooglePortal,
     logout,
     incomingReferralCode,
@@ -68,6 +69,11 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
 
   const [slideIdx, setSlideIdx] = useState(0);
   const [sliderPaused, setSliderPaused] = useState(false);
+  const [portalMode, setPortalMode] = useState<'signup' | 'signin'>(
+    incomingReferralCode ? 'signup' : 'signup',
+  );
+  const [fullNameInput, setFullNameInput] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
   const [sponsorInput, setSponsorInput] = useState(incomingReferralCode);
   const [signingIn, setSigningIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -93,27 +99,39 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
   const slideCta =
     language === 'hi' ? activeSlide.ctaHi : language === 'hg' ? activeSlide.ctaHg : activeSlide.ctaEn;
 
-  const filteredCatalog = catalog.filter((item) => {
-    if (catalogFilter !== 'all' && item.type !== catalogFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        (item.subtitle || '').toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
+  const filteredCatalog = catalog
+    .filter((item) => {
+      if (catalogFilter !== 'all' && item.type !== catalogFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        return (
+          item.title.toLowerCase().includes(q) ||
+          item.category.toLowerCase().includes(q) ||
+          (item.subtitle || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => Number(b.inStock && b.stock > 0) - Number(a.inStock && a.stock > 0));
 
-  const handlePortalSignIn = async (e: React.FormEvent) => {
+  const activeProductsCount = catalog.filter((c) => c.type === 'product' && c.inStock && c.stock > 0).length;
+
+  const handlePortalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
     setSigningIn(true);
     try {
-      await loginWithGooglePortal(sponsorInput);
+      if (portalMode === 'signup') {
+        await registerWithPortal({
+          displayName: fullNameInput,
+          phone: phoneInput,
+          sponsorCode: sponsorInput,
+        });
+      } else {
+        await loginWithGooglePortal(sponsorInput);
+      }
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+      setLoginError(err instanceof Error ? err.message : 'Unable to authenticate with Google.');
     } finally {
       setSigningIn(false);
     }
@@ -198,31 +216,43 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
             >
               {t(language, 'navDashboard')}
             </button>
-            {isStaffOrAdmin && (
-              <button
-                type="button"
-                onClick={() => onNavigate('admin')}
-                className="hover:text-[#145A1A] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-              >
-                {t(language, 'navAdmin')}
-              </button>
-            )}
-          </nav>
-
-          <div className="shrink-0">
             <button
               type="button"
-              onClick={() => {
-                if (authUser) {
-                  onNavigate('dashboard');
-                } else {
-                  document.getElementById('hero-login-portal')?.scrollIntoView({ behavior: 'smooth' });
-                }
-              }}
-              className="rounded-lg bg-[#145A1A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E4413] transition-colors whitespace-nowrap shrink-0"
+              onClick={() => onNavigate('franchise')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAB308]/75 bg-[#FEF9C3] px-3 py-1.5 text-xs font-bold text-[#713F12] shadow-2xs hover:bg-[#FEF08A] transition-colors whitespace-nowrap shrink-0"
             >
-              {authUser ? t(language, 'openDashboard') : t(language, 'memberPortal')}
+              <Building2 className="h-3.5 w-3.5 text-[#A16207]" />
+              {t(language, 'navFranchise')}
             </button>
+          </nav>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {authUser ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('dashboard')}
+                className="rounded-lg bg-[#145A1A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E4413] transition-colors whitespace-nowrap shrink-0"
+              >
+                {t(language, 'openDashboard')}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signin')}
+                  className="rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3.5 py-2 text-xs font-semibold text-[#111827] hover:bg-[#F4F7F0] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {t(language, 'signIn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signup')}
+                  className="rounded-lg bg-[#145A1A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E4413] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {t(language, 'signUp')}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -259,7 +289,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
               <MapPin className="h-4 w-4 text-[#145A1A]" />
               <span>
                 <strong>Our Center</strong>{' '}
-                <span className="text-[#4B5563]">· Kanchanpur, India</span>
+                <span className="text-[#4B5563]">· Dhanbad, Jharkhand</span>
               </span>
             </div>
           </div>
@@ -301,8 +331,8 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
             />
             <div
               className={`absolute inset-0 ${
-                safeSlideIdx === 0
-                  ? 'bg-gradient-to-r from-[#FCFDFA]/78 via-[#FCFDFA]/28 to-transparent'
+                safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
+                  ? 'bg-gradient-to-r from-[#FCFDFA]/88 via-[#FCFDFA]/42 to-transparent'
                   : 'bg-gradient-to-r from-[#0A3D12]/90 via-[#145A1A]/68 to-transparent'
               }`}
             />
@@ -311,7 +341,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
               <div className="flex items-center justify-between gap-4">
                 <p
                   className={`inline-flex items-center gap-2 rounded-lg px-3 py-1 text-xs font-semibold ${
-                    safeSlideIdx === 0
+                    safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
                       ? 'border border-[#DCE5D5] bg-[#FCFDFA]/95 text-[#1B4323] shadow-2xs'
                       : 'bg-[#0A3D12]/70 text-[#FACC15]'
                   }`}
@@ -326,7 +356,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                     onClick={() => setSliderPaused((p) => !p)}
                     aria-label={sliderPaused ? 'Resume slider' : 'Pause slider'}
                     className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
-                      safeSlideIdx === 0
+                      safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
                         ? 'bg-[#FCFDFA]/90 text-[#145A1A] hover:bg-[#FCFDFA]'
                         : 'bg-white/15 text-white hover:bg-white/25'
                     }`}
@@ -340,7 +370,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                     }
                     aria-label="Previous slide"
                     className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
-                      safeSlideIdx === 0
+                      safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
                         ? 'bg-[#FCFDFA]/90 text-[#145A1A] hover:bg-[#FCFDFA]'
                         : 'bg-white/15 text-white hover:bg-white/25'
                     }`}
@@ -352,7 +382,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                     onClick={() => setSlideIdx((prev) => (prev + 1) % slidesToDisplay.length)}
                     aria-label="Next slide"
                     className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
-                      safeSlideIdx === 0
+                      safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
                         ? 'bg-[#FCFDFA]/90 text-[#145A1A] hover:bg-[#FCFDFA]'
                         : 'bg-white/15 text-white hover:bg-white/25'
                     }`}
@@ -375,7 +405,9 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                   <h1
                     style={{ textWrap: 'balance' }}
                     className={`font-display text-3xl font-bold leading-tight tracking-tight ${
-                      safeSlideIdx === 0 ? 'text-[#111827]' : 'text-white'
+                      safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
+                        ? 'text-[#111827]'
+                        : 'text-white'
                     }`}
                   >
                     {slideTitle}
@@ -384,7 +416,9 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
 
                 <p
                   className={`mt-2 text-sm leading-snug ${
-                    safeSlideIdx === 0 ? 'text-[#1F2937]' : 'text-[#ECFDF5]'
+                    safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
+                      ? 'text-[#1F2937]'
+                      : 'text-[#ECFDF5]'
                   }`}
                 >
                   {slideDesc}
@@ -462,7 +496,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                     <span className="mx-2" aria-hidden="true">·</span>
                     {profile.rank}
                     <span className="mx-2" aria-hidden="true">·</span>
-                    {profile.role}
+                    {profile.role === 'admin' ? 'partner' : profile.role}
                   </p>
 
                   <div className="mt-5 grid grid-cols-2 gap-3">
@@ -515,63 +549,151 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                     </span>
                     <ArrowRight className="h-4 w-4 text-[#4B5563]" />
                   </button>
-                  {isStaffOrAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('admin')}
-                      className="flex w-full items-center justify-between rounded-xl border border-[#0A3D12] bg-[#0A3D12] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#145A1A] transition-colors"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <ShieldCheck className="h-4 w-4 text-[#FACC15]" />
-                        {t(language, 'adminPanel')}
-                      </span>
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  )}
                 </div>
               </div>
             ) : (
-              <form onSubmit={handlePortalSignIn} className="flex h-full flex-col justify-between">
+              <form onSubmit={handlePortalSubmit} className="flex h-full flex-col justify-between">
                 <div>
-                  <p className="text-xs font-medium text-[#145A1A]">Physiotherapy &amp; Partner Access</p>
-                  <h2 className="mt-1.5 text-xl font-bold tracking-tight text-[#111827]">
-                    {t(language, 'loginTitle')}
-                  </h2>
-                  <p className="mt-2 text-sm leading-relaxed text-[#4B5563]">
-                    {t(language, 'loginSubtitle')}
-                  </p>
-
-                  <div className="mt-5">
-                    <label className="block text-xs font-medium text-[#374151]">
-                      {t(language, 'sponsorLabel')}
-                    </label>
-                    <input
-                      type="text"
-                      value={sponsorInput}
-                      onChange={(e) => setSponsorInput(e.target.value)}
-                      placeholder={t(language, 'sponsorPlaceholder')}
-                      className="mt-1.5 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3.5 py-2.5 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
-                    />
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#EEF3E8] p-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPortalMode('signup');
+                        setLoginError(null);
+                      }}
+                      className={`rounded-lg py-1.5 text-xs font-bold transition-colors ${
+                        portalMode === 'signup'
+                          ? 'bg-[#145A1A] text-white'
+                          : 'text-[#374151] hover:text-[#111827]'
+                      }`}
+                    >
+                      {t(language, 'signUp')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPortalMode('signin');
+                        setLoginError(null);
+                      }}
+                      className={`rounded-lg py-1.5 text-xs font-bold transition-colors ${
+                        portalMode === 'signin'
+                          ? 'bg-[#145A1A] text-white'
+                          : 'text-[#374151] hover:text-[#111827]'
+                      }`}
+                    >
+                      {t(language, 'signIn')}
+                    </button>
                   </div>
 
+                  {portalMode === 'signup' ? (
+                    <div className="mt-3.5 space-y-2.5">
+                      <div>
+                        <h2 className="text-base font-bold tracking-tight text-[#111827]">
+                          {t(language, 'createAccount')}
+                        </h2>
+                        {sponsorInput.trim() && (
+                          <p className="mt-1 rounded-lg border border-[#145A1A]/25 bg-[#EBF4E4] px-2.5 py-1 text-[11px] font-semibold text-[#145A1A]">
+                            Referral Code: <span className="font-mono">{sponsorInput.trim().toUpperCase()}</span>
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#374151]">
+                          {t(language, 'fullNameLabel')} *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={fullNameInput}
+                          onChange={(e) => setFullNameInput(e.target.value)}
+                          placeholder="Enter your full name"
+                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-2 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#374151]">
+                          {t(language, 'mobileLabel')} *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          value={phoneInput}
+                          onChange={(e) => setPhoneInput(e.target.value)}
+                          placeholder="10-digit mobile number"
+                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-2 font-mono text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#374151]">
+                          {t(language, 'sponsorLabel')}
+                        </label>
+                        <input
+                          type="text"
+                          value={sponsorInput}
+                          onChange={(e) => setSponsorInput(e.target.value.toUpperCase())}
+                          placeholder={t(language, 'sponsorPlaceholder')}
+                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-2 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="rounded-xl border border-[#DCE4D5] bg-[#F4F7F0] p-2">
+                        <div className="flex items-center justify-between text-[10px] font-bold text-[#0F2417]">
+                          <span>Joining Packages</span>
+                          <span className="font-mono text-[#145A1A]">₹1,500 Active</span>
+                        </div>
+                        <div className="mt-1.5 grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
+                          <div className="rounded-md border border-[#145A1A] bg-[#EBF4E4] py-1 font-bold text-[#145A1A]">
+                            ₹1,500
+                          </div>
+                          {[3000, 6000, 12000].map((amt) => (
+                            <div
+                              key={amt}
+                              className="flex items-center justify-center gap-0.5 rounded-md border border-[#DCE4D5] bg-[#EEF2EB] py-1 text-[#6B7280]"
+                            >
+                              <Lock className="h-2.5 w-2.5" />
+                              <span>{amt >= 1000 ? `${amt / 1000}k` : amt}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-4">
+                      <p className="text-xs font-medium text-[#145A1A]">Physiotherapy &amp; Partner Access</p>
+                      <h2 className="mt-1 text-lg font-bold tracking-tight text-[#111827]">
+                        {t(language, 'loginTitle')}
+                      </h2>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#4B5563]">
+                        {t(language, 'loginSubtitle')}
+                      </p>
+                    </div>
+                  )}
+
                   {loginError && (
-                    <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    <p className="mt-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                       {loginError}
                     </p>
                   )}
                 </div>
 
-                <div className="mt-6 space-y-3">
+                <div className="mt-4 space-y-2">
                   <button
                     type="submit"
                     disabled={signingIn}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] px-4 py-3 text-sm font-medium text-white hover:bg-[#0E4413] disabled:opacity-60 transition-colors"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0E4413] disabled:opacity-60 transition-colors"
                   >
                     <ShieldCheck className="h-4 w-4 text-[#FACC15]" />
-                    {signingIn ? t(language, 'signingIn') : t(language, 'signInGoogle')}
+                    {signingIn
+                      ? t(language, 'signingIn')
+                      : portalMode === 'signup'
+                        ? 'Register & Verify with Google'
+                        : t(language, 'signInGoogle')}
                   </button>
-                  <p className="text-center text-xs text-[#4B5563]">
-                    Verified Google authentication with real-time direct ₹ commission ledger.
+                  <p className="text-center text-[11px] text-[#4B5563]">
+                    Verified Google auth links your ID under your referrer automatically.
                   </p>
                 </div>
               </form>
@@ -733,6 +855,9 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
           </div>
         </section>
 
+        {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
+        <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
+
         {/* Interactive Clinic Sessions & Herbal Products Storefront */}
         <section id="catalog-section" className="pt-2">
           <div className="flex flex-col gap-4 border-b border-[#DCE4D5] pb-5 sm:flex-row sm:items-center sm:justify-between">
@@ -741,7 +866,9 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                 Book Sessions &amp; Shop Herbal Formulations
               </h2>
               <p className="mt-1 text-sm text-[#4B5563]">
-                Every clinical physiotherapy session and herbal recovery unit pays direct Rupee (₹) referral commission.
+                {activeProductsCount === 1
+                  ? '1 flagship herbal product is live for sale right now (manual QR/UPI & UTR approval). More products can be enabled anytime.'
+                  : `${activeProductsCount} herbal products live for sale with manual QR/UPI & UTR Admin approval and direct ₹ commission.`}
               </p>
             </div>
 
@@ -783,18 +910,34 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
             {filteredCatalog.map((item) => {
               const title = language === 'hi' && item.titleHi ? item.titleHi : item.title;
               const subtitle = language === 'hi' && item.subtitleHi ? item.subtitleHi : item.subtitle;
+              const isAvailable = item.inStock && item.stock > 0;
               return (
                 <article
                   key={item.id}
-                  className="flex flex-col overflow-hidden rounded-2xl border border-[#DCE4D5] bg-[#FCFDFA] transition-transform duration-150 hover:-translate-y-0.5"
+                  className={`flex flex-col overflow-hidden rounded-2xl border transition-transform duration-150 ${
+                    isAvailable
+                      ? 'border-[#DCE4D5] bg-[#FCFDFA] hover:-translate-y-0.5'
+                      : 'border-[#DCE4D5] bg-[#F2F5EE] opacity-80'
+                  }`}
                 >
-                  <div className="aspect-[4/3] w-full overflow-hidden bg-[#E6EDE0]">
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#E6EDE0]">
                     <ResilientImage
                       src={item.imageUrl}
                       alt={title}
                       fallbackTitle={title}
-                      className="h-full w-full object-cover"
+                      className={`h-full w-full object-cover ${isAvailable ? '' : 'grayscale-[45%]'}`}
                     />
+                    {item.type === 'product' && (
+                      <span
+                        className={`absolute top-3 left-3 inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[10.5px] font-bold shadow-xs ${
+                          isAvailable
+                            ? 'bg-[#145A1A] text-[#FACC15]'
+                            : 'bg-[#1F2937]/85 text-white'
+                        }`}
+                      >
+                        {isAvailable ? 'Available Now · Manual UTR' : 'Coming Soon'}
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-1 flex-col justify-between p-5">
                     <div>
@@ -816,16 +959,27 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                           +{formatINR(item.directCommission)} comm.
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addToCart(item);
-                          onOpenCart();
-                        }}
-                        className="rounded-lg bg-[#145A1A] px-4 py-2 text-xs font-medium text-white hover:bg-[#0E4413] transition-colors whitespace-nowrap shrink-0"
-                      >
-                        {item.type === 'service' ? t(language, 'bookSession') : t(language, 'addToCart')}
-                      </button>
+                      {isAvailable ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            addToCart(item);
+                            onOpenCart();
+                          }}
+                          className="rounded-lg bg-[#145A1A] px-4 py-2 text-xs font-medium text-white hover:bg-[#0E4413] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          {item.type === 'service' ? t(language, 'bookSession') : t(language, 'addToCart')}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled
+                          className="inline-flex cursor-not-allowed items-center gap-1 rounded-lg border border-[#CBD5C6] bg-[#DDE4DA] px-3 py-2 text-xs font-semibold text-[#5B665D] whitespace-nowrap shrink-0"
+                        >
+                          <Lock className="h-3 w-3" />
+                          Coming Soon
+                        </button>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -835,19 +989,19 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
         </section>
       </main>
 
-      {/* Deep Forest Footer with Language Switcher & Mobile App Mode Preview */}
+      {/* Deep Forest Footer with Language Switcher */}
       <footer className="mt-12 border-t border-[#145A1A] bg-[#0A3D12] text-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="font-display text-base font-bold text-[#FACC15]">{t(language, 'brand')}</p>
             <p className="mt-1 text-xs text-[#ECFDF5]/85">
-              Ayurveda &amp; Physiotherapy Wellness Clinic · Kanchanpur, India · Mon–Sat 10:00 AM – 7:00 PM
+              Ayurveda &amp; Physiotherapy Wellness Clinic · Dhanbad, Jharkhand · Mon–Sat 10:00 AM – 7:00 PM
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1 rounded-lg bg-[#145A1A] p-1">
-              {(['en', 'hi', 'hg'] as LanguageCode[]).map((code) => (
+              {SUPPORTED_LANGUAGES.map((code) => (
                 <button
                   key={code}
                   type="button"
@@ -860,15 +1014,6 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                 </button>
               ))}
             </div>
-
-            <button
-              type="button"
-              onClick={() => setDeviceViewMode('mobile')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
-            >
-              <Smartphone className="h-3.5 w-3.5 text-[#FACC15]" />
-              {t(language, 'switchToMobile')}
-            </button>
           </div>
         </div>
       </footer>

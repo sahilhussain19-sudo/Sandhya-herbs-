@@ -13,12 +13,14 @@ import { useApp } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { DEMO_REFERRAL_EXAMPLES } from '../core/seedData';
+import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 
 interface MobileMlmPlanAppProps {
   onBackToAccount: () => void;
+  onOpenCart?: () => void;
 }
 
-export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAccount }) => {
+export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAccount, onOpenCart }) => {
   const {
     authUser,
     profile,
@@ -28,7 +30,7 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
     language,
     getReferralLink,
     showToast,
-    loginWithGooglePortal,
+    openAuthModal,
   } = useApp();
 
   const [teamMultiplier, setTeamMultiplier] = useState<2 | 3 | 5>(3);
@@ -138,14 +140,23 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
         </div>
 
         {!authUser && (
-          <button
-            type="button"
-            onClick={() => loginWithGooglePortal()}
-            className="mt-2.5 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#145A1A] text-xs font-semibold text-white active:scale-[0.98]"
-          >
-            <ShieldCheck className="h-4 w-4 text-[#FACC15]" />
-            {t(language, 'signInGoogle')}
-          </button>
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => openAuthModal('signup')}
+              className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-[#145A1A] text-xs font-semibold text-white active:scale-[0.98]"
+            >
+              <ShieldCheck className="h-4 w-4 text-[#FACC15]" />
+              {t(language, 'signUp')}
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuthModal('signin')}
+              className="flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-white/25 text-xs font-semibold text-white active:scale-[0.98]"
+            >
+              {t(language, 'signIn')}
+            </button>
+          </div>
         )}
       </section>
 
@@ -170,6 +181,9 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
           </p>
         </div>
       </div>
+
+      {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
+      <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
 
       {/* 10-Level Income Chart with Simulator */}
       <section className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">

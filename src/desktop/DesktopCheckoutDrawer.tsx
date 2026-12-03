@@ -1,8 +1,24 @@
 import React, { useState } from 'react';
-import { CheckCircle2, CreditCard, Minus, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Minus,
+  Plus,
+  QrCode,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { useApp } from '../core/AppContext';
+import { copyToClipboard } from '../core/clipboard';
+import { DepositQrCard } from '../core/DepositQrCard';
 import { formatINR, t } from '../core/i18n';
-import type { OrderRecord, PaymentMethod } from '../core/types';
+import { compressImageFileToDataUrl } from '../core/imageUpload';
+import type { DepositPaymentMode, OrderRecord } from '../core/types';
 import { ResilientImage } from '../components/ResilientImage';
 
 interface DesktopCheckoutDrawerProps {
@@ -13,40 +29,92 @@ interface DesktopCheckoutDrawerProps {
 export const DesktopCheckoutDrawer: React.FC<DesktopCheckoutDrawerProps> = ({ open, onClose }) => {
   const {
     authUser,
+    profile,
     cart,
     cartSubtotal,
     cartDirectCommission,
+    systemConfig,
     language,
     updateCartQuantity,
     clearCart,
     checkoutCart,
-    loginWithGooglePortal,
+    submitManualOrder,
+    openAuthModal,
+    showToast,
   } = useApp();
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
-  const [payerReference, setPayerReference] = useState('member@okaxis');
+  const [payTab, setPayTab] = useState<'manual' | 'wallet'>('manual');
+  const [paymentMode, setPaymentMode] = useState<DepositPaymentMode>('upi');
+  const [utrNumber, setUtrNumber] = useState('');
+  const [senderNote, setSenderNote] = useState('');
+  const [proofImageUrl, setProofImageUrl] = useState('');
   const [appointmentDate, setAppointmentDate] = useState('2026-11-26 10:30');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+  const [submittedOrder, setSubmittedOrder] = useState<OrderRecord | null>(null);
+  const [copiedType, setCopiedType] = useState<'upi' | 'bank' | 'ifsc' | null>(null);
 
   if (!open) return null;
 
   const hasClinicService = cart.some((c) => c.item.type === 'service');
+  const companyUpi = systemConfig.companyUpiId || 'sandhyaherbs@sbi';
+  const companyBankName = systemConfig.companyBankName || 'State Bank of India';
+  const companyAccountName = systemConfig.companyAccountName || 'Sandhya Herbs Wellness Centre';
+  const companyAccountNumber = systemConfig.companyAccountNumber || '394810294810';
+  const companyIfsc = systemConfig.companyIfsc || 'SBIN0004128';
+  const walletBal = profile?.walletBalance ?? 0;
+  const canUseWallet = walletBal >= cartSubtotal;
+
+  const handleCopy = async (text: string, type: 'upi' | 'bank' | 'ifsc', msg: string) => {
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopiedType(type);
+      showToast(msg);
+      window.setTimeout(() => setCopiedType(null), 2000);
+    }
+  };
+
+  const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setProofImageUrl(dataUrl);
+      showToast('Payment screenshot attached.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to attach screenshot.');
+    } finally {
+      e.target.value = '';
+    }
+  };
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSubmitting(true);
     try {
-      const order = await checkoutCart({
-        paymentMethod,
-        payerReference: payerReference.trim() || 'KC-DIRECT',
-        appointmentDate: hasClinicService ? appointmentDate : undefined,
-      });
-      setConfirmedOrder(order);
+      if (payTab === 'manual') {
+        const order = await submitManualOrder({
+          paymentMode,
+          utrNumber,
+          senderNote,
+          proofImageUrl,
+          appointmentDate: hasClinicService ? appointmentDate : undefined,
+        });
+        setSubmittedOrder(order);
+        setUtrNumber('');
+        setSenderNote('');
+        setProofImageUrl('');
+      } else {
+        const order = await checkoutCart({
+          paymentMethod: 'wallet',
+          payerReference: `WALLET-${profile?.memberCode || 'USER'}`,
+          appointmentDate: hasClinicService ? appointmentDate : undefined,
+        });
+        setSubmittedOrder(order);
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Checkout failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to submit order.');
     } finally {
       setSubmitting(false);
     }
@@ -58,12 +126,14 @@ export const DesktopCheckoutDrawer: React.FC<DesktopCheckoutDrawerProps> = ({ op
         <div className="flex items-center justify-between border-b border-[#C7D7C0] px-6 py-4">
           <div>
             <h2 className="text-lg font-semibold text-[#0F2417]">{t(language, 'cartTitle')}</h2>
-            <p className="text-xs text-[#43594A]">HMAC-verified payment gateway &amp; direct ₹ commission</p>
+            <p className="text-xs text-[#43594A]">
+              Manual QR/UPI + UTR Payment (Admin Approved) &amp; Direct ₹ Commission
+            </p>
           </div>
           <button
             type="button"
             onClick={() => {
-              setConfirmedOrder(null);
+              setSubmittedOrder(null);
               onClose();
             }}
             aria-label="Close bag"
@@ -74,43 +144,64 @@ export const DesktopCheckoutDrawer: React.FC<DesktopCheckoutDrawerProps> = ({ op
         </div>
 
         <div className="flex-1 overflow-y-auto p-6">
-          {confirmedOrder ? (
-            <div className="rounded-xl border border-[#B9D9B0] bg-[#F1F7ED] p-6">
-              <div className="flex items-center gap-3 text-[#14532D]">
-                <CheckCircle2 className="h-6 w-6 shrink-0" />
+          {submittedOrder ? (
+            <div
+              className={`rounded-xl border p-6 ${
+                submittedOrder.paymentStatus === 'paid'
+                  ? 'border-[#B9D9B0] bg-[#F1F7ED]'
+                  : 'border-amber-300 bg-[#FFFBEB]'
+              }`}
+            >
+              <div className="flex items-center gap-3 text-[#0F2417]">
+                {submittedOrder.paymentStatus === 'paid' ? (
+                  <CheckCircle2 className="h-6 w-6 shrink-0 text-[#14532D]" />
+                ) : (
+                  <Clock className="h-6 w-6 shrink-0 text-amber-700" />
+                )}
                 <div>
-                  <h3 className="text-base font-semibold">Order &amp; Payment Verified</h3>
-                  <p className="text-xs text-[#166534]">Gateway Ref: {confirmedOrder.gatewayRef}</p>
+                  <h3 className="text-base font-semibold">
+                    {submittedOrder.paymentStatus === 'paid'
+                      ? 'Order Confirmed via Wallet'
+                      : 'Order & UTR Sent to Admin'}
+                  </h3>
+                  <p className="font-mono text-xs text-[#43594A]">Ref: {submittedOrder.gatewayRef}</p>
                 </div>
               </div>
+
+              {submittedOrder.paymentStatus !== 'paid' && (
+                <p className="mt-3 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs text-amber-950">
+                  Admin will verify your UTR in the bank statement and approve this order. Once approved, your order confirms and referral commission is credited automatically.
+                </p>
+              )}
+
               <div className="mt-4 space-y-2 border-t border-[#DCE6D8] pt-4 text-sm text-[#2E4B38]">
                 <div className="flex justify-between">
                   <span>Summary</span>
-                  <span className="font-medium text-right max-w-[60%]">{confirmedOrder.summary}</span>
+                  <span className="font-medium text-right max-w-[60%]">{submittedOrder.summary}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Amount Paid</span>
+                  <span>Order Amount</span>
                   <span className="font-mono font-semibold tabular-nums">
-                    {formatINR(confirmedOrder.subtotal)}
+                    {formatINR(submittedOrder.subtotal)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Direct Referral Commission</span>
+                  <span>Sponsor Direct Commission</span>
                   <span className="font-mono font-semibold text-[#14532D] tabular-nums">
-                    +{formatINR(confirmedOrder.directCommission)}
+                    +{formatINR(submittedOrder.directCommission)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Verification Hash</span>
-                  <span className="font-mono text-xs text-[#43594A] truncate max-w-[180px]">
-                    {confirmedOrder.paymentSignature}
+                  <span>Verification Status</span>
+                  <span className="font-semibold uppercase text-xs text-amber-800">
+                    {submittedOrder.paymentStatus === 'paid' ? 'Verified & Confirmed' : 'Pending Admin Check'}
                   </span>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  setConfirmedOrder(null);
+                  setSubmittedOrder(null);
                   onClose();
                 }}
                 className="mt-6 w-full rounded-xl bg-[#14532D] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#0F3F22] transition-colors"
@@ -127,7 +218,7 @@ export const DesktopCheckoutDrawer: React.FC<DesktopCheckoutDrawerProps> = ({ op
               {cart.map(({ item, quantity }) => (
                 <div
                   key={item.id}
-                  className="flex items-center gap-4 rounded-xl border border-[#DCE6D8] p-3"
+                  className="flex items-center gap-4 rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] p-3"
                 >
                   <ResilientImage
                     src={item.imageUrl}
@@ -184,7 +275,7 @@ export const DesktopCheckoutDrawer: React.FC<DesktopCheckoutDrawerProps> = ({ op
                       type="text"
                       value={appointmentDate}
                       onChange={(e) => setAppointmentDate(e.target.value)}
-                      className="mt-1.5 w-full rounded-xl border border-[#DCE6D8] px-3.5 py-2 text-sm text-[#0F2417] focus:border-[#14532D] focus:outline-none"
+                      className="mt-1.5 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3.5 py-2 text-sm text-[#0F2417] focus:border-[#14532D] focus:outline-none"
                       placeholder="YYYY-MM-DD HH:MM"
                       required
                     />
@@ -192,43 +283,156 @@ export const DesktopCheckoutDrawer: React.FC<DesktopCheckoutDrawerProps> = ({ op
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-[#2E4B38]">
-                    {t(language, 'paymentMethod')}
+                  <label className="block text-xs font-semibold text-[#2E4B38]">
+                    Select Payment Method
                   </label>
-                  <div className="mt-1.5 grid grid-cols-4 gap-2">
-                    {(['upi', 'card', 'netbanking', 'wallet'] as PaymentMethod[]).map((method) => (
-                      <button
-                        key={method}
-                        type="button"
-                        onClick={() => setPaymentMethod(method)}
-                        className={`rounded-lg border px-2 py-2 text-xs font-medium uppercase transition-colors ${
-                          paymentMethod === method
-                            ? 'border-[#14532D] bg-[#DCE7D6] text-[#14532D]'
-                            : 'border-[#C7D7C0] bg-[#ECF2E8] text-[#43594A] hover:bg-[#E9F0E4]'
-                        }`}
-                      >
-                        {method}
-                      </button>
-                    ))}
+                  <div className="mt-1.5 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayTab('manual');
+                        setErrorMsg(null);
+                      }}
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
+                        payTab === 'manual'
+                          ? 'border-[#14532D] bg-[#DCE7D6] text-[#14532D]'
+                          : 'border-[#C7D7C0] bg-[#ECF2E8] text-[#43594A]'
+                      }`}
+                    >
+                      <QrCode className="h-3.5 w-3.5" />
+                      Manual QR / UPI + UTR
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayTab('wallet');
+                        setErrorMsg(null);
+                      }}
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
+                        payTab === 'wallet'
+                          ? 'border-[#14532D] bg-[#DCE7D6] text-[#14532D]'
+                          : 'border-[#C7D7C0] bg-[#ECF2E8] text-[#43594A]'
+                      }`}
+                    >
+                      <Wallet className="h-3.5 w-3.5" />
+                      Wallet ({formatINR(walletBal)})
+                    </button>
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-[#2E4B38]">
-                    {paymentMethod === 'upi'
-                      ? 'UPI ID'
-                      : paymentMethod === 'card'
-                        ? 'Card Last 4 Digits / Token'
-                        : 'Account Reference'}
-                  </label>
-                  <input
-                    type="text"
-                    value={payerReference}
-                    onChange={(e) => setPayerReference(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-[#DCE6D8] px-3.5 py-2 text-sm text-[#0F2417] focus:border-[#14532D] focus:outline-none"
-                    required
-                  />
-                </div>
+                {payTab === 'manual' ? (
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-[#14532D]/25 bg-[#E9F0E4] p-3.5 space-y-3">
+                      <p className="text-xs font-bold text-[#14532D]">
+                        Step 1: Pay {formatINR(cartSubtotal)} via QR or Copy UPI / Bank
+                      </p>
+                      <div className="flex items-center gap-3">
+                        <DepositQrCard
+                          upiId={companyUpi}
+                          accountName={companyAccountName}
+                          depositQrUrl={systemConfig.depositQrUrl}
+                          amount={cartSubtotal}
+                          size={112}
+                          className="shrink-0"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1.5 text-[11px]">
+                          <div className="flex items-center justify-between gap-1.5 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 py-1.5">
+                            <span className="truncate font-mono font-bold text-[#0F2417]">{companyUpi}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(companyUpi, 'upi', `UPI ID ${companyUpi} copied.`)}
+                              className="inline-flex shrink-0 items-center gap-1 rounded bg-[#14532D] px-2 py-1 text-[10px] font-bold text-white"
+                            >
+                              {copiedType === 'upi' ? <Check className="h-3 w-3 text-[#FACC15]" /> : <Copy className="h-3 w-3 text-[#FACC15]" />}
+                              {copiedType === 'upi' ? 'Copied' : 'Copy'}
+                            </button>
+                          </div>
+                          <p className="truncate text-[#2E4B38]">
+                            {companyBankName} · {companyAccountName}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[#0F2417]">
+                            <span>A/c: <strong>{companyAccountNumber}</strong></span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(companyAccountNumber, 'bank', 'Account number copied.')}
+                              className="rounded border border-[#C7D7C0] bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#14532D]"
+                            >
+                              {copiedType === 'bank' ? 'Copied' : 'Copy'}
+                            </button>
+                            <span>IFSC: <strong>{companyIfsc}</strong></span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(companyIfsc, 'ifsc', 'IFSC copied.')}
+                              className="rounded border border-[#C7D7C0] bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#14532D]"
+                            >
+                              {copiedType === 'ifsc' ? 'Copied' : 'Copy'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#2E4B38]">Mode</label>
+                        <select
+                          value={paymentMode}
+                          onChange={(e) => setPaymentMode(e.target.value as DepositPaymentMode)}
+                          className="mt-1 h-10 w-full rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-2 text-xs font-medium"
+                        >
+                          <option value="upi">UPI</option>
+                          <option value="imps">IMPS</option>
+                          <option value="neft">NEFT</option>
+                          <option value="bank">Bank</option>
+                        </select>
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-[11px] font-semibold text-[#2E4B38]">
+                          Step 2: UTR / Ref Number *
+                        </label>
+                        <input
+                          type="text"
+                          value={utrNumber}
+                          onChange={(e) => setUtrNumber(e.target.value.toUpperCase())}
+                          placeholder="e.g. 432819204812"
+                          className="mt-1 h-10 w-full rounded-xl border border-[#14532D]/45 bg-[#FCFDFA] px-3 font-mono text-xs font-bold uppercase text-[#0F2417] focus:border-[#14532D] focus:outline-none"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={senderNote}
+                        onChange={(e) => setSenderNote(e.target.value)}
+                        placeholder="Sender Name / Note (Optional)"
+                        className="h-9 rounded-xl border border-[#DCE6D8] bg-[#FCFDFA] px-3 text-xs"
+                      />
+                      <label className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 text-xs font-semibold text-[#14532D] hover:bg-[#DCE7D6]">
+                        <Upload className="h-3.5 w-3.5" />
+                        {proofImageUrl ? 'Screenshot Ready' : 'Upload Photo'}
+                        <input type="file" accept="image/*" className="hidden" onChange={handleProofUpload} />
+                      </label>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] p-3.5 text-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#2E4B38]">Approved Wallet Balance</span>
+                      <span className="font-mono text-sm font-bold text-[#0F2417]">{formatINR(walletBal)}</span>
+                    </div>
+                    {!canUseWallet ? (
+                      <p className="text-[11px] text-amber-800">
+                        Wallet balance is lower than {formatINR(cartSubtotal)}. Please use <strong>Manual QR / UPI + UTR</strong> above so Admin can approve your order.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-[#166534]">
+                        Your wallet has verified funds. Order confirms immediately using your approved wallet balance.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {errorMsg && (
                   <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
@@ -240,7 +444,7 @@ export const DesktopCheckoutDrawer: React.FC<DesktopCheckoutDrawerProps> = ({ op
           )}
         </div>
 
-        {!confirmedOrder && cart.length > 0 && (
+        {!submittedOrder && cart.length > 0 && (
           <div className="border-t border-[#C7D7C0] bg-[#E9F0E4] p-6">
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between text-[#43594A]">
@@ -259,21 +463,38 @@ export const DesktopCheckoutDrawer: React.FC<DesktopCheckoutDrawerProps> = ({ op
               <button
                 type="submit"
                 form="desktop-checkout-form"
-                disabled={submitting}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#14532D] px-4 py-3 text-sm font-medium text-white hover:bg-[#0F3F22] disabled:opacity-60 transition-colors"
+                disabled={submitting || (payTab === 'wallet' && !canUseWallet)}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#14532D] px-4 py-3 text-sm font-medium text-white hover:bg-[#0F3F22] disabled:opacity-50 transition-colors"
               >
-                <CreditCard className="h-4 w-4 text-[#EAB308]" />
-                {submitting ? 'Verifying Signature...' : t(language, 'proceedPay')}
+                {payTab === 'manual' ? (
+                  <QrCode className="h-4 w-4 text-[#EAB308]" />
+                ) : (
+                  <Wallet className="h-4 w-4 text-[#EAB308]" />
+                )}
+                {submitting
+                  ? 'Submitting...'
+                  : payTab === 'manual'
+                    ? 'Submit Order & UTR for Admin Approval'
+                    : `Confirm Order with Wallet (${formatINR(cartSubtotal)})`}
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => loginWithGooglePortal()}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B311A] px-4 py-3 text-sm font-medium text-white hover:bg-[#14532D] transition-colors"
-              >
-                <ShieldCheck className="h-4 w-4 text-[#EAB308]" />
-                Sign In with Google to Pay
-              </button>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signup')}
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-[#14532D] px-3 py-3 text-xs font-semibold text-white hover:bg-[#0F3F22] transition-colors"
+                >
+                  <ShieldCheck className="h-4 w-4 text-[#EAB308]" />
+                  {t(language, 'signUp')} to Order
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signin')}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-3 text-xs font-semibold text-[#0F2417] hover:bg-[#DCE7D6] transition-colors"
+                >
+                  {t(language, 'signIn')}
+                </button>
+              </div>
             )}
           </div>
         )}

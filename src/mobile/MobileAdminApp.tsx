@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Pencil, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Copy, Download, Image as ImageIcon, Pencil, QrCode, ShieldCheck, Trash2, Upload, XCircle } from 'lucide-react';
+import { AdminFranchiseManager } from '../core/AdminFranchiseManager';
 import { useApp } from '../core/AppContext';
+import { copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
+import { DepositQrCard } from '../core/DepositQrCard';
 import { PRESET_GALLERY_IMAGES } from '../core/seedData';
 import type { HeroSlide, MemberRank, MlmLevelTier, RankReward, UserRole } from '../core/types';
 
-type MobileAdminTab = 'reports' | 'hero' | 'catalog' | 'mlm' | 'ranks' | 'rbac';
+type MobileAdminTab = 'reports' | 'wallet' | 'hero' | 'catalog' | 'mlm' | 'ranks' | 'franchise' | 'rbac';
 
 export const MobileAdminApp: React.FC = () => {
   const {
@@ -15,14 +18,16 @@ export const MobileAdminApp: React.FC = () => {
     language,
     monthlyReports,
     allMembers,
+    allDeposits,
+    allWithdrawals,
     genealogyNodes,
     catalog,
     heroSlides,
     mlmLevels,
     rankRewards,
-    commissions,
     systemConfig,
     adminUpsertCatalogItem,
+    adminToggleCatalogStock,
     adminDeleteCatalogItem,
     adminUpsertHeroSlide,
     adminDeleteHeroSlide,
@@ -30,19 +35,38 @@ export const MobileAdminApp: React.FC = () => {
     adminUpsertRankReward,
     adminDeleteRankReward,
     adminUpdateMemberRole,
-    adminApprovePayout,
+    adminReviewDeposit,
+    adminReviewWithdrawal,
     adminUpdateSystemConfig,
     showToast,
   } = useApp();
 
   const [tab, setTab] = useState<MobileAdminTab>('reports');
 
-  // Global MLM & 10-Level state
+  // Global MLM, Deposit Account & 10-Level state
   const [directPct, setDirectPct] = useState(String(systemConfig.directRatePct));
   const [cashbackPct, setCashbackPct] = useState(String(systemConfig.clinicCashbackPct));
   const [minPayout, setMinPayout] = useState(String(systemConfig.minPayoutAmount));
+  const [minDeposit, setMinDeposit] = useState(String(systemConfig.minDepositAmount ?? 100));
+  const [companyUpiId, setCompanyUpiId] = useState(systemConfig.companyUpiId || 'sandhyaherbs@sbi');
+  const [companyBankName, setCompanyBankName] = useState(systemConfig.companyBankName || 'State Bank of India');
+  const [companyAccountName, setCompanyAccountName] = useState(
+    systemConfig.companyAccountName || 'Sandhya Herbs Wellness Centre',
+  );
+  const [companyAccountNumber, setCompanyAccountNumber] = useState(
+    systemConfig.companyAccountNumber || '394810294810',
+  );
+  const [companyIfsc, setCompanyIfsc] = useState(systemConfig.companyIfsc || 'SBIN0004128');
+  const [depositQrUrl, setDepositQrUrl] = useState(systemConfig.depositQrUrl || '');
   const [levelDrafts, setLevelDrafts] = useState<MlmLevelTier[]>(mlmLevels);
   const [levelsSaving, setLevelsSaving] = useState(false);
+
+  // Per-row deposit / withdrawal review inputs
+  const [depNotes, setDepNotes] = useState<Record<string, string>>({});
+  const [wdRefs, setWdRefs] = useState<Record<string, string>>({});
+  const [wdNotes, setWdNotes] = useState<Record<string, string>>({});
+  const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   // Hero editor state
   const [editingSlideId, setEditingSlideId] = useState<string | null>(null);
@@ -64,6 +88,7 @@ export const MobileAdminApp: React.FC = () => {
   const [catPrice, setCatPrice] = useState('1500');
   const [catCommission, setCatCommission] = useState('200');
   const [catImageUrl, setCatImageUrl] = useState(PRESET_GALLERY_IMAGES[4].url);
+  const [catInStock, setCatInStock] = useState(true);
   const [catSaving, setCatSaving] = useState(false);
 
   // Rank reward editor state
@@ -84,6 +109,13 @@ export const MobileAdminApp: React.FC = () => {
     setDirectPct(String(systemConfig.directRatePct));
     setCashbackPct(String(systemConfig.clinicCashbackPct));
     setMinPayout(String(systemConfig.minPayoutAmount));
+    setMinDeposit(String(systemConfig.minDepositAmount ?? 100));
+    if (systemConfig.companyUpiId !== undefined) setCompanyUpiId(systemConfig.companyUpiId);
+    if (systemConfig.companyBankName !== undefined) setCompanyBankName(systemConfig.companyBankName);
+    if (systemConfig.companyAccountName !== undefined) setCompanyAccountName(systemConfig.companyAccountName);
+    if (systemConfig.companyAccountNumber !== undefined) setCompanyAccountNumber(systemConfig.companyAccountNumber);
+    if (systemConfig.companyIfsc !== undefined) setCompanyIfsc(systemConfig.companyIfsc);
+    if (systemConfig.depositQrUrl !== undefined) setDepositQrUrl(systemConfig.depositQrUrl);
   }, [systemConfig]);
 
   const maxVal = useMemo(() => {
@@ -142,6 +174,23 @@ export const MobileAdminApp: React.FC = () => {
     }
   };
 
+  const handleUpdateDepositQr = async (nextQrUrl: string) => {
+    setDepositQrUrl(nextQrUrl);
+    if (!isAdmin) return;
+    await adminUpdateSystemConfig({
+      directRatePct: Number(directPct),
+      clinicCashbackPct: Number(cashbackPct),
+      minPayoutAmount: Number(minPayout),
+      minDepositAmount: Math.max(50, Number(minDeposit) || 100),
+      companyUpiId: companyUpiId.trim(),
+      companyBankName: companyBankName.trim(),
+      companyAccountName: companyAccountName.trim(),
+      companyAccountNumber: companyAccountNumber.trim(),
+      companyIfsc: companyIfsc.trim().toUpperCase(),
+      depositQrUrl: nextQrUrl.trim(),
+    });
+  };
+
   const handleSaveSlide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!slideTitleEn.trim()) return;
@@ -194,10 +243,11 @@ export const MobileAdminApp: React.FC = () => {
         durationMin: catType === 'service' ? 40 : 0,
         stock: 50,
         imageUrl: catImageUrl.trim() || PRESET_GALLERY_IMAGES[4].url,
-        inStock: true,
+        inStock: catInStock,
       });
       setEditingCatId(null);
       setCatTitle('');
+      setCatInStock(true);
     } finally {
       setCatSaving(false);
     }
@@ -228,7 +278,31 @@ export const MobileAdminApp: React.FC = () => {
     }
   };
 
-  const pendingPayouts = commissions.filter((c) => c.type === 'withdrawal' && c.status === 'pending_payout');
+  const pendingDeposits = allDeposits.filter((d) => d.status === 'pending');
+  const pendingPayouts = allWithdrawals.filter((w) => w.status === 'pending');
+  const pendingWalletCount = pendingDeposits.length + pendingPayouts.length;
+
+  const handleReviewDep = async (id: string, decision: 'approved' | 'rejected') => {
+    setBusyId(id);
+    try {
+      await adminReviewDeposit(id, decision, depNotes[id]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to review deposit.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReviewWd = async (id: string, decision: 'approved' | 'rejected') => {
+    setBusyId(id);
+    try {
+      await adminReviewWithdrawal(id, decision, wdRefs[id], wdNotes[id]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to process withdrawal.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <div className="space-y-4 px-4 pt-3 pb-24">
@@ -237,10 +311,12 @@ export const MobileAdminApp: React.FC = () => {
         {(
           [
             { id: 'reports', label: 'Reports' },
+            { id: 'wallet', label: pendingWalletCount > 0 ? `Wallet (${pendingWalletCount})` : 'Wallet' },
             { id: 'hero', label: 'Hero' },
             { id: 'catalog', label: 'Products' },
             { id: 'mlm', label: 'MLM Levels' },
             { id: 'ranks', label: 'Rank Rewards' },
+            { id: 'franchise', label: 'Franchise & Map' },
             { id: 'rbac', label: 'Members' },
           ] as const
         ).map((item) => (
@@ -249,7 +325,11 @@ export const MobileAdminApp: React.FC = () => {
             type="button"
             onClick={() => setTab(item.id)}
             className={`h-10 shrink-0 rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap ${
-              tab === item.id ? 'bg-[#14532D] text-white shadow-xs' : 'text-[#2E4B38]'
+              tab === item.id
+                ? 'bg-[#14532D] text-white shadow-xs'
+                : item.id === 'wallet' && pendingWalletCount > 0
+                  ? 'bg-[#FEF3C7] text-[#92400E]'
+                  : 'text-[#2E4B38]'
             }`}
           >
             {item.label}
@@ -258,40 +338,386 @@ export const MobileAdminApp: React.FC = () => {
       </div>
 
       {tab === 'reports' && (
-        <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-[#0F2417]">{t(language, 'monthlyAnalytics')}</h3>
+        <div className="space-y-3">
+          {pendingWalletCount > 0 && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+              <span>
+                <strong>{pendingDeposits.length}</strong> UTR deposits ·{' '}
+                <strong>{pendingPayouts.length}</strong> withdrawals pending
+              </span>
+              <button
+                type="button"
+                onClick={() => setTab('wallet')}
+                className="shrink-0 rounded-xl bg-[#14532D] px-3 py-1.5 text-[11px] font-bold text-white"
+              >
+                Review Now
+              </button>
+            </div>
+          )}
+
+          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#0F2417]">{t(language, 'monthlyAnalytics')}</h3>
+              <button
+                type="button"
+                onClick={exportCsv}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 text-xs font-semibold text-[#2E4B38]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                CSV
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              {monthlyReports.map((r) => {
+                const totalRev = r.productRevenue + r.clinicRevenue;
+                const widthPct = Math.round((totalRev / maxVal) * 100);
+                return (
+                  <div key={r.monthKey} className="space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-semibold text-[#2E4B38]">{r.label}</span>
+                      <span className="font-mono font-bold text-[#0F2417] tabular-nums">
+                        {formatINR(totalRev)}
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#EDF3EA]">
+                      <div style={{ width: `${widthPct}%` }} className="h-full rounded-full bg-[#14532D]" />
+                    </div>
+                    <p className="font-mono text-[10px] text-[#43594A]">
+                      Orders: {r.ordersCount} · Commissions: {formatINR(r.totalCommissionPaid)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'wallet' && (
+        <div className="space-y-4">
+          {/* Admin Quick Deposit UPI QR & Account Control */}
+          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-[#0F2417]">
+              <QrCode className="h-4 w-4 text-[#14532D]" />
+              <span>Company Deposit QR &amp; UPI Control</span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <DepositQrCard
+                upiId={companyUpiId}
+                accountName={companyAccountName}
+                depositQrUrl={depositQrUrl}
+                size={88}
+                className="shrink-0"
+              />
+              <div className="min-w-0 flex-1 space-y-2">
+                <p className="text-[11px] text-[#43594A]">
+                  Upload your custom QR image or leave blank to auto-generate a scannable QR for your UPI ID.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 text-[11px] font-semibold text-[#14532D]">
+                    <Upload className="h-3.5 w-3.5" />
+                    {depositQrUrl ? 'Change QR' : 'Upload QR'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleUploadImage(e, (url) => { void handleUpdateDepositQr(url); })}
+                    />
+                  </label>
+                  {depositQrUrl && (
+                    <button
+                      type="button"
+                      onClick={() => { void handleUpdateDepositQr(''); }}
+                      className="h-9 rounded-xl border border-rose-200 bg-rose-50 px-2.5 text-[11px] font-semibold text-rose-700"
+                    >
+                      Reset Auto QR
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <input
+              type="text"
+              value={companyUpiId}
+              onChange={(e) => setCompanyUpiId(e.target.value)}
+              placeholder="Company UPI ID (e.g. sandhyaherbs@sbi)"
+              className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={companyAccountNumber}
+                onChange={(e) => setCompanyAccountNumber(e.target.value)}
+                placeholder="Account Number"
+                className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
+              />
+              <input
+                type="text"
+                value={companyIfsc}
+                onChange={(e) => setCompanyIfsc(e.target.value.toUpperCase())}
+                placeholder="IFSC Code"
+                className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs uppercase"
+              />
+            </div>
+
             <button
               type="button"
-              onClick={exportCsv}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 text-xs font-semibold text-[#2E4B38]"
+              disabled={!isAdmin}
+              onClick={() =>
+                adminUpdateSystemConfig({
+                  directRatePct: Number(directPct),
+                  clinicCashbackPct: Number(cashbackPct),
+                  minPayoutAmount: Number(minPayout),
+                  minDepositAmount: Math.max(50, Number(minDeposit) || 100),
+                  companyUpiId: companyUpiId.trim(),
+                  companyBankName: companyBankName.trim(),
+                  companyAccountName: companyAccountName.trim(),
+                  companyAccountNumber: companyAccountNumber.trim(),
+                  companyIfsc: companyIfsc.trim().toUpperCase(),
+                  depositQrUrl: depositQrUrl.trim(),
+                })
+              }
+              className="h-10 w-full rounded-2xl bg-[#0B311A] text-xs font-semibold text-white disabled:opacity-50"
             >
-              <Download className="h-3.5 w-3.5" />
-              CSV
+              Save QR &amp; UPI Details
             </button>
           </div>
 
-          <div className="mt-4 space-y-2.5">
-            {monthlyReports.map((r) => {
-              const totalRev = r.productRevenue + r.clinicRevenue;
-              const widthPct = Math.round((totalRev / maxVal) * 100);
-              return (
-                <div key={r.monthKey} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="font-semibold text-[#2E4B38]">{r.label}</span>
-                    <span className="font-mono font-bold text-[#0F2417] tabular-nums">
-                      {formatINR(totalRev)}
-                    </span>
+          {/* Deposit Requests (UTR Check) */}
+          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
+            <h3 className="text-sm font-bold text-[#0F2417]">
+              Deposit UTR Requests ({pendingDeposits.length} Pending)
+            </h3>
+            {allDeposits.length === 0 ? (
+              <p className="text-xs text-[#43594A]">No member deposit requests yet.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {allDeposits.map((dep) => {
+                  const isOrderDeposit = Boolean(dep.senderNote?.includes('[OrderID:'));
+                  return (
+                  <div
+                    key={dep.id}
+                    className={`rounded-2xl border p-3.5 text-xs space-y-2 ${
+                      dep.status === 'pending'
+                        ? 'border-amber-300 bg-[#FFFDF4]'
+                        : 'border-[#C7D7C0] bg-[#FCFDFA]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-bold text-[#0F2417]">
+                            {dep.userName} ({dep.memberCode})
+                          </p>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
+                              isOrderDeposit ? 'bg-[#14532D] text-[#FACC15]' : 'bg-[#DCE7D6] text-[#14532D]'
+                            }`}
+                          >
+                            {isOrderDeposit ? 'Order UTR' : 'Wallet Deposit'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#43594A]">{dep.userEmail}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-mono text-sm font-bold text-[#14532D]">{formatINR(dep.amount)}</p>
+                        <span
+                          className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                            dep.status === 'approved'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : dep.status === 'rejected'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {dep.status}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-[#ECF2E8] px-3 py-2">
+                      <div>
+                        <span className="text-[10px] uppercase text-[#43594A]">UTR ({dep.paymentMode})</span>
+                        <p className="font-mono text-xs font-bold text-[#0F2417]">{dep.utrNumber}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await copyToClipboard(dep.utrNumber);
+                          showToast(`UTR ${dep.utrNumber} copied.`);
+                        }}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-semibold text-[#14532D]"
+                      >
+                        <Copy className="h-3 w-3" /> Copy
+                      </button>
+                    </div>
+
+                    {dep.proofImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewProofUrl(dep.proofImageUrl || null)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-white px-3 text-[11px] font-semibold text-[#14532D]"
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" /> View Payment Screenshot
+                      </button>
+                    )}
+
+                    {dep.status === 'pending' ? (
+                      <div className="space-y-2 border-t border-[#DCE6D6] pt-2">
+                        <input
+                          type="text"
+                          value={depNotes[dep.id] || ''}
+                          onChange={(e) => setDepNotes((p) => ({ ...p, [dep.id]: e.target.value }))}
+                          placeholder="Remark (e.g. UTR matched)"
+                          className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white px-3 text-xs"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={!isAdmin || busyId === dep.id}
+                            onClick={() => handleReviewDep(dep.id, 'approved')}
+                            className="flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#14532D] text-xs font-bold text-white"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isAdmin || busyId === dep.id}
+                            onClick={() => handleReviewDep(dep.id, 'rejected')}
+                            className="flex h-10 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700"
+                          >
+                            <XCircle className="h-3.5 w-3.5" /> Reject
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      dep.adminNote && <p className="text-[11px] text-[#43594A]">Note: {dep.adminNote}</p>
+                    )}
                   </div>
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#EDF3EA]">
-                    <div style={{ width: `${widthPct}%` }} className="h-full rounded-full bg-[#14532D]" />
-                  </div>
-                  <p className="font-mono text-[10px] text-[#43594A]">
-                    Orders: {r.ordersCount} · Commissions: {formatINR(r.totalCommissionPaid)}
-                  </p>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Withdrawal Requests */}
+          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
+            <h3 className="text-sm font-bold text-[#0F2417]">
+              Income Withdrawal Requests ({pendingPayouts.length} Pending)
+            </h3>
+            {allWithdrawals.length === 0 ? (
+              <p className="text-xs text-[#43594A]">No member withdrawal requests yet.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {allWithdrawals.map((wd) => {
+                  const copyVal =
+                    wd.payoutMethod === 'upi'
+                      ? wd.upiId || ''
+                      : `${wd.accountHolder || ''} | ${wd.accountNumber || ''} | ${wd.ifscCode || ''}`;
+                  return (
+                    <div
+                      key={wd.id}
+                      className={`rounded-2xl border p-3.5 text-xs space-y-2 ${
+                        wd.status === 'pending'
+                          ? 'border-amber-300 bg-[#FFFDF4]'
+                          : 'border-[#C7D7C0] bg-[#FCFDFA]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-[#0F2417]">
+                            {wd.userName} ({wd.memberCode})
+                          </p>
+                          <p className="text-[11px] text-[#43594A]">{wd.userEmail}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-mono text-sm font-bold text-amber-800">{formatINR(wd.amount)}</p>
+                          <span
+                            className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                              wd.status === 'approved'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : wd.status === 'rejected'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {wd.status === 'approved' ? 'Paid' : wd.status === 'rejected' ? 'Refunded' : 'Pending'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 rounded-xl bg-[#ECF2E8] px-3 py-2">
+                        <div className="min-w-0">
+                          <span className="text-[10px] uppercase text-[#14532D]">{wd.payoutMethod}</span>
+                          {wd.payoutMethod === 'upi' ? (
+                            <p className="truncate font-mono text-xs font-bold text-[#0F2417]">{wd.upiId}</p>
+                          ) : (
+                            <p className="font-mono text-[11px] text-[#0F2417]">
+                              {wd.accountHolder} · {wd.accountNumber} · {wd.ifscCode}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await copyToClipboard(copyVal);
+                            showToast('Payout account details copied.');
+                          }}
+                          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-semibold text-[#14532D]"
+                        >
+                          <Copy className="h-3 w-3" /> Copy
+                        </button>
+                      </div>
+
+                      {wd.status === 'pending' ? (
+                        <div className="space-y-2 border-t border-[#DCE6D6] pt-2">
+                          <input
+                            type="text"
+                            value={wdRefs[wd.id] || ''}
+                            onChange={(e) => setWdRefs((p) => ({ ...p, [wd.id]: e.target.value }))}
+                            placeholder="Payout UTR / Settlement Ref"
+                            className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white px-3 font-mono text-xs"
+                          />
+                          <input
+                            type="text"
+                            value={wdNotes[wd.id] || ''}
+                            onChange={(e) => setWdNotes((p) => ({ ...p, [wd.id]: e.target.value }))}
+                            placeholder="Admin note / rejection reason"
+                            className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white px-3 text-xs"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={!isAdmin || busyId === wd.id}
+                              onClick={() => handleReviewWd(wd.id, 'approved')}
+                              className="flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#14532D] text-xs font-bold text-white"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Paid
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!isAdmin || busyId === wd.id}
+                              onClick={() => handleReviewWd(wd.id, 'rejected')}
+                              className="flex h-10 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700"
+                            >
+                              <XCircle className="h-3.5 w-3.5" /> Refund
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-[#43594A]">
+                          {wd.settlementRef ? `Ref: ${wd.settlementRef} · ` : ''}
+                          {wd.adminNote}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -548,6 +974,16 @@ export const MobileAdminApp: React.FC = () => {
               className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-[11px]"
             />
 
+            <label className="flex items-center gap-2 text-xs font-medium text-[#0F2417]">
+              <input
+                type="checkbox"
+                checked={catInStock}
+                onChange={(e) => setCatInStock(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#14532D]"
+              />
+              Live for sale on storefront (uncheck for Coming Soon)
+            </label>
+
             <button
               type="submit"
               disabled={!isAdmin || catSaving}
@@ -558,7 +994,9 @@ export const MobileAdminApp: React.FC = () => {
           </form>
 
           <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 divide-y divide-[#DCE6D6]">
-            {catalog.map((item) => (
+            {catalog.map((item) => {
+              const isLive = item.inStock && item.stock > 0;
+              return (
               <div key={item.id} className="flex items-center justify-between gap-2 py-3">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <img
@@ -570,11 +1008,23 @@ export const MobileAdminApp: React.FC = () => {
                   <div className="min-w-0">
                     <p className="truncate text-xs font-bold text-[#0F2417]">{item.title}</p>
                     <p className="font-mono text-[11px] text-[#14532D]">
-                      {formatINR(item.price)} · Comm +{formatINR(item.directCommission)}
+                      {formatINR(item.price)} · {isLive ? 'Live' : 'Coming Soon'}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={!isAdmin}
+                    onClick={() => adminToggleCatalogStock(item.id, !item.inStock)}
+                    className={`h-10 rounded-xl border px-2.5 text-[11px] font-bold ${
+                      isLive
+                        ? 'border-amber-300 bg-amber-50 text-amber-900'
+                        : 'border-[#14532D]/35 bg-[#EBF4E4] text-[#14532D]'
+                    }`}
+                  >
+                    {isLive ? 'Pause' : 'Live'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -585,6 +1035,7 @@ export const MobileAdminApp: React.FC = () => {
                       setCatPrice(String(item.price));
                       setCatCommission(String(item.directCommission));
                       setCatImageUrl(item.imageUrl);
+                      setCatInStock(item.inStock);
                     }}
                     aria-label="Edit item"
                     className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#C7D7C0] bg-[#FCFDFA]"
@@ -602,16 +1053,17 @@ export const MobileAdminApp: React.FC = () => {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
       {tab === 'mlm' && (
         <div className="space-y-4">
-          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">
-            <h3 className="text-sm font-bold text-[#0F2417]">Global MLM Commission Settings</h3>
-            <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
+            <h3 className="text-sm font-bold text-[#0F2417]">Global MLM &amp; Company Deposit Account</h3>
+            <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[10px] text-[#43594A]">Direct %</label>
                 <input
@@ -639,7 +1091,88 @@ export const MobileAdminApp: React.FC = () => {
                   className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 font-mono text-sm"
                 />
               </div>
+              <div>
+                <label className="block text-[10px] text-[#43594A]">Min Deposit ₹</label>
+                <input
+                  type="number"
+                  value={minDeposit}
+                  onChange={(e) => setMinDeposit(e.target.value)}
+                  className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 font-mono text-sm"
+                />
+              </div>
             </div>
+
+            <div className="space-y-2 border-t border-[#DCE6D6] pt-2">
+              <p className="text-[11px] font-bold text-[#14532D]">Company UPI / Bank (Shown on Deposit Screen)</p>
+              <input
+                type="text"
+                value={companyUpiId}
+                onChange={(e) => setCompanyUpiId(e.target.value)}
+                placeholder="Company UPI ID"
+                className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={companyBankName}
+                  onChange={(e) => setCompanyBankName(e.target.value)}
+                  placeholder="Bank Name"
+                  className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
+                />
+                <input
+                  type="text"
+                  value={companyAccountName}
+                  onChange={(e) => setCompanyAccountName(e.target.value)}
+                  placeholder="Account Holder"
+                  className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={companyAccountNumber}
+                  onChange={(e) => setCompanyAccountNumber(e.target.value)}
+                  placeholder="Account No."
+                  className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
+                />
+                <input
+                  type="text"
+                  value={companyIfsc}
+                  onChange={(e) => setCompanyIfsc(e.target.value.toUpperCase())}
+                  placeholder="IFSC Code"
+                  className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs uppercase"
+                />
+              </div>
+              <div className="flex items-center gap-2.5">
+                <DepositQrCard
+                  upiId={companyUpiId}
+                  accountName={companyAccountName}
+                  depositQrUrl={depositQrUrl}
+                  size={52}
+                  className="!p-1 shrink-0"
+                />
+                <label className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] text-xs font-semibold text-[#14532D]">
+                  <Upload className="h-4 w-4" />
+                  {depositQrUrl ? 'Change Custom QR' : 'Upload Custom QR'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleUploadImage(e, (url) => { void handleUpdateDepositQr(url); })}
+                  />
+                </label>
+                {depositQrUrl && (
+                  <button
+                    type="button"
+                    onClick={() => { void handleUpdateDepositQr(''); }}
+                    className="h-10 rounded-xl border border-rose-200 bg-rose-50 px-2.5 text-[11px] font-semibold text-rose-700"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
             <button
               type="button"
               disabled={!isAdmin}
@@ -648,32 +1181,53 @@ export const MobileAdminApp: React.FC = () => {
                   directRatePct: Number(directPct),
                   clinicCashbackPct: Number(cashbackPct),
                   minPayoutAmount: Number(minPayout),
+                  minDepositAmount: Math.max(50, Number(minDeposit) || 100),
+                  companyUpiId: companyUpiId.trim(),
+                  companyBankName: companyBankName.trim(),
+                  companyAccountName: companyAccountName.trim(),
+                  companyAccountNumber: companyAccountNumber.trim(),
+                  companyIfsc: companyIfsc.trim().toUpperCase(),
+                  depositQrUrl: depositQrUrl.trim(),
                 })
               }
-              className="mt-3 h-11 w-full rounded-2xl bg-[#0B311A] text-xs font-semibold text-white"
+              className="h-11 w-full rounded-2xl bg-[#0B311A] text-xs font-semibold text-white"
             >
-              Save MLM Settings
+              Save MLM &amp; Deposit Account Settings
             </button>
           </div>
 
           <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#0F2417]">10-Level Commission Rates (%)</h3>
-              <button
-                type="button"
-                disabled={!isAdmin || levelsSaving}
-                onClick={async () => {
-                  setLevelsSaving(true);
-                  try {
-                    await adminSaveMlmLevels(levelDrafts);
-                  } finally {
-                    setLevelsSaving(false);
-                  }
-                }}
-                className="h-9 rounded-xl bg-[#14532D] px-3 text-xs font-bold text-white"
-              >
-                {levelsSaving ? 'Saving...' : 'Save Levels'}
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#0F2417]">10-Level MLM Rates (%)</h3>
+                <p className="text-[10.5px] text-[#43594A]">
+                  Product/Clinic MLM only (separate from 6-Level Franchise).
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTab('franchise')}
+                  className="h-9 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 text-[11px] font-semibold text-[#14532D]"
+                >
+                  6-Level Franchise
+                </button>
+                <button
+                  type="button"
+                  disabled={!isAdmin || levelsSaving}
+                  onClick={async () => {
+                    setLevelsSaving(true);
+                    try {
+                      await adminSaveMlmLevels(levelDrafts);
+                    } finally {
+                      setLevelsSaving(false);
+                    }
+                  }}
+                  className="h-9 rounded-xl bg-[#14532D] px-3 text-xs font-bold text-white"
+                >
+                  {levelsSaving ? 'Saving...' : 'Save Levels'}
+                </button>
+              </div>
             </div>
 
             <div className="divide-y divide-[#DCE6D6]">
@@ -715,33 +1269,20 @@ export const MobileAdminApp: React.FC = () => {
             </div>
           </div>
 
-          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">
-            <h3 className="text-sm font-bold text-[#0F2417]">Pending Payouts ({pendingPayouts.length})</h3>
-            {pendingPayouts.length === 0 ? (
-              <p className="py-4 text-xs text-[#43594A]">No pending payout requests.</p>
-            ) : (
-              <div className="mt-2 space-y-2">
-                {pendingPayouts.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between rounded-2xl border border-[#C7D7C0] bg-[#E9F0E4] p-3"
-                  >
-                    <div>
-                      <p className="text-xs font-semibold text-[#0F2417]">{p.sourceMemberCode}</p>
-                      <p className="font-mono text-xs text-[#2E4B38]">{formatINR(p.amount)}</p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!isAdmin}
-                      onClick={() => adminApprovePayout(p.id)}
-                      className="h-10 rounded-xl bg-[#14532D] px-3 text-xs font-semibold text-white"
-                    >
-                      Approve
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#0F2417]">Pending Deposits &amp; Payouts ({pendingWalletCount})</h3>
+              <p className="text-[11px] text-[#43594A]">
+                {pendingDeposits.length} UTR deposits · {pendingPayouts.length} withdrawals
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTab('wallet')}
+              className="h-10 rounded-xl bg-[#14532D] px-3.5 text-xs font-bold text-white"
+            >
+              Open Wallet
+            </button>
           </div>
         </div>
       )}
@@ -869,6 +1410,8 @@ export const MobileAdminApp: React.FC = () => {
         </div>
       )}
 
+      {tab === 'franchise' && <AdminFranchiseManager />}
+
       {tab === 'rbac' && (
         <div className="space-y-2.5">
           {(allMembers.length > 0
@@ -922,6 +1465,34 @@ export const MobileAdminApp: React.FC = () => {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {previewProofUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setPreviewProofUrl(null)}
+        >
+          <div
+            className="max-h-[85vh] w-full max-w-md overflow-hidden rounded-2xl bg-white p-3 space-y-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-1">
+              <p className="text-xs font-bold text-[#0F2417]">Payment Screenshot Proof</p>
+              <button
+                type="button"
+                onClick={() => setPreviewProofUrl(null)}
+                className="rounded-lg bg-[#ECF2E8] px-3 py-1 text-xs font-semibold text-[#14532D]"
+              >
+                Close
+              </button>
+            </div>
+            <img
+              src={previewProofUrl}
+              alt="Payment proof"
+              className="max-h-[70vh] w-full rounded-xl object-contain bg-slate-100"
+            />
+          </div>
         </div>
       )}
     </div>

@@ -8,6 +8,8 @@ import {
   GitBranch,
   Layers,
   MessageSquareShare,
+  QrCode,
+  Upload,
   Users,
   Wallet,
   X,
@@ -15,6 +17,10 @@ import {
 import { useApp } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
+import { compressImageFileToDataUrl } from '../core/imageUpload';
+import { DepositQrCard } from '../core/DepositQrCard';
+import type { DepositPaymentMode } from '../core/types';
+import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 
 const ProgressRing: React.FC<{ value: number; max: number; label: string }> = ({
   value,
@@ -60,36 +66,57 @@ const ProgressRing: React.FC<{ value: number; max: number; label: string }> = ({
 };
 
 interface MobileDashboardAppProps {
-  onOpenAdmin?: () => void;
   onOpenMlmPlan?: () => void;
   onOpenTree?: () => void;
+  onOpenCart?: () => void;
 }
 
 export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
-  onOpenAdmin,
   onOpenMlmPlan,
   onOpenTree,
+  onOpenCart,
 }) => {
   const {
     authUser,
     profile,
-    isStaffOrAdmin,
+    genealogyNodes,
     orders,
     commissions,
+    depositRequests,
+    withdrawalRequests,
     systemConfig,
     language,
+    requestDeposit,
     requestWithdrawal,
-    loginWithGooglePortal,
+    openAuthModal,
     logout,
     getReferralLink,
     showToast,
   } = useApp();
 
+  // Withdrawal sheet state
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [amount, setAmount] = useState(String(systemConfig.minPayoutAmount));
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [copiedType, setCopiedType] = useState<'link' | 'invite' | null>(null);
+  const [payoutMethod, setPayoutMethod] = useState<'upi' | 'bank'>('upi');
+  const [upiId, setUpiId] = useState('');
+  const [accountHolder, setAccountHolder] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [ifscCode, setIfscCode] = useState('');
+  const [wdSubmitting, setWdSubmitting] = useState(false);
+  const [wdError, setWdError] = useState<string | null>(null);
+
+  // Deposit (UTR) sheet state
+  const [depositOpen, setDepositOpen] = useState(false);
+  const [depAmount, setDepAmount] = useState('1000');
+  const [depMode, setDepMode] = useState<DepositPaymentMode>('upi');
+  const [utrNumber, setUtrNumber] = useState('');
+  const [senderNote, setSenderNote] = useState('');
+  const [proofImageUrl, setProofImageUrl] = useState('');
+  const [depSubmitting, setDepSubmitting] = useState(false);
+  const [depError, setDepError] = useState<string | null>(null);
+
+  const [copiedType, setCopiedType] = useState<'link' | 'invite' | 'upi' | 'bank' | 'ifsc' | null>(null);
 
   if (!authUser || !profile) {
     return (
@@ -98,48 +125,109 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
           <Wallet className="mx-auto h-8 w-8 text-[#14532D]" />
           <h2 className="mt-3 text-base font-bold text-[#0F2417]">{t(language, 'loginTitle')}</h2>
           <p className="mt-1 text-xs text-[#43594A]">{t(language, 'loginSubtitle')}</p>
-          <button
-            type="button"
-            onClick={() => loginWithGooglePortal()}
-            className="mt-4 h-12 w-full rounded-2xl bg-[#14532D] text-sm font-semibold text-white active:scale-[0.98]"
-          >
-            {t(language, 'signInGoogle')}
-          </button>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => openAuthModal('signup')}
+              className="h-12 rounded-2xl bg-[#14532D] text-xs font-semibold text-white active:scale-[0.98]"
+            >
+              {t(language, 'signUp')}
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuthModal('signin')}
+              className="h-12 rounded-2xl border border-[#C7D7C0] bg-[#FCFDFA] text-xs font-semibold text-[#14532D] active:scale-[0.98]"
+            >
+              {t(language, 'signIn')}
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
+  const companyUpi = systemConfig.companyUpiId || 'sandhyaherbs@sbi';
+  const companyBankName = systemConfig.companyBankName || 'State Bank of India';
+  const companyAccountName = systemConfig.companyAccountName || 'Sandhya Herbs Wellness Centre';
+  const companyAccountNumber = systemConfig.companyAccountNumber || '394810294810';
+  const companyIfsc = systemConfig.companyIfsc || 'SBIN0004128';
+  const minDeposit = systemConfig.minDepositAmount ?? 100;
+
   const handleWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMsg(null);
-    setSubmitting(true);
+    setWdError(null);
+    setWdSubmitting(true);
     try {
-      await requestWithdrawal(Number(amount));
+      await requestWithdrawal({
+        amount: Number(amount),
+        payoutMethod,
+        upiId,
+        accountHolder,
+        bankName,
+        accountNumber,
+        ifscCode,
+      });
       setWithdrawOpen(false);
+      setUpiId('');
+      setAccountHolder('');
+      setBankName('');
+      setAccountNumber('');
+      setIfscCode('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to request payout.');
+      setWdError(err instanceof Error ? err.message : 'Unable to request payout.');
     } finally {
-      setSubmitting(false);
+      setWdSubmitting(false);
+    }
+  };
+
+  const handleDeposit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDepError(null);
+    setDepSubmitting(true);
+    try {
+      await requestDeposit({
+        amount: Number(depAmount),
+        paymentMode: depMode,
+        utrNumber,
+        senderNote,
+        proofImageUrl,
+      });
+      setDepositOpen(false);
+      setUtrNumber('');
+      setSenderNote('');
+      setProofImageUrl('');
+    } catch (err) {
+      setDepError(err instanceof Error ? err.message : 'Unable to submit deposit UTR.');
+    } finally {
+      setDepSubmitting(false);
+    }
+  };
+
+  const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setProofImageUrl(dataUrl);
+      showToast('Screenshot attached.');
+    } catch (err) {
+      setDepError(err instanceof Error ? err.message : 'Could not attach image.');
+    } finally {
+      e.target.value = '';
     }
   };
 
   const referralUrl = getReferralLink(profile.memberCode);
 
-  const handleCopyReferral = async () => {
-    const ok = await copyToClipboard(referralUrl);
+  const handleCopy = async (
+    text: string,
+    type: 'link' | 'invite' | 'upi' | 'bank' | 'ifsc',
+    msg: string,
+  ) => {
+    const ok = await copyToClipboard(text);
     if (ok) {
-      setCopiedType('link');
-      showToast(t(language, 'referralCopied'));
-      window.setTimeout(() => setCopiedType(null), 2000);
-    }
-  };
-
-  const handleCopyInvite = async () => {
-    const ok = await copyToClipboard(buildReferralInviteText(profile.memberCode, referralUrl));
-    if (ok) {
-      setCopiedType('invite');
-      showToast('Invite message with referral link copied.');
+      setCopiedType(type);
+      showToast(msg);
       window.setTimeout(() => setCopiedType(null), 2000);
     }
   };
@@ -168,23 +256,21 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
           {t(language, 'totalEarned')}: {formatINR(profile.totalEarned)} · {profile.rank}
         </p>
 
-        <div className="mt-4 flex gap-2">
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setDepositOpen(true)}
+            className="h-11 rounded-2xl bg-[#166534] border border-[#22C55E]/40 text-xs font-bold text-white active:scale-[0.98]"
+          >
+            + {t(language, 'depositFunds')}
+          </button>
           <button
             type="button"
             onClick={() => setWithdrawOpen(true)}
-            className="h-11 flex-1 rounded-2xl bg-[#EAB308] text-xs font-bold text-[#0B311A] active:scale-[0.98]"
+            className="h-11 rounded-2xl bg-[#EAB308] text-xs font-bold text-[#0B311A] active:scale-[0.98]"
           >
-            {t(language, 'requestPayout')}
+            {t(language, 'withdrawIncome')}
           </button>
-          {isStaffOrAdmin && onOpenAdmin && (
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="h-11 rounded-2xl border border-white/25 px-4 text-xs font-semibold text-white active:scale-[0.98]"
-            >
-              {t(language, 'navAdmin')}
-            </button>
-          )}
         </div>
       </div>
 
@@ -201,6 +287,70 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
           label={t(language, 'rightTeamSales')}
         />
       </div>
+
+      {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
+      <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
+
+      {/* Live Deposit & Withdrawal Request Status */}
+      {(depositRequests.length > 0 || withdrawalRequests.length > 0) && (
+        <section className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-2.5">
+          <h3 className="text-sm font-bold text-[#0F2417]">My Deposit (UTR) &amp; Withdrawal Requests</h3>
+          <div className="divide-y divide-[#DCE6D6]">
+            {depositRequests.slice(0, 4).map((dep) => (
+              <div key={dep.id} className="flex items-center justify-between gap-2 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-[#0F2417]">
+                    Deposit · UTR <span className="font-mono text-[#14532D]">{dep.utrNumber}</span>
+                  </p>
+                  <p className="truncate text-[11px] text-[#43594A]">
+                    {dep.adminNote || `${dep.paymentMode.toUpperCase()} · Awaiting Admin check`}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="font-mono text-xs font-bold text-[#166534]">+{formatINR(dep.amount)}</p>
+                  <span
+                    className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold capitalize ${
+                      dep.status === 'approved'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : dep.status === 'rejected'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {dep.status === 'pending' ? 'Pending UTR' : dep.status}
+                  </span>
+                </div>
+              </div>
+            ))}
+            {withdrawalRequests.slice(0, 4).map((wd) => (
+              <div key={wd.id} className="flex items-center justify-between gap-2 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-[#0F2417]">
+                    Withdraw · {wd.payoutMethod === 'upi' ? wd.upiId : `${wd.accountNumber} (${wd.ifscCode})`}
+                  </p>
+                  <p className="truncate text-[11px] text-[#43594A]">
+                    {wd.settlementRef ? `Ref: ${wd.settlementRef}` : wd.adminNote || 'Pending Admin payout'}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="font-mono text-xs font-bold text-amber-800">-{formatINR(wd.amount)}</p>
+                  <span
+                    className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold capitalize ${
+                      wd.status === 'approved'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : wd.status === 'rejected'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {wd.status === 'approved' ? 'Paid' : wd.status === 'rejected' ? 'Refunded' : 'Pending'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Shareable Referral Link Card */}
       <section className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">
@@ -219,7 +369,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={handleCopyReferral}
+            onClick={() => handleCopy(referralUrl, 'link', t(language, 'referralCopied'))}
             className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-[#14532D] px-3 text-xs font-semibold text-white active:scale-[0.98]"
           >
             {copiedType === 'link' ? (
@@ -232,7 +382,13 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
 
           <button
             type="button"
-            onClick={handleCopyInvite}
+            onClick={() =>
+              handleCopy(
+                buildReferralInviteText(profile.memberCode, referralUrl),
+                'invite',
+                'Invite message with referral link copied.',
+              )
+            }
             className="flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs font-semibold text-[#0F2417] active:scale-[0.98]"
           >
             {copiedType === 'invite' ? (
@@ -242,6 +398,43 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
             )}
             {copiedType === 'invite' ? 'Copied' : 'Invite Text'}
           </button>
+        </div>
+
+        <div className="mt-3 border-t border-[#DCE6D6] pt-3">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-bold text-[#0F2417]">
+              Direct Referrals ({genealogyNodes.filter((n) => n.sponsorUid === profile.uid).length})
+            </span>
+            <span className="text-[#43594A]">
+              Sponsor: <strong className="font-mono text-[#14532D]">{profile.sponsorCode || 'KC-1001'}</strong>
+            </span>
+          </div>
+          {genealogyNodes.filter((n) => n.sponsorUid === profile.uid).length === 0 ? (
+            <p className="mt-1 text-[11px] text-[#43594A]">
+              Anyone registering with your link opens Signup pre-filled with {profile.memberCode} and joins directly under you.
+            </p>
+          ) : (
+            <div className="mt-2 space-y-1.5">
+              {genealogyNodes
+                .filter((n) => n.sponsorUid === profile.uid)
+                .map((refMember) => (
+                  <div
+                    key={refMember.uid}
+                    className="flex items-center justify-between rounded-xl border border-[#DCE6D6] bg-[#FCFDFA] px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[#0F2417]">{refMember.displayName}</p>
+                      <p className="font-mono text-[10px] text-[#14532D]">
+                        {refMember.memberCode} · {refMember.leg.toUpperCase()} leg
+                      </p>
+                    </div>
+                    <span className="font-mono text-[11px] font-bold text-[#14532D]">
+                      {formatINR(refMember.personalSales)}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          )}
         </div>
       </section>
 
@@ -319,7 +512,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
       <section className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">
         <h3 className="text-sm font-bold text-[#0F2417]">{t(language, 'commissionLedger')}</h3>
         {commissions.length === 0 ? (
-          <p className="py-6 text-center text-xs text-[#43594A]">No earnings entries yet.</p>
+          <p className="py-6 text-center text-xs text-[#43594A]">No earnings or deposit entries yet.</p>
         ) : (
           <div className="mt-2 divide-y divide-[#DCE6D6]">
             {commissions.map((entry) => {
@@ -371,22 +564,190 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                     {ord.gatewayRef} · Comm: +{formatINR(ord.directCommission)}
                   </p>
                 </div>
-                <span className="ml-2 shrink-0 font-mono text-xs font-bold text-[#0F2417] tabular-nums">
-                  {formatINR(ord.subtotal)}
-                </span>
+                <div className="ml-2 shrink-0 text-right">
+                  <span className="block font-mono text-xs font-bold text-[#0F2417] tabular-nums">
+                    {formatINR(ord.subtotal)}
+                  </span>
+                  <span
+                    className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
+                      ord.paymentStatus === 'pending'
+                        ? 'bg-amber-100 text-amber-800'
+                        : ord.paymentStatus === 'failed' || ord.status === 'cancelled'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {ord.paymentStatus === 'pending' ? 'Pending UTR' : ord.status}
+                  </span>
+                </div>
               </div>
             ))}
           </div>
         )}
       </section>
 
+      {/* Deposit (UTR) Bottom Sheet */}
+      {depositOpen && (
+        <div className="fixed inset-0 z-50 flex items-end bg-[#071F10]/55 backdrop-blur-xs">
+          <div className="max-h-[90vh] w-full overflow-y-auto rounded-t-3xl bg-[#F7FAF3] p-5 pb-safe">
+            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#B9CCB1]" />
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#0F2417]">{t(language, 'depositFunds')}</h3>
+              <button
+                type="button"
+                onClick={() => setDepositOpen(false)}
+                aria-label="Close"
+                className="flex h-11 w-11 items-center justify-center rounded-full text-[#43594A]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-3 rounded-2xl border border-[#14532D]/25 bg-[#E9F0E4] p-3.5 text-xs space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 font-bold text-[#14532D]">
+                  <QrCode className="h-3.5 w-3.5" /> Scan QR or Copy UPI to Pay
+                </span>
+              </div>
+
+              <div className="flex justify-center">
+                <DepositQrCard
+                  upiId={companyUpi}
+                  accountName={companyAccountName}
+                  depositQrUrl={systemConfig.depositQrUrl}
+                  amount={Number(depAmount)}
+                  size={140}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => handleCopy(companyUpi, 'upi', `UPI ID ${companyUpi} copied.`)}
+                  className="min-w-0 truncate text-left font-mono text-xs font-bold text-[#0F2417]"
+                >
+                  {companyUpi}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(companyUpi, 'upi', `UPI ID ${companyUpi} copied.`)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#14532D] px-3 py-1.5 text-[11px] font-bold text-white"
+                >
+                  {copiedType === 'upi' ? <Check className="h-3 w-3 text-[#FACC15]" /> : <Copy className="h-3 w-3 text-[#FACC15]" />}
+                  {copiedType === 'upi' ? 'Copied' : 'Copy UPI'}
+                </button>
+              </div>
+
+              <div className="space-y-1 text-[11px] text-[#2E4B38]">
+                <p>
+                  {companyBankName} ({companyAccountName})
+                </p>
+                <div className="flex flex-wrap items-center gap-2 font-mono">
+                  <span>
+                    A/c: <strong className="text-[#0F2417]">{companyAccountNumber}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(companyAccountNumber, 'bank', 'Account Number copied.')}
+                    className="rounded border border-[#C7D7C0] bg-white px-2 py-0.5 text-[10px] font-bold text-[#14532D]"
+                  >
+                    {copiedType === 'bank' ? 'Copied' : 'Copy A/c'}
+                  </button>
+                  <span>
+                    IFSC: <strong className="text-[#0F2417]">{companyIfsc}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(companyIfsc, 'ifsc', 'IFSC code copied.')}
+                    className="rounded border border-[#C7D7C0] bg-white px-2 py-0.5 text-[10px] font-bold text-[#14532D]"
+                  >
+                    {copiedType === 'ifsc' ? 'Copied' : 'Copy IFSC'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <form onSubmit={handleDeposit} className="mt-3 space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#2E4B38]">Amount (₹)</label>
+                  <input
+                    type="number"
+                    min={minDeposit}
+                    max={500000}
+                    value={depAmount}
+                    onChange={(e) => setDepAmount(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#2E4B38]">Mode</label>
+                  <select
+                    value={depMode}
+                    onChange={(e) => setDepMode(e.target.value as DepositPaymentMode)}
+                    className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 text-xs"
+                  >
+                    <option value="upi">UPI</option>
+                    <option value="imps">IMPS</option>
+                    <option value="neft">NEFT</option>
+                    <option value="bank">Bank Transfer</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#2E4B38]">
+                  {t(language, 'utrNumberLabel')} *
+                </label>
+                <input
+                  type="text"
+                  value={utrNumber}
+                  onChange={(e) => setUtrNumber(e.target.value.toUpperCase())}
+                  placeholder="Enter 12-digit UTR / Ref No."
+                  className="mt-1 h-12 w-full rounded-2xl border border-[#14532D]/40 bg-[#FCFDFA] px-4 font-mono text-sm font-bold uppercase text-[#0F2417]"
+                  required
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={senderNote}
+                  onChange={(e) => setSenderNote(e.target.value)}
+                  placeholder="Your UPI / Bank Name (Optional)"
+                  className="h-11 flex-1 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
+                />
+                <label className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 text-xs font-semibold text-[#14532D]">
+                  <Upload className="h-4 w-4" />
+                  {proofImageUrl ? 'Attached' : 'Photo'}
+                  <input type="file" accept="image/*" className="hidden" onChange={handleProofUpload} />
+                </label>
+              </div>
+
+              {depError && (
+                <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{depError}</p>
+              )}
+
+              <button
+                type="submit"
+                disabled={depSubmitting}
+                className="h-12 w-full rounded-2xl bg-[#14532D] text-sm font-bold text-white active:scale-[0.98]"
+              >
+                {depSubmitting ? 'Sending UTR...' : 'Submit Deposit & UTR for Approval'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Withdrawal Bottom Sheet */}
       {withdrawOpen && (
         <div className="fixed inset-0 z-50 flex items-end bg-[#071F10]/55 backdrop-blur-xs">
-          <div className="w-full rounded-t-3xl bg-[#F7FAF3] p-5 pb-safe">
+          <div className="max-h-[90vh] w-full overflow-y-auto rounded-t-3xl bg-[#F7FAF3] p-5 pb-safe">
             <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#B9CCB1]" />
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#0F2417]">{t(language, 'requestPayout')}</h3>
+              <h3 className="text-base font-bold text-[#0F2417]">{t(language, 'withdrawIncome')}</h3>
               <button
                 type="button"
                 onClick={() => setWithdrawOpen(false)}
@@ -399,7 +760,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
             <form onSubmit={handleWithdraw} className="mt-3 space-y-3">
               <div>
                 <label className="block text-xs font-medium text-[#2E4B38]">
-                  {t(language, 'payoutAmount')}
+                  {t(language, 'payoutAmount')} (Available: {formatINR(profile.walletBalance)})
                 </label>
                 <input
                   type="number"
@@ -410,15 +771,88 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                   required
                 />
               </div>
-              {errorMsg && (
-                <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMsg}</p>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPayoutMethod('upi')}
+                  className={`h-11 rounded-xl border text-xs font-bold ${
+                    payoutMethod === 'upi'
+                      ? 'border-[#14532D] bg-[#DCE7D6] text-[#14532D]'
+                      : 'border-[#C7D7C0] bg-[#FCFDFA] text-[#43594A]'
+                  }`}
+                >
+                  UPI Transfer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPayoutMethod('bank')}
+                  className={`h-11 rounded-xl border text-xs font-bold ${
+                    payoutMethod === 'bank'
+                      ? 'border-[#14532D] bg-[#DCE7D6] text-[#14532D]'
+                      : 'border-[#C7D7C0] bg-[#FCFDFA] text-[#43594A]'
+                  }`}
+                >
+                  Bank Account
+                </button>
+              </div>
+
+              {payoutMethod === 'upi' ? (
+                <input
+                  type="text"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  placeholder="Enter your UPI ID (e.g. name@okaxis)"
+                  className="h-12 w-full rounded-2xl border border-[#C7D7C0] bg-[#FCFDFA] px-4 text-sm"
+                  required
+                />
+              ) : (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={accountHolder}
+                    onChange={(e) => setAccountHolder(e.target.value)}
+                    placeholder="Account Holder Full Name"
+                    className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-sm"
+                    required
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      placeholder="Bank Name"
+                      className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={ifscCode}
+                      onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                      placeholder="IFSC Code"
+                      className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs uppercase"
+                      required
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value)}
+                    placeholder="Bank Account Number"
+                    className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-sm"
+                    required
+                  />
+                </div>
+              )}
+
+              {wdError && (
+                <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{wdError}</p>
               )}
               <button
                 type="submit"
-                disabled={submitting}
-                className="h-12 w-full rounded-2xl bg-[#14532D] text-sm font-semibold text-white active:scale-[0.98]"
+                disabled={wdSubmitting || profile.walletBalance < systemConfig.minPayoutAmount}
+                className="h-12 w-full rounded-2xl bg-[#14532D] text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-50"
               >
-                {submitting ? 'Submitting...' : t(language, 'requestPayout')}
+                {wdSubmitting ? 'Submitting...' : t(language, 'requestPayout')}
               </button>
             </form>
           </div>

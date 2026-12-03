@@ -1,0 +1,742 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  Building2,
+  Calculator,
+  CheckCircle2,
+  ClipboardCheck,
+  Copy,
+  Layers,
+  MapPin,
+  ShieldCheck,
+  Sparkles,
+  Stethoscope,
+  Users,
+} from 'lucide-react';
+import { ResilientImage } from '../components/ResilientImage';
+import { useApp } from '../core/AppContext';
+import { copyToClipboard } from '../core/clipboard';
+import { formatINR } from '../core/i18n';
+import { IndiaStateMap } from '../core/IndiaStateMap';
+import {
+  computeAllIndiaFranchiseSummary,
+  resolveStateDistricts,
+} from '../core/franchiseMapUtils';
+import { INDIA_REAL_STATE_MAPS } from '../core/indiaDistrictMapsData';
+import {
+  DEFAULT_FRANCHISE_LEVELS,
+  FRANCHISE_OWNER_BENEFITS,
+} from '../core/seedData';
+import type { FranchiseDistrictSlot } from '../core/types';
+
+interface DesktopFranchiseProps {
+  onBackToClinic: () => void;
+  onOpenDashboard: () => void;
+}
+
+export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
+  onBackToClinic,
+  onOpenDashboard,
+}) => {
+  const {
+    authUser,
+    profile,
+    language,
+    systemConfig,
+    franchiseDistricts,
+    franchiseLevels,
+    franchiseInquiries,
+    openAuthModal,
+    submitFranchiseInquiry,
+    getReferralLink,
+    showToast,
+  } = useApp();
+
+  const packageFee = systemConfig.franchisePackageFeeInr || 500000;
+  const outlookImage =
+    systemConfig.franchiseOutlookImageUrl ||
+    '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg';
+
+  const activeLevels = useMemo(() => {
+    const list = franchiseLevels.length > 0 ? franchiseLevels : DEFAULT_FRANCHISE_LEVELS;
+    return [...list].filter((l) => l.level >= 1 && l.level <= 6).sort((a, b) => a.level - b.level);
+  }, [franchiseLevels]);
+
+  const [selectedStateCode, setSelectedStateCode] = useState<string>('JH');
+  const [selectedDistrictId, setSelectedDistrictId] = useState<string | null>('jh-dhanbad');
+
+  // Calculator state
+  const [calcPackageFee, setCalcPackageFee] = useState<number>(packageFee);
+  const [calcReferralsPerLevel, setCalcReferralsPerLevel] = useState<number>(2);
+
+  React.useEffect(() => {
+    setCalcPackageFee(packageFee);
+  }, [packageFee]);
+
+  const totalSixLevelRatePct = useMemo(
+    () =>
+      Math.round(
+        activeLevels.reduce((sum, lvl) => sum + (Number(lvl.commissionRatePct) || 0), 0) * 100,
+      ) / 100,
+    [activeLevels],
+  );
+  const totalSixLevelPerCentreInr = useMemo(
+    () =>
+      activeLevels.reduce(
+        (sum, lvl) => sum + Math.round((packageFee * (Number(lvl.commissionRatePct) || 0)) / 100),
+        0,
+      ),
+    [activeLevels, packageFee],
+  );
+
+  // Application form state
+  const [appName, setAppName] = useState(profile?.displayName || '');
+  const [appPhone, setAppPhone] = useState(profile?.phone || '');
+  const [appDistrict, setAppDistrict] = useState('Ranchi');
+  const [appSponsor, setAppSponsor] = useState(profile?.memberCode || 'KC-1001');
+  const [appNotes, setAppNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedOk, setSubmittedOk] = useState(false);
+
+  const selectedState = useMemo(
+    () =>
+      INDIA_REAL_STATE_MAPS.find((s) => s.stateCode === selectedStateCode) ||
+      INDIA_REAL_STATE_MAPS[0],
+    [selectedStateCode],
+  );
+
+  const allIndiaSummary = useMemo(
+    () => computeAllIndiaFranchiseSummary(franchiseDistricts),
+    [franchiseDistricts],
+  );
+  const totalOpenCentres = allIndiaSummary.openCount;
+  const totalVacantDistricts = allIndiaSummary.vacantCount;
+
+  const handleSelectState = (code: string) => {
+    setSelectedStateCode(code);
+    const st = INDIA_REAL_STATE_MAPS.find((s) => s.stateCode === code) || INDIA_REAL_STATE_MAPS[0];
+    const resolved = resolveStateDistricts(st, franchiseDistricts);
+    const firstVacant = resolved.find((r) => r.slot.status === 'vacant');
+    const pick = firstVacant || resolved[0] || null;
+    setSelectedDistrictId(pick ? pick.slot.id : null);
+    if (pick) setAppDistrict(pick.slot.districtName);
+  };
+
+  const handleApplyForDistrict = (slot: FranchiseDistrictSlot) => {
+    setSelectedStateCode(slot.stateCode);
+    setSelectedDistrictId(slot.id);
+    setAppDistrict(slot.districtName);
+    document.getElementById('franchise-apply-form')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleSubmitInquiry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitError(null);
+    setSubmittedOk(false);
+    setSubmitting(true);
+    try {
+      await submitFranchiseInquiry({
+        applicantName: appName || profile?.displayName || '',
+        phone: appPhone,
+        stateCode: selectedState.stateCode,
+        stateName: selectedState.stateName,
+        districtName: appDistrict,
+        sponsorCode: appSponsor,
+        notes: appNotes,
+      });
+      setSubmittedOk(true);
+      setAppNotes('');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Unable to submit application.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCopyFranchiseInvite = async () => {
+    const link = getReferralLink(profile?.memberCode);
+    await copyToClipboard(
+      `Open a Sandhya Herbs Physiotherapy & Ayurveda Franchise in your district and earn across 6 levels in ₹ Rupees! Join with my code ${profile?.memberCode || 'KC-1001'}: ${link}`,
+    );
+    showToast('Franchise referral link copied.');
+  };
+
+  const totalSixLevelSampleEarnings = useMemo(
+    () =>
+      activeLevels.reduce(
+        (sum, lvl) => sum + Math.round((calcPackageFee * lvl.commissionRatePct) / 100) * calcReferralsPerLevel,
+        0,
+      ),
+    [activeLevels, calcPackageFee, calcReferralsPerLevel],
+  );
+
+  return (
+    <div className="min-h-screen bg-[#FAFBF8] text-[#111827]">
+      {/* Standalone Franchise Top Header */}
+      <header className="sticky top-0 z-30 border-b border-[#E6EBE1] bg-[#FCFDFA]/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-6 py-3.5">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={onBackToClinic}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE5D5] bg-[#F7FAF3] px-3 py-1.5 text-xs font-semibold text-[#145A1A] hover:bg-[#EBF3E6] whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Clinic
+            </button>
+            <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
+              <span className="text-[#145A1A]">Sandhya Herbs®</span>{' '}
+              <span className="text-[#4E2A14]">Franchise Portal</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => document.getElementById('franchise-map-section')?.scrollIntoView({ behavior: 'smooth' })}
+              className="rounded-lg border border-[#EAB308]/60 bg-[#FEF9C3] px-3.5 py-2 text-xs font-bold text-[#713F12] hover:bg-[#FEF08A] whitespace-nowrap"
+            >
+              State Map
+            </button>
+            <button
+              type="button"
+              onClick={onOpenDashboard}
+              className="rounded-lg bg-[#145A1A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E4413] whitespace-nowrap"
+            >
+              {authUser ? 'Partner Dashboard' : 'Member Login'}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-12 px-6 py-8">
+        {/* SECTION 1: HERO + PHYSIOTHERAPY OUTLOOK PHOTO */}
+        <section className="grid gap-8 rounded-3xl border border-[#DCE5D5] bg-[#FCFDFA] p-6 lg:grid-cols-12 lg:p-8">
+          <div className="flex flex-col justify-between space-y-6 lg:col-span-5">
+            <div>
+              <p className="inline-flex items-center gap-1.5 rounded-md border border-[#EAB308]/50 bg-[#FEFCE8] px-2.5 py-1 text-[11px] font-bold text-[#854D0E]">
+                <Building2 className="h-3.5 w-3.5" />
+                Separate Franchise Model · Strictly 6-Level ₹ Income
+              </p>
+
+              <h1
+                style={{ fontSize: 'clamp(1.85rem, 3.2vw, 2.75rem)', textWrap: 'balance' }}
+                className="mt-3 font-display font-bold leading-tight text-[#111827]"
+              >
+                Open a Certified <span className="text-[#145A1A]">Physiotherapy &amp; Ayurveda</span> Centre in Your District
+              </h1>
+
+              <p className="mt-3 text-sm leading-relaxed text-[#374151]">
+                Complete clinic exterior outlook, equipment blueprint, exclusive district rights, and a dedicated 6-level direct Rupee referral structure for sponsors.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 border-y border-[#E6EBE1] py-4">
+              <div>
+                <p className="font-mono text-lg font-bold text-[#145A1A]">{formatINR(packageFee)}</p>
+                <p className="text-[11px] text-[#4B5563]">Setup Package</p>
+              </div>
+              <div>
+                <p className="font-mono text-lg font-bold text-[#15803D]">{totalOpenCentres}</p>
+                <p className="text-[11px] text-[#4B5563]">Outlets Booked</p>
+              </div>
+              <div>
+                <p className="font-mono text-lg font-bold text-[#B45309]">{totalVacantDistricts}</p>
+                <p className="text-[11px] text-[#4B5563]">Vacant Slots</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => document.getElementById('franchise-map-section')?.scrollIntoView({ behavior: 'smooth' })}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#145A1A] px-5 py-3 text-xs font-bold text-white hover:bg-[#0E4413]"
+              >
+                <MapPin className="h-4 w-4 text-[#FACC15]" />
+                Check State Map (Booked / Vacant)
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyFranchiseInvite}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#C7D7C0] bg-[#F5F8F1] px-4 py-3 text-xs font-bold text-[#145A1A] hover:bg-[#E9F0E4]"
+              >
+                <Copy className="h-4 w-4" />
+                Copy Referral Link
+              </button>
+            </div>
+          </div>
+
+          {/* Physiotherapy Centre Outlook Photo Gallery */}
+          <div className="space-y-3 lg:col-span-7">
+            <div className="relative overflow-hidden rounded-2xl border border-[#DCE5D5] bg-[#E8EFE3]">
+              <ResilientImage
+                src={outlookImage}
+                alt="Sandhya Herbs Physiotherapy Centre Exterior Outlook"
+                fallbackTitle="Sandhya Herbs Physiotherapy Centre Outlook"
+                className="aspect-[16/9] w-full object-cover"
+              />
+              <div className="border-t border-[#DCE5D5] bg-[#0A3D12] px-4 py-2.5 text-white flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#FACC15]">
+                  Official Physiotherapy &amp; Rehab Centre Exterior Outlook
+                </span>
+                <span className="text-[11px] text-[#ECFDF5]">
+                  Standardized Brand Facade &amp; Reception Architecture
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="overflow-hidden rounded-xl border border-[#DCE5D5] bg-[#FCFDFA]">
+                <ResilientImage
+                  src="/src/assets/images/clinic_reception_ref_1795795016083.jpg"
+                  alt="Physiotherapy Clinic Reception Interior"
+                  fallbackTitle="Clinic Reception Interior"
+                  className="aspect-[16/9] w-full object-cover"
+                />
+                <p className="px-3 py-2 text-[11px] font-semibold text-[#1F2937]">
+                  Clinic Consultation &amp; Herbal Dispensary Counter
+                </p>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-[#DCE5D5] bg-[#FCFDFA]">
+                <ResilientImage
+                  src="/src/assets/images/hero_physio_clinic_1795497438438.jpg"
+                  alt="Physiotherapy Treatment Room Setup"
+                  fallbackTitle="Physiotherapy Treatment Zone"
+                  className="aspect-[16/9] w-full object-cover"
+                />
+                <p className="px-3 py-2 text-[11px] font-semibold text-[#1F2937]">
+                  OPD Physiotherapy &amp; Electrotherapy Room Blueprint
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 2: FRANCHISE OWNER BENEFITS */}
+        <section className="space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#145A1A]">
+                01 · Franchise Owner Benefits
+              </p>
+              <h2 className="mt-1 font-display text-2xl font-bold text-[#111827]">
+                What Benefits Does a Franchise Owner Receive?
+              </h2>
+            </div>
+            <span className="text-xs font-semibold text-[#4B5563]">
+              Turnkey District Clinic Setup · Zero Hidden Royalty
+            </span>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {FRANCHISE_OWNER_BENEFITS.map((item, idx) => (
+              <div
+                key={item.id}
+                className="flex flex-col justify-between rounded-2xl border border-[#DCE5D5] bg-[#FCFDFA] p-5"
+              >
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-bold text-[#145A1A]">0{idx + 1}</span>
+                    {idx === 0 && <ShieldCheck className="h-5 w-5 text-[#145A1A]" />}
+                    {idx === 1 && <Stethoscope className="h-5 w-5 text-[#145A1A]" />}
+                    {idx === 2 && <Award className="h-5 w-5 text-[#145A1A]" />}
+                    {idx === 3 && <ClipboardCheck className="h-5 w-5 text-[#145A1A]" />}
+                  </div>
+                  <h3 className="mt-3 font-display text-base font-bold text-[#111827]">
+                    {item.title}
+                  </h3>
+                  <p className="mt-2 text-xs leading-relaxed text-[#4B5563]">
+                    {item.desc}
+                  </p>
+                </div>
+                <p className="mt-4 border-t border-[#E6EBE1] pt-3 text-[11px] font-semibold text-[#15803D]">
+                  Included in {formatINR(packageFee)} Package
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* SECTION 3: FRANCHISE REFERRAL BENEFITS — STRICTLY 6 LEVELS ONLY */}
+        <section className="rounded-3xl border border-[#C7D7C0] bg-[#F3F8EE] p-6 lg:p-8">
+          <div className="grid gap-8 lg:grid-cols-12">
+            <div className="space-y-4 lg:col-span-7">
+              <div>
+                <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#145A1A]">
+                  <Layers className="h-4 w-4" />
+                  02 · Franchise Sponsor Benefits (Strictly 6 Levels Only)
+                </p>
+                <h2 className="mt-1 font-display text-2xl font-bold text-[#111827]">
+                  Franchise Referral Income — Strictly 6 Levels Only
+                </h2>
+                <p className="mt-1.5 text-xs text-[#374151]">
+                  Separate from the 10-level product plan. Franchise sponsorship pays high-value direct Rupee (₹) commission strictly up to Level 6 with zero point-value complexity.
+                </p>
+              </div>
+
+              <div className="overflow-hidden rounded-2xl border border-[#DCE5D5] bg-[#FCFDFA]">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#DCE5D5] bg-[#0A3D12] text-white">
+                      <th className="px-4 py-3 font-semibold">Level</th>
+                      <th className="px-4 py-3 font-semibold">Sponsor Tier &amp; Benefit</th>
+                      <th className="px-4 py-3 text-right font-semibold">Rate (%)</th>
+                      <th className="px-4 py-3 text-right font-semibold">Per Franchise (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E6EBE1]">
+                    {activeLevels.map((lvl) => {
+                      const rupeePerFranchise = Math.round(
+                        (packageFee * lvl.commissionRatePct) / 100,
+                      );
+                      return (
+                        <tr key={lvl.id} className="hover:bg-[#F5F9F0]">
+                          <td className="px-4 py-3 font-mono font-bold text-[#145A1A]">
+                            Level {lvl.level}
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-[#111827]">
+                              {lvl.tierLabel}
+                            </p>
+                            <p className="text-[11px] text-[#4B5563]">
+                              {lvl.benefitSummary}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-[#15803D]">
+                            {lvl.commissionRatePct}%
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-[#111827]">
+                            {formatINR(rupeePerFranchise)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t border-[#C7D7C0] bg-[#ECF2E8] font-bold text-[#0F2417]">
+                      <td className="px-4 py-3 font-mono text-[#145A1A]">L1–L6 Total</td>
+                      <td className="px-4 py-3 text-xs">Combined 6-Level Franchise Payout Pool</td>
+                      <td className="px-4 py-3 text-right font-mono text-[#15803D]">
+                        {totalSixLevelRatePct}%
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-[#145A1A]">
+                        {formatINR(totalSixLevelPerCentreInr)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+
+            {/* Right: 6-Level Franchise Rupee Income Calculator */}
+            <div className="flex flex-col justify-between rounded-2xl border border-[#145A1A]/25 bg-[#0A3D12] p-6 text-white lg:col-span-5">
+              <div className="space-y-4">
+                <div className="flex items-center gap-2 text-[#FACC15]">
+                  <Calculator className="h-5 w-5" />
+                  <h3 className="font-display text-base font-bold">
+                    6-Level Franchise Earning Calculator
+                  </h3>
+                </div>
+                <p className="text-xs text-[#D1FAE5]">
+                  Calculate direct ₹ payouts when you and your network help launch district physiotherapy centres across 6 levels.
+                </p>
+
+                <div className="space-y-3 rounded-xl bg-[#0D4A18] p-4">
+                  <div>
+                    <label className="flex justify-between text-xs font-medium text-[#ECFDF5]">
+                      <span>Franchise Setup Fee</span>
+                      <span className="font-mono font-bold text-[#FACC15]">
+                        {formatINR(calcPackageFee)}
+                      </span>
+                    </label>
+                    <input
+                      type="range"
+                      min={200000}
+                      max={1500000}
+                      step={50000}
+                      value={calcPackageFee}
+                      onChange={(e) => setCalcPackageFee(Number(e.target.value))}
+                      className="mt-2 w-full accent-[#FACC15]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="flex justify-between text-xs font-medium text-[#ECFDF5]">
+                      <span>Centres Referred Per Level</span>
+                      <span className="font-mono font-bold text-[#FACC15]">
+                        {calcReferralsPerLevel} Centre(s)
+                      </span>
+                    </label>
+                    <input
+                      type="range"
+                      min={1}
+                      max={10}
+                      step={1}
+                      value={calcReferralsPerLevel}
+                      onChange={(e) => setCalcReferralsPerLevel(Number(e.target.value))}
+                      className="mt-2 w-full accent-[#FACC15]"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 text-xs">
+                  {activeLevels.map((lvl) => {
+                    const earn =
+                      Math.round((calcPackageFee * lvl.commissionRatePct) / 100) *
+                      calcReferralsPerLevel;
+                    return (
+                      <div key={lvl.id} className="flex items-center justify-between text-[#E6F4EA]">
+                        <span>
+                          Level {lvl.level} ({lvl.commissionRatePct}% × {calcReferralsPerLevel})
+                        </span>
+                        <span className="font-mono font-bold text-white">{formatINR(earn)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-5 border-t border-white/20 pt-4">
+                <p className="text-[11px] uppercase tracking-wider text-[#A7F3D0]">
+                  Total 6-Level Referral Payout
+                </p>
+                <p className="mt-1 font-mono text-2xl font-bold text-[#FACC15]">
+                  {formatINR(totalSixLevelSampleEarnings)}
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 4: INTERACTIVE STATE MAP & DISTRICT AVAILABILITY */}
+        <section id="franchise-map-section" className="space-y-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#145A1A]">
+              03 · State Map &amp; District Availability
+            </p>
+            <h2 className="mt-1 font-display text-2xl font-bold text-[#111827]">
+              Check Booked Outlets vs Vacant Districts
+            </h2>
+          </div>
+
+          <IndiaStateMap
+            districts={franchiseDistricts}
+            language={language}
+            selectedStateCode={selectedStateCode}
+            onSelectStateCode={handleSelectState}
+            selectedDistrictId={selectedDistrictId}
+            onSelectDistrict={(slot) => {
+              setSelectedDistrictId(slot.id);
+              setAppDistrict(slot.districtName);
+            }}
+            onApplyForVacantDistrict={handleApplyForDistrict}
+          />
+        </section>
+
+        {/* SECTION 5: DISTRICT FRANCHISE BOOKING / INQUIRY FORM */}
+        <section
+          id="franchise-apply-form"
+          className="grid gap-8 rounded-3xl border border-[#DCE5D5] bg-[#FCFDFA] p-6 lg:grid-cols-12 lg:p-8"
+        >
+          <div className="space-y-4 lg:col-span-5">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#145A1A]">
+              04 · Apply for District Franchise
+            </p>
+            <h2 className="font-display text-2xl font-bold text-[#111827]">
+              Reserve Your District or Refer a Clinic Owner
+            </h2>
+            <p className="text-xs leading-relaxed text-[#4B5563]">
+              Submit your selected state &amp; district along with your referral sponsor code. Our Franchise Team &amp; Admin will verify availability and schedule your clinic site inspection.
+            </p>
+
+            {franchiseInquiries.length > 0 && (
+              <div className="rounded-2xl border border-[#C7D7C0] bg-[#F5F8F1] p-4 space-y-2.5">
+                <p className="text-xs font-bold text-[#145A1A]">
+                  Your Submitted Franchise Requests ({franchiseInquiries.length})
+                </p>
+                {franchiseInquiries.slice(0, 4).map((inq) => (
+                  <div
+                    key={inq.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE5D5] bg-[#FCFDFA] px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-[#111827]">
+                        {inq.districtName}, {inq.stateName}
+                      </p>
+                      <p className="text-[11px] text-[#4B5563]">
+                        {inq.adminNote || `Ref Sponsor: ${inq.sponsorCode || 'Direct'}`}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        inq.status === 'approved'
+                          ? 'bg-[#DCFCE7] text-[#166534]'
+                          : inq.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-[#FEF3C7] text-[#92400E]'
+                      }`}
+                    >
+                      {inq.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-7">
+            {!authUser ? (
+              <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-[#C7D7C0] bg-[#F4F8EF] p-8 text-center">
+                <Users className="h-9 w-9 text-[#145A1A]" />
+                <h3 className="mt-3 font-display text-lg font-bold text-[#111827]">
+                  Sign In to Submit District Franchise Application
+                </h3>
+                <p className="mt-1 max-w-md text-xs text-[#4B5563]">
+                  Quick Google sign-in links your application to your account and tracks Admin approval updates &amp; 6-level sponsor attribution.
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signup', appSponsor)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#145A1A] px-6 py-3 text-xs font-bold text-white hover:bg-[#0E4413]"
+                  >
+                    Sign Up &amp; Apply
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signin', appSponsor)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-6 py-3 text-xs font-bold text-[#145A1A] hover:bg-[#E9F0E4]"
+                  >
+                    Sign In
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitInquiry} className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                    Applicant Full Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={appName}
+                    onChange={(e) => setAppName(e.target.value)}
+                    placeholder="e.g. Dr. Rajesh Kumar"
+                    className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 text-xs font-medium text-[#111827]"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                    Mobile / WhatsApp Number
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={appPhone}
+                    onChange={(e) => setAppPhone(e.target.value)}
+                    placeholder="e.g. 9876543210"
+                    className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 font-mono text-xs text-[#111827]"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                    Selected State
+                  </label>
+                  <select
+                    value={selectedStateCode}
+                    onChange={(e) => handleSelectState(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 text-xs font-semibold text-[#111827]"
+                  >
+                    {INDIA_REAL_STATE_MAPS.map((st) => (
+                      <option key={st.stateCode} value={st.stateCode}>
+                        {st.stateName} ({st.districts.length} Districts)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                    District
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    list="desktop-franchise-district-list"
+                    value={appDistrict}
+                    onChange={(e) => setAppDistrict(e.target.value)}
+                    placeholder="e.g. Prayagraj"
+                    className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 text-xs font-medium text-[#111827]"
+                  />
+                  <datalist id="desktop-franchise-district-list">
+                    {selectedState.districts.map((d) => (
+                      <option key={d.name} value={d.name} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                    Sponsor / Introducer Code (For 6-Level Benefit)
+                  </label>
+                  <input
+                    type="text"
+                    value={appSponsor}
+                    onChange={(e) => setAppSponsor(e.target.value.toUpperCase())}
+                    placeholder="e.g. KC-1001"
+                    className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 font-mono text-xs font-bold text-[#145A1A]"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                    Clinic Space / Notes (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={appNotes}
+                    onChange={(e) => setAppNotes(e.target.value)}
+                    placeholder="e.g. 600 sq ft ground floor space ready"
+                    className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 text-xs text-[#111827]"
+                  />
+                </div>
+
+                {submitError && (
+                  <p className="sm:col-span-2 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                    {submitError}
+                  </p>
+                )}
+
+                {submittedOk && (
+                  <p className="sm:col-span-2 flex items-center gap-2 rounded-xl bg-[#DCFCE7] px-3 py-2.5 text-xs font-semibold text-[#166534]">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    Application sent to Sandhya Herbs Admin for district verification!
+                  </p>
+                )}
+
+                <div className="sm:col-span-2">
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] px-6 text-xs font-bold text-white hover:bg-[#0E4413] disabled:opacity-60"
+                  >
+                    <Sparkles className="h-4 w-4 text-[#FACC15]" />
+                    {submitting ? 'Submitting Application...' : `Apply for ${appDistrict} Franchise`}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+};

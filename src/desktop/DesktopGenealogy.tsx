@@ -89,7 +89,7 @@ const TreeBranch: React.FC<TreeBranchProps> = ({
 };
 
 export const DesktopGenealogy: React.FC = () => {
-  const { authUser, genealogyNodes, language, placeDownlineMember, loginWithGooglePortal } = useApp();
+  const { authUser, profile, genealogyNodes, language, placeDownlineMember, openAuthModal } = useApp();
 
   const [zoom, setZoom] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
@@ -196,6 +196,20 @@ export const DesktopGenealogy: React.FC = () => {
             )}
           </div>
 
+          {authUser && profile && rootUid !== profile.uid && (
+            <button
+              type="button"
+              onClick={() => {
+                setRootUid(profile.uid);
+                const mine = genealogyNodes.find((n) => n.uid === profile.uid);
+                if (mine) setSelectedNode(mine);
+              }}
+              className="rounded-lg border border-[#14532D]/40 bg-[#DCE7D6] px-3 py-1.5 text-xs font-semibold text-[#14532D] hover:bg-[#CFE0C8]"
+            >
+              My Tree ({profile.memberCode})
+            </button>
+          )}
+
           {rootUid && (
             <button
               type="button"
@@ -262,6 +276,15 @@ export const DesktopGenealogy: React.FC = () => {
               <p className="font-mono text-xs text-[#14532D]">
                 {activeInspect.memberCode} <span aria-hidden="true">·</span> {activeInspect.rank}
               </p>
+              {activeInspect.sponsorUid && (
+                <p className="mt-1 text-[11px] text-[#43594A]">
+                  Sponsored by:{' '}
+                  <span className="font-mono font-semibold text-[#0F2417]">
+                    {genealogyNodes.find((n) => n.uid === activeInspect.sponsorUid)?.memberCode ||
+                      activeInspect.sponsorUid}
+                  </span>
+                </p>
+              )}
 
               <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[#EDF3EA] pt-4">
                 <div>
@@ -358,13 +381,22 @@ export const DesktopGenealogy: React.FC = () => {
                 </button>
               </form>
             ) : (
-              <button
-                type="button"
-                onClick={() => loginWithGooglePortal()}
-                className="mt-4 w-full rounded-xl bg-[#0B311A] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#14532D]"
-              >
-                {t(language, 'signInGoogle')}
-              </button>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signup')}
+                  className="rounded-xl bg-[#14532D] px-3 py-2.5 text-xs font-semibold text-white hover:bg-[#0F3F22]"
+                >
+                  {t(language, 'signUp')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signin')}
+                  className="rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2.5 text-xs font-semibold text-[#14532D] hover:bg-[#DCE7D6]"
+                >
+                  {t(language, 'signIn')}
+                </button>
+              </div>
             )}
           </div>
         </div>

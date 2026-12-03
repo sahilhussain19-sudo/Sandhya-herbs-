@@ -1,46 +1,56 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  Building2,
   GitBranch,
   Home,
   LayoutGrid,
+  LogOut,
   Menu,
-  Monitor,
   Search,
-  ShieldCheck,
   ShoppingCart,
   User,
   X,
 } from 'lucide-react';
 import { SandhyaBrandMark } from '../components/SandhyaLogo';
 import { useApp } from '../core/AppContext';
-import { LANGUAGE_LABELS, t } from '../core/i18n';
-import type { LanguageCode } from '../core/types';
-import { MobileAdminApp } from './MobileAdminApp';
+import { LANGUAGE_LABELS, SUPPORTED_LANGUAGES, t } from '../core/i18n';
 import { MobileDashboardApp } from './MobileDashboardApp';
+import { MobileFranchiseApp } from './MobileFranchiseApp';
 import { MobileGenealogyApp } from './MobileGenealogyApp';
 import { MobileHomeApp, type MobileTab } from './MobileHomeApp';
 import { MobileMlmPlanApp } from './MobileMlmPlanApp';
 import { MobileCheckoutSheet, MobileNotificationsSheet } from './MobileSheets';
 import { MobileShopApp } from './MobileShopApp';
 
-export const MobileAppShell: React.FC<{ isSimulatedDesktopPreview?: boolean }> = ({
-  isSimulatedDesktopPreview = false,
-}) => {
+export const MobileAppShell: React.FC = () => {
   const {
-    isStaffOrAdmin,
+    authUser,
+    profile,
+    openAuthModal,
     language,
     setLanguage,
-    setDeviceViewMode,
     cartCount,
     unreadCount,
+    logout,
   } = useApp();
 
-  const [tab, setTab] = useState<MobileTab>('home');
+  const [tab, setTab] = useState<MobileTab>(() => (authUser ? 'wallet' : 'home'));
   const [cartOpen, setCartOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchSignal, setSearchSignal] = useState(0);
+  const prevAuthUidRef = useRef<string | null>(authUser?.uid || null);
+
+  useEffect(() => {
+    const nextUid = authUser?.uid || null;
+    if (nextUid && prevAuthUidRef.current !== nextUid) {
+      setTab('wallet');
+    } else if (!nextUid && prevAuthUidRef.current) {
+      setTab('home');
+    }
+    prevAuthUidRef.current = nextUid;
+  }, [authUser]);
 
   const openSearch = () => {
     setTab('shop');
@@ -54,7 +64,7 @@ export const MobileAppShell: React.FC<{ isSimulatedDesktopPreview?: boolean }> =
     tree: t(language, 'navNetwork'),
     wallet: 'Member Account',
     plan: t(language, 'navMlmPlan'),
-    admin: t(language, 'navAdmin'),
+    franchise: `${t(language, 'navFranchise')} Portal`,
   };
 
   return (
@@ -98,14 +108,27 @@ export const MobileAppShell: React.FC<{ isSimulatedDesktopPreview?: boolean }> =
           </button>
         </div>
 
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setTab('franchise')}
+            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-bold transition-colors whitespace-nowrap shrink-0 ${
+              tab === 'franchise'
+                ? 'border-[#145A1A] bg-[#145A1A] text-[#FACC15]'
+                : 'border-[#EAB308]/80 bg-[#FEF9C3] text-[#713F12]'
+            }`}
+          >
+            <Building2 className="h-3 w-3 shrink-0" />
+            <span>{t(language, 'navFranchise')}</span>
+          </button>
+
           <button
             type="button"
             onClick={openSearch}
             aria-label="Search treatments and products"
-            className="flex h-11 w-9 items-center justify-center rounded-xl text-[#111827] active:bg-[#EEF3E8]"
+            className="flex h-11 w-8 items-center justify-center rounded-xl text-[#111827] active:bg-[#EEF3E8]"
           >
-            <Search className="h-[19px] w-[19px]" />
+            <Search className="h-[18px] w-[18px]" />
           </button>
 
           <button
@@ -158,13 +181,18 @@ export const MobileAppShell: React.FC<{ isSimulatedDesktopPreview?: boolean }> =
         {tab === 'tree' && <MobileGenealogyApp />}
         {tab === 'wallet' && (
           <MobileDashboardApp
-            onOpenAdmin={isStaffOrAdmin ? () => setTab('admin') : undefined}
             onOpenMlmPlan={() => setTab('plan')}
             onOpenTree={() => setTab('tree')}
+            onOpenCart={() => setCartOpen(true)}
           />
         )}
-        {tab === 'plan' && <MobileMlmPlanApp onBackToAccount={() => setTab('wallet')} />}
-        {tab === 'admin' && <MobileAdminApp />}
+        {tab === 'plan' && (
+          <MobileMlmPlanApp
+            onBackToAccount={() => setTab('wallet')}
+            onOpenCart={() => setCartOpen(true)}
+          />
+        )}
+        {tab === 'franchise' && <MobileFranchiseApp onBackHome={() => setTab('home')} />}
       </main>
 
       {/* Fixed Bottom Thumb-Zone Tab Bar (60px Deep Forest Green matching Reference) */}
@@ -221,7 +249,7 @@ export const MobileAppShell: React.FC<{ isSimulatedDesktopPreview?: boolean }> =
             type="button"
             onClick={() => setTab('wallet')}
             className={`flex min-h-[44px] flex-col items-center justify-center ${
-              tab === 'wallet' || tab === 'plan' || tab === 'admin' ? 'text-[#FACC15]' : 'text-[#ECFDF5]'
+              tab === 'wallet' || tab === 'plan' ? 'text-[#FACC15]' : 'text-[#ECFDF5]'
             }`}
           >
             <User className="h-5 w-5" />
@@ -250,10 +278,43 @@ export const MobileAppShell: React.FC<{ isSimulatedDesktopPreview?: boolean }> =
                 </button>
               </div>
 
+              {!authUser ? (
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      openAuthModal('signup');
+                    }}
+                    className="h-10 rounded-xl bg-[#145A1A] text-xs font-bold text-white"
+                  >
+                    {t(language, 'signUp')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      openAuthModal('signin');
+                    }}
+                    className="h-10 rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] text-xs font-bold text-[#145A1A]"
+                  >
+                    {t(language, 'signIn')}
+                  </button>
+                </div>
+              ) : (
+                profile && (
+                  <div className="mt-3 rounded-xl border border-[#DCE5D5] bg-[#F4F7F0] px-3 py-2 text-xs">
+                    <p className="font-bold text-[#111827]">{profile.displayName}</p>
+                    <p className="font-mono text-[11px] text-[#145A1A]">{profile.memberCode}</p>
+                  </div>
+                )
+              )}
+
               <div className="mt-4 space-y-1">
                 {(
                   [
                     { id: 'home', label: 'Home' },
+                    { id: 'franchise', label: `⭐ ${t(language, 'navFranchise')} (6-Level & Map)` },
                     { id: 'services', label: 'Physiotherapy Services' },
                     { id: 'shop', label: 'Ayurvedic Shop' },
                     { id: 'tree', label: t(language, 'navNetwork') },
@@ -277,24 +338,6 @@ export const MobileAppShell: React.FC<{ isSimulatedDesktopPreview?: boolean }> =
                     {item.label}
                   </button>
                 ))}
-
-                {isStaffOrAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('admin');
-                      setDrawerOpen(false);
-                    }}
-                    className={`flex h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm font-semibold ${
-                      tab === 'admin'
-                        ? 'bg-[#145A1A] text-white'
-                        : 'text-[#111827] hover:bg-[#F1F5EC]'
-                    }`}
-                  >
-                    <ShieldCheck className="h-4 w-4 text-[#EAB308]" />
-                    {t(language, 'navAdmin')}
-                  </button>
-                )}
               </div>
             </div>
 
@@ -303,8 +346,8 @@ export const MobileAppShell: React.FC<{ isSimulatedDesktopPreview?: boolean }> =
                 <p className="mb-1.5 text-[11px] font-semibold text-[#4B5563]">
                   {t(language, 'languageLabel')}
                 </p>
-                <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#EEF3E8] p-1">
-                  {(['en', 'hi', 'hg'] as LanguageCode[]).map((code) => (
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#EEF3E8] p-1">
+                  {SUPPORTED_LANGUAGES.map((code) => (
                     <button
                       key={code}
                       type="button"
@@ -319,17 +362,17 @@ export const MobileAppShell: React.FC<{ isSimulatedDesktopPreview?: boolean }> =
                 </div>
               </div>
 
-              {isSimulatedDesktopPreview && (
+              {authUser && (
                 <button
                   type="button"
                   onClick={() => {
                     setDrawerOpen(false);
-                    setDeviceViewMode('desktop');
+                    logout();
                   }}
                   className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#DCE5D5] bg-[#F4F7F0] text-xs font-semibold text-[#111827]"
                 >
-                  <Monitor className="h-4 w-4 text-[#145A1A]" />
-                  {t(language, 'switchToDesktop')}
+                  <LogOut className="h-4 w-4 text-[#145A1A]" />
+                  {t(language, 'signOut')}
                 </button>
               )}
             </div>

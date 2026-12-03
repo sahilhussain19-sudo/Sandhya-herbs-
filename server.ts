@@ -45,7 +45,14 @@ const AUTHORITATIVE_PRICES: Record<
   'prd-tens-ems-pro': { price: 4200, directCommission: 630, type: 'product' },
   'prd-lumbar-traction': { price: 2950, directCommission: 420, type: 'product' },
   'prd-herbal-recovery': { price: 890, directCommission: 110, type: 'product' },
+  'pkg-1500-starter': { price: 1500, directCommission: 180, type: 'product' },
 };
+
+const LOCKED_PACKAGE_IDS = new Set([
+  'pkg-3000-silver',
+  'pkg-6000-gold',
+  'pkg-12000-platinum',
+]);
 
 const pendingIntents = new Map<string, PendingIntent>();
 
@@ -98,6 +105,13 @@ async function startServer() {
         item.quantity > 20
       ) {
         res.status(400).json({ error: 'Invalid cart item payload.' });
+        return;
+      }
+
+      if (LOCKED_PACKAGE_IDS.has(item.id)) {
+        res.status(400).json({
+          error: 'This joining package is currently inactive. Only the ₹1,500 Starter Package is active.',
+        });
         return;
       }
 
@@ -181,8 +195,10 @@ async function startServer() {
       return;
     }
 
-    if (!['upi', 'card', 'netbanking', 'wallet'].includes(body.paymentMethod)) {
-      res.status(400).json({ error: 'Unsupported payment method.' });
+    if (body.paymentMethod !== 'wallet') {
+      res.status(400).json({
+        error: 'Direct payments require manual QR/UPI UTR submission and Admin verification.',
+      });
       return;
     }
 

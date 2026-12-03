@@ -1,9 +1,11 @@
 import type { LanguageCode } from './types';
 
-export const LANGUAGE_LABELS: Record<LanguageCode, string> = {
+export const SUPPORTED_LANGUAGES = ['en', 'hi'] as const;
+export type SupportedLanguageCode = (typeof SUPPORTED_LANGUAGES)[number];
+
+export const LANGUAGE_LABELS: Record<SupportedLanguageCode, string> = {
   en: 'English',
   hi: 'हिन्दी',
-  hg: 'Hinglish',
 };
 
 const DICTIONARY = {
@@ -73,6 +75,16 @@ const DICTIONARY = {
     demoReferralsTitle: 'Demo Referrals (How MLM Works)',
     tenLevelChartTitle: '10-Level Direct Rupee (₹) Income Chart',
     backToAccount: 'Back to Account',
+    depositFunds: 'Deposit Money (UTR)',
+    withdrawIncome: 'Withdraw Income',
+    utrNumberLabel: 'UTR / Transaction Reference No.',
+    walletApprovals: 'Wallet Approvals (Deposit & Payout)',
+    navFranchise: 'Franchise',
+    signUp: 'Sign Up',
+    signIn: 'Sign In',
+    createAccount: 'Create Partner Account',
+    fullNameLabel: 'Full Name',
+    mobileLabel: 'Mobile / WhatsApp Number',
   },
   hi: {
     brand: 'Sandhya Herbs',
@@ -140,6 +152,16 @@ const DICTIONARY = {
     demoReferralsTitle: 'डेमो रेफरल उदाहरण (MLM कैसे काम करता है)',
     tenLevelChartTitle: '10-लेवल सीधा रुपया (₹) इनकम चार्ट',
     backToAccount: 'अकाउंट पर वापस जाएं',
+    depositFunds: 'पैसे जमा करें (UTR)',
+    withdrawIncome: 'इनकम निकालें',
+    utrNumberLabel: 'UTR / ट्रांजेक्शन नंबर',
+    walletApprovals: 'वॉलेट अप्रूवल (जमा और निकासी)',
+    navFranchise: 'फ्रैंचाइज़ी',
+    signUp: 'साइन अप',
+    signIn: 'साइन इन',
+    createAccount: 'नया पार्टनर खाता बनाएं',
+    fullNameLabel: 'पूरा नाम',
+    mobileLabel: 'मोबाइल / व्हाट्सएप नंबर',
   },
   hg: {
     brand: 'Sandhya Herbs',
@@ -207,13 +229,24 @@ const DICTIONARY = {
     demoReferralsTitle: 'Demo Referrals (MLM Samajhne Ke Liye)',
     tenLevelChartTitle: '10-Level Seedha Rupee (₹) Income Chart',
     backToAccount: 'Account Par Wapas Jayein',
+    depositFunds: 'Paise Deposit Karein (UTR)',
+    withdrawIncome: 'Income Withdrawal Karein',
+    utrNumberLabel: 'UTR / Transaction Number',
+    walletApprovals: 'Wallet Approval (Deposit & Withdraw)',
+    navFranchise: 'Franchise',
+    signUp: 'Sign Up',
+    signIn: 'Sign In',
+    createAccount: 'Naya Partner Account Banayein',
+    fullNameLabel: 'Poora Naam',
+    mobileLabel: 'Mobile / WhatsApp Number',
   },
 } as const;
 
 export type TranslationKey = keyof typeof DICTIONARY.en;
 
 export function t(lang: LanguageCode, key: TranslationKey): string {
-  return DICTIONARY[lang]?.[key] ?? DICTIONARY.en[key];
+  const normalized: SupportedLanguageCode = lang === 'hi' ? 'hi' : 'en';
+  return DICTIONARY[normalized]?.[key] ?? DICTIONARY.en[key];
 }
 
 export function formatINR(amount: number): string {

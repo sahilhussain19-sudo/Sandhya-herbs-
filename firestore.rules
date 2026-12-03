@@ -178,10 +178,10 @@ service cloud.firestore {
       && isValidId(data.userId)
       && (!('sourceOrderId' in data) || (data.sourceOrderId is string && data.sourceOrderId.size() <= 128))
       && (!('sourceMemberCode' in data) || (data.sourceMemberCode is string && data.sourceMemberCode.size() <= 24))
-      && data.type in ['direct', 'cashback', 'withdrawal']
-      && data.amount is number && data.amount > 0 && data.amount <= 250000
+      && data.type in ['direct', 'cashback', 'withdrawal', 'deposit']
+      && data.amount is number && data.amount > 0 && data.amount <= 500000
       && data.description is string && data.description.size() >= 2 && data.description.size() <= 240
-      && data.status in ['credited', 'pending_payout', 'paid_out']
+      && data.status in ['credited', 'pending_payout', 'paid_out', 'rejected']
       && data.monthKey is string && data.monthKey.size() == 7
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -241,13 +241,84 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'id', 'directRatePct', 'binaryRatePct', 'clinicCashbackPct',
-        'minPayoutAmount', 'updatedBy', 'updatedAt'
+        'minPayoutAmount', 'minDepositAmount', 'companyUpiId', 'companyBankName',
+        'companyAccountName', 'companyAccountNumber', 'companyIfsc', 'depositQrUrl',
+        'franchisePackageFeeInr', 'franchiseOutlookImageUrl',
+        'updatedBy', 'updatedAt'
       ])
       && isValidId(data.id)
       && data.directRatePct is number && data.directRatePct >= 0 && data.directRatePct <= 40
       && data.clinicCashbackPct is number && data.clinicCashbackPct >= 0 && data.clinicCashbackPct <= 25
       && data.minPayoutAmount is number && data.minPayoutAmount >= 100 && data.minPayoutAmount <= 50000
+      && (!('minDepositAmount' in data) || (data.minDepositAmount is number && data.minDepositAmount >= 50 && data.minDepositAmount <= 500000))
+      && (!('companyUpiId' in data) || (data.companyUpiId is string && data.companyUpiId.size() <= 120))
+      && (!('companyBankName' in data) || (data.companyBankName is string && data.companyBankName.size() <= 120))
+      && (!('companyAccountName' in data) || (data.companyAccountName is string && data.companyAccountName.size() <= 120))
+      && (!('companyAccountNumber' in data) || (data.companyAccountNumber is string && data.companyAccountNumber.size() <= 40))
+      && (!('companyIfsc' in data) || (data.companyIfsc is string && data.companyIfsc.size() <= 24))
+      && (!('depositQrUrl' in data) || (data.depositQrUrl is string && data.depositQrUrl.size() <= 120000))
+      && (!('franchisePackageFeeInr' in data) || (data.franchisePackageFeeInr is number && data.franchisePackageFeeInr >= 10000 && data.franchisePackageFeeInr <= 50000000))
+      && (!('franchiseOutlookImageUrl' in data) || (data.franchiseOutlookImageUrl is string && data.franchiseOutlookImageUrl.size() <= 120000))
       && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidDepositRequest(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'memberCode', 'userName', 'amount',
+        'paymentMode', 'utrNumber', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userId', 'memberCode', 'userName', 'userEmail', 'amount',
+        'paymentMode', 'utrNumber', 'senderNote', 'proofImageUrl',
+        'status', 'adminNote', 'reviewedBy', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userId)
+      && data.memberCode is string && data.memberCode.size() >= 3 && data.memberCode.size() <= 24
+      && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+      && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 200))
+      && data.amount is number && data.amount >= 50 && data.amount <= 500000
+      && data.paymentMode in ['upi', 'imps', 'neft', 'bank']
+      && data.utrNumber is string && data.utrNumber.size() >= 6 && data.utrNumber.size() <= 40 && data.utrNumber.matches('^[a-zA-Z0-9\\-_]+$')
+      && (!('senderNote' in data) || (data.senderNote is string && data.senderNote.size() <= 200))
+      && (!('proofImageUrl' in data) || (data.proofImageUrl is string && data.proofImageUrl.size() <= 120000))
+      && data.status in ['pending', 'approved', 'rejected']
+      && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 240))
+      && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidWithdrawalRequest(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'memberCode', 'userName', 'amount',
+        'payoutMethod', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userId', 'memberCode', 'userName', 'userEmail', 'amount',
+        'payoutMethod', 'upiId', 'accountHolder', 'bankName', 'accountNumber',
+        'ifscCode', 'commissionId', 'settlementRef', 'adminNote', 'reviewedBy',
+        'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userId)
+      && data.memberCode is string && data.memberCode.size() >= 3 && data.memberCode.size() <= 24
+      && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+      && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 200))
+      && data.amount is number && data.amount >= 100 && data.amount <= 250000
+      && data.payoutMethod in ['upi', 'bank']
+      && (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 120))
+      && (!('accountHolder' in data) || (data.accountHolder is string && data.accountHolder.size() <= 120))
+      && (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 120))
+      && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 40))
+      && (!('ifscCode' in data) || (data.ifscCode is string && data.ifscCode.size() <= 24))
+      && (!('commissionId' in data) || (data.commissionId is string && data.commissionId.size() <= 128))
+      && (!('settlementRef' in data) || (data.settlementRef is string && data.settlementRef.size() <= 64))
+      && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 240))
+      && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128))
+      && data.status in ['pending', 'approved', 'rejected']
+      && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
 
@@ -320,6 +391,77 @@ service cloud.firestore {
       && (!('rewardTitleHi' in data) || (data.rewardTitleHi is string && data.rewardTitleHi.size() <= 180))
       && data.rewardBonusInr is number && data.rewardBonusInr >= 0 && data.rewardBonusInr <= 10000000
       && data.active is bool
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidFranchiseDistrict(data) {
+      return data.keys().hasAll([
+        'id', 'stateCode', 'stateName', 'districtName',
+        'status', 'mapX', 'mapY', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'stateCode', 'stateName', 'districtName',
+        'status', 'centreName', 'cityAddress', 'contactPhone',
+        'mapX', 'mapY', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.stateCode is string && data.stateCode.size() >= 2 && data.stateCode.size() <= 8
+      && data.stateName is string && data.stateName.size() >= 2 && data.stateName.size() <= 64
+      && data.districtName is string && data.districtName.size() >= 2 && data.districtName.size() <= 80
+      && data.status in ['open', 'vacant']
+      && (!('centreName' in data) || (data.centreName is string && data.centreName.size() <= 140))
+      && (!('cityAddress' in data) || (data.cityAddress is string && data.cityAddress.size() <= 200))
+      && (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 32))
+      && data.mapX is number && data.mapX >= 0 && data.mapX <= 420
+      && data.mapY is number && data.mapY >= 0 && data.mapY <= 360
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidFranchiseLevel(data) {
+      return data.keys().hasAll([
+        'id', 'level', 'tierLabel', 'commissionRatePct',
+        'benefitSummary', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'level', 'tierLabel', 'tierLabelHi', 'commissionRatePct',
+        'benefitSummary', 'benefitSummaryHi', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.level is number && data.level >= 1 && data.level <= 6
+      && data.tierLabel is string && data.tierLabel.size() >= 2 && data.tierLabel.size() <= 120
+      && (!('tierLabelHi' in data) || (data.tierLabelHi is string && data.tierLabelHi.size() <= 120))
+      && data.commissionRatePct is number && data.commissionRatePct >= 0 && data.commissionRatePct <= 50
+      && data.benefitSummary is string && data.benefitSummary.size() >= 2 && data.benefitSummary.size() <= 200
+      && (!('benefitSummaryHi' in data) || (data.benefitSummaryHi is string && data.benefitSummaryHi.size() <= 200))
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidFranchiseInquiry(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'applicantName', 'phone',
+        'stateCode', 'stateName', 'districtName',
+        'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userId', 'applicantName', 'phone', 'email',
+        'stateCode', 'stateName', 'districtName', 'sponsorCode',
+        'notes', 'status', 'adminNote', 'reviewedBy',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userId)
+      && data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 120
+      && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24
+      && (!('email' in data) || (data.email is string && data.email.size() <= 200))
+      && data.stateCode is string && data.stateCode.size() >= 2 && data.stateCode.size() <= 8
+      && data.stateName is string && data.stateName.size() >= 2 && data.stateName.size() <= 64
+      && data.districtName is string && data.districtName.size() >= 2 && data.districtName.size() <= 80
+      && (!('sponsorCode' in data) || (data.sponsorCode is string && data.sponsorCode.size() <= 24))
+      && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+      && data.status in ['pending', 'approved', 'rejected']
+      && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 240))
+      && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128))
+      && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
 
@@ -636,6 +778,115 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(rankId) && isAdmin();
+    }
+
+    // 13. Wallet Deposit Requests with UTR Verification
+    match /depositRequests/{depositId} {
+      allow get: if isValidId(depositId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(depositId)
+        && isSignedIn()
+        && isValidDepositRequest(incoming())
+        && incoming().id == depositId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(depositId)
+        && isAdmin()
+        && isValidDepositRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().amount == existing().amount
+        && incoming().utrNumber == existing().utrNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected'];
+      allow delete: if isValidId(depositId) && isAdmin();
+    }
+
+    // 14. Income Withdrawal Requests & Admin Approval
+    match /withdrawalRequests/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(withdrawalId)
+        && isSignedIn()
+        && isValidWithdrawalRequest(incoming())
+        && incoming().id == withdrawalId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance >= 0;
+      allow update: if isValidId(withdrawalId)
+        && isAdmin()
+        && isValidWithdrawalRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().amount == existing().amount
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected'];
+      allow delete: if isValidId(withdrawalId) && isAdmin();
+    }
+
+    // 15. Franchise District Availability Map (Public Read, Admin Write)
+    match /franchiseDistricts/{districtId} {
+      allow get: if isValidId(districtId);
+      allow list: if existing().status in ['open', 'vacant'];
+      allow create: if isValidId(districtId)
+        && isAdmin()
+        && isValidFranchiseDistrict(incoming())
+        && incoming().id == districtId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(districtId)
+        && isAdmin()
+        && isValidFranchiseDistrict(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(districtId) && isAdmin();
+    }
+
+    // 16. Strictly 6-Level Franchise Referral Tiers (Public Read, Admin Write)
+    match /franchiseLevels/{levelId} {
+      allow get: if isValidId(levelId);
+      allow list: if existing().level >= 1 && existing().level <= 6;
+      allow create: if isValidId(levelId)
+        && isAdmin()
+        && isValidFranchiseLevel(incoming())
+        && incoming().id == levelId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(levelId)
+        && isAdmin()
+        && isValidFranchiseLevel(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(levelId) && isAdmin();
+    }
+
+    // 17. Franchise Applications & Inquiries (Signed-in Owner + Admin)
+    match /franchiseInquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(inquiryId)
+        && isSignedIn()
+        && isValidFranchiseInquiry(incoming())
+        && incoming().id == inquiryId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inquiryId)
+        && isAdmin()
+        && isValidFranchiseInquiry(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status in ['pending', 'approved', 'rejected'];
+      allow delete: if isValidId(inquiryId) && isAdmin();
     }
   }
 }

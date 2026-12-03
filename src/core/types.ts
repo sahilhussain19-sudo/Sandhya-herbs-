@@ -90,10 +90,10 @@ export interface CommissionEntry {
   userId: string;
   sourceOrderId?: string;
   sourceMemberCode?: string;
-  type: 'direct' | 'cashback' | 'withdrawal';
+  type: 'direct' | 'cashback' | 'withdrawal' | 'deposit';
   amount: number;
   description: string;
-  status: 'credited' | 'pending_payout' | 'paid_out';
+  status: 'credited' | 'pending_payout' | 'paid_out' | 'rejected';
   monthKey: string;
   createdAt: unknown;
   updatedAt: unknown;
@@ -126,7 +126,58 @@ export interface SystemConfig {
   directRatePct: number;
   clinicCashbackPct: number;
   minPayoutAmount: number;
+  minDepositAmount?: number;
+  companyUpiId?: string;
+  companyBankName?: string;
+  companyAccountName?: string;
+  companyAccountNumber?: string;
+  companyIfsc?: string;
+  depositQrUrl?: string;
+  franchisePackageFeeInr?: number;
+  franchiseOutlookImageUrl?: string;
   updatedBy: string;
+  updatedAt: unknown;
+}
+
+export type DepositPaymentMode = 'upi' | 'imps' | 'neft' | 'bank';
+
+export interface DepositRequest {
+  id: string;
+  userId: string;
+  memberCode: string;
+  userName: string;
+  userEmail?: string;
+  amount: number;
+  paymentMode: DepositPaymentMode;
+  utrNumber: string;
+  senderNote?: string;
+  proofImageUrl?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  reviewedBy?: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface WithdrawalRequest {
+  id: string;
+  userId: string;
+  memberCode: string;
+  userName: string;
+  userEmail?: string;
+  amount: number;
+  payoutMethod: 'upi' | 'bank';
+  upiId?: string;
+  accountHolder?: string;
+  bankName?: string;
+  accountNumber?: string;
+  ifscCode?: string;
+  commissionId?: string;
+  settlementRef?: string;
+  adminNote?: string;
+  reviewedBy?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: unknown;
   updatedAt: unknown;
 }
 
@@ -195,4 +246,73 @@ export interface DemoReferralSample {
   status: 'credited' | 'active';
 }
 
+export interface FranchiseLevelTier {
+  id: string;
+  level: number;
+  tierLabel: string;
+  tierLabelHi?: string;
+  commissionRatePct: number;
+  benefitSummary: string;
+  benefitSummaryHi?: string;
+  updatedAt?: unknown;
+}
+
+export interface FranchiseDistrictSlot {
+  id: string;
+  stateCode: string;
+  stateName: string;
+  districtName: string;
+  status: 'open' | 'vacant';
+  centreName?: string;
+  cityAddress?: string;
+  contactPhone?: string;
+  mapX: number;
+  mapY: number;
+  updatedAt?: unknown;
+}
+
+export interface StateMapMeta {
+  stateCode: string;
+  stateName: string;
+  stateNameHi: string;
+  capital: string;
+  svgPath: string;
+  centerX: number;
+  centerY: number;
+}
+
+export interface FranchiseInquiry {
+  id: string;
+  userId: string;
+  applicantName: string;
+  phone: string;
+  email?: string;
+  stateCode: string;
+  stateName: string;
+  districtName: string;
+  sponsorCode?: string;
+  notes?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  reviewedBy?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface JoiningPackage {
+  id: string;
+  tierName: string;
+  tierNameHi: string;
+  tierNameHg: string;
+  priceInr: number;
+  directCommissionInr: number;
+  tagline: string;
+  taglineHi: string;
+  taglineHg: string;
+  features: string[];
+  active: boolean;
+  badgeLabel: string;
+  badgeLabelHi: string;
+  catalogItemId: string;
+}
 

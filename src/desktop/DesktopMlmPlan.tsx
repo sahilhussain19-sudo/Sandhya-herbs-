@@ -14,12 +14,14 @@ import { useApp } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { DEMO_REFERRAL_EXAMPLES } from '../core/seedData';
+import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 
 interface DesktopMlmPlanProps {
   onBackToAccount: () => void;
+  onOpenCart?: () => void;
 }
 
-export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount }) => {
+export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount, onOpenCart }) => {
   const {
     authUser,
     profile,
@@ -29,7 +31,7 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
     language,
     getReferralLink,
     showToast,
-    loginWithGooglePortal,
+    openAuthModal,
   } = useApp();
 
   const [teamMultiplier, setTeamMultiplier] = useState<2 | 3 | 5>(3);
@@ -177,18 +179,30 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
             </button>
 
             {!authUser && (
-              <button
-                type="button"
-                onClick={() => loginWithGooglePortal()}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0A3D12] px-4 py-2.5 text-xs font-semibold text-[#FACC15] hover:bg-[#145A1A] transition-colors whitespace-nowrap shrink-0"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                {t(language, 'signInGoogle')}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signup')}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0A3D12] px-4 py-2.5 text-xs font-semibold text-[#FACC15] hover:bg-[#145A1A] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  {t(language, 'signUp')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signin')}
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-4 py-2.5 text-xs font-semibold text-[#0F2417] hover:bg-[#E9F0E4] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {t(language, 'signIn')}
+                </button>
+              </>
             )}
           </div>
         </div>
       </section>
+
+      {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
+      <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
 
       {/* How the Sandhya Herbs Direct Rupee MLM Works */}
       <section className="grid grid-cols-1 gap-4 md:grid-cols-4">

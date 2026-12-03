@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ShoppingBag } from 'lucide-react';
+import { Lock, ShoppingBag } from 'lucide-react';
 import { useApp } from '../core/AppContext';
 import { formatINR, t } from '../core/i18n';
 import { ResilientImage } from '../components/ResilientImage';
@@ -24,14 +24,18 @@ export const MobileShopApp: React.FC<{
     }
   }, [searchSignal]);
 
-  const items = catalog.filter((c) => {
-    if (filter !== 'all' && c.type !== filter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      return c.title.toLowerCase().includes(q) || c.category.toLowerCase().includes(q);
-    }
-    return true;
-  });
+  const items = catalog
+    .filter((c) => {
+      if (filter !== 'all' && c.type !== filter) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        return c.title.toLowerCase().includes(q) || c.category.toLowerCase().includes(q);
+      }
+      return true;
+    })
+    .sort((a, b) => Number(b.inStock && b.stock > 0) - Number(a.inStock && a.stock > 0));
+
+  const activeProductsCount = catalog.filter((c) => c.type === 'product' && c.inStock && c.stock > 0).length;
 
   return (
     <div className="space-y-4 px-4 pt-3 pb-24">
@@ -65,21 +69,45 @@ export const MobileShopApp: React.FC<{
         className="h-11 w-full rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] px-4 text-sm text-[#0F2417] focus:border-[#14532D] focus:outline-none"
       />
 
+      {filter !== 'service' && (
+        <div className="rounded-2xl border border-[#C7D7C0] bg-[#E9F0E4] px-3.5 py-2 text-[11px] font-medium text-[#14532D]">
+          {activeProductsCount === 1
+            ? '1 herbal product is live for sale right now (pay via QR/UPI + UTR for Admin approval). More products coming soon.'
+            : `${activeProductsCount} products live for sale · Manual QR/UPI & UTR approval by Admin.`}
+        </div>
+      )}
+
       <div className="space-y-3">
         {items.map((item) => {
           const title = language === 'hi' && item.titleHi ? item.titleHi : item.title;
           const subtitle = language === 'hi' && item.subtitleHi ? item.subtitleHi : item.subtitle;
+          const isAvailable = item.inStock && item.stock > 0;
           return (
             <div
               key={item.id}
-              className="flex gap-3.5 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-3"
+              className={`flex gap-3.5 rounded-2xl border p-3 ${
+                isAvailable
+                  ? 'border-[#C7D7C0] bg-[#F7FAF3]'
+                  : 'border-[#D4DED0] bg-[#EEF2EB] opacity-80'
+              }`}
             >
-              <ResilientImage
-                src={item.imageUrl}
-                alt={title}
-                fallbackTitle={title}
-                className="h-24 w-24 shrink-0 rounded-xl object-cover"
-              />
+              <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl">
+                <ResilientImage
+                  src={item.imageUrl}
+                  alt={title}
+                  fallbackTitle={title}
+                  className={`h-full w-full object-cover ${isAvailable ? '' : 'grayscale-[45%]'}`}
+                />
+                {item.type === 'product' && (
+                  <span
+                    className={`absolute top-1 left-1 rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                      isAvailable ? 'bg-[#145A1A] text-[#FACC15]' : 'bg-[#1F2937]/85 text-white'
+                    }`}
+                  >
+                    {isAvailable ? 'Live' : 'Soon'}
+                  </span>
+                )}
+              </div>
               <div className="flex min-w-0 flex-1 flex-col justify-between">
                 <div>
                   <p className="text-[11px] text-[#43594A]">
@@ -93,13 +121,24 @@ export const MobileShopApp: React.FC<{
                   <span className="font-mono text-sm font-bold text-[#0F2417] tabular-nums">
                     {formatINR(item.price)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => addToCart(item)}
-                    className="h-10 rounded-xl bg-[#14532D] px-3.5 text-xs font-semibold text-white active:scale-[0.97]"
-                  >
-                    {item.type === 'service' ? t(language, 'bookSession') : t(language, 'addToCart')}
-                  </button>
+                  {isAvailable ? (
+                    <button
+                      type="button"
+                      onClick={() => addToCart(item)}
+                      className="h-10 rounded-xl bg-[#14532D] px-3.5 text-xs font-semibold text-white active:scale-[0.97]"
+                    >
+                      {item.type === 'service' ? t(language, 'bookSession') : t(language, 'addToCart')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex h-10 cursor-not-allowed items-center gap-1 rounded-xl border border-[#CBD5C6] bg-[#DDE4DA] px-3 text-[11px] font-semibold text-[#5B665D]"
+                    >
+                      <Lock className="h-3 w-3" />
+                      Coming Soon
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

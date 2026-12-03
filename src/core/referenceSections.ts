@@ -57,7 +57,7 @@ export const REFERENCE_PHYSIO_SERVICES: ReferenceServiceCard[] = [
   },
   {
     id: 'post-surgery',
-    catalogId: 'prd-lumbar-traction',
+    catalogId: 'svc-sports-rehab',
     title: 'Post-Surgery Rehabilitation',
     titleHi: 'सर्जरी के बाद रिहैब',
     imageUrl: '/src/assets/images/service_knee_brace_1795795016339.jpg',

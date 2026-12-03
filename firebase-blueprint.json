@@ -110,10 +110,10 @@
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "sourceOrderId": { "type": "string", "maxLength": 128 },
         "sourceMemberCode": { "type": "string", "maxLength": 24 },
-        "type": { "type": "string", "enum": ["direct", "cashback", "withdrawal"] },
+        "type": { "type": "string", "enum": ["direct", "cashback", "withdrawal", "deposit"] },
         "amount": { "type": "number" },
         "description": { "type": "string", "maxLength": 240 },
-        "status": { "type": "string", "enum": ["credited", "pending_payout", "paid_out"] },
+        "status": { "type": "string", "enum": ["credited", "pending_payout", "paid_out", "rejected"] },
         "monthKey": { "type": "string", "maxLength": 10 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -166,17 +166,76 @@
     },
     "SystemConfig": {
       "title": "SystemConfig",
-      "description": "Global direct commission percentages and clinic payout parameters.",
+      "description": "Global direct commission percentages, clinic payout parameters, and company deposit UPI/bank details.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "directRatePct": { "type": "number" },
         "clinicCashbackPct": { "type": "number" },
         "minPayoutAmount": { "type": "number" },
+        "minDepositAmount": { "type": "number" },
+        "companyUpiId": { "type": "string", "maxLength": 120 },
+        "companyBankName": { "type": "string", "maxLength": 120 },
+        "companyAccountName": { "type": "string", "maxLength": 120 },
+        "companyAccountNumber": { "type": "string", "maxLength": 40 },
+        "companyIfsc": { "type": "string", "maxLength": 24 },
+        "depositQrUrl": { "type": "string", "maxLength": 120000 },
+        "franchisePackageFeeInr": { "type": "number" },
+        "franchiseOutlookImageUrl": { "type": "string", "maxLength": 120000 },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "directRatePct", "clinicCashbackPct", "minPayoutAmount", "updatedAt"]
+    },
+    "DepositRequest": {
+      "title": "DepositRequest",
+      "description": "Member wallet deposit request with UTR transaction number and optional payment screenshot for Admin verification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberCode": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "amount": { "type": "number" },
+        "paymentMode": { "type": "string", "enum": ["upi", "imps", "neft", "bank"] },
+        "utrNumber": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^[a-zA-Z0-9\\-_]+$" },
+        "senderNote": { "type": "string", "maxLength": 200 },
+        "proofImageUrl": { "type": "string", "maxLength": 120000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "memberCode", "userName", "amount", "paymentMode", "utrNumber", "status", "createdAt", "updatedAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Member income withdrawal request with UPI or Bank details and Admin settlement approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberCode": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "amount": { "type": "number" },
+        "payoutMethod": { "type": "string", "enum": ["upi", "bank"] },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "accountHolder": { "type": "string", "maxLength": 120 },
+        "bankName": { "type": "string", "maxLength": 120 },
+        "accountNumber": { "type": "string", "maxLength": 40 },
+        "ifscCode": { "type": "string", "maxLength": 24 },
+        "commissionId": { "type": "string", "maxLength": 128 },
+        "settlementRef": { "type": "string", "maxLength": 64 },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "memberCode", "userName", "amount", "payoutMethod", "status", "createdAt", "updatedAt"]
     },
     "HeroSlide": {
       "title": "HeroSlide",
@@ -237,6 +296,64 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "order", "rankName", "minTeamSales", "minDirectReferrals", "rewardTitle", "rewardBonusInr", "active", "updatedAt"]
+    },
+    "FranchiseDistrict": {
+      "title": "FranchiseDistrict",
+      "description": "District-level physiotherapy franchise status (open vs vacant) and map pin coordinates per Indian state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stateCode": { "type": "string", "minLength": 2, "maxLength": 8 },
+        "stateName": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "districtName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["open", "vacant"] },
+        "centreName": { "type": "string", "maxLength": 140 },
+        "cityAddress": { "type": "string", "maxLength": 200 },
+        "contactPhone": { "type": "string", "maxLength": 32 },
+        "mapX": { "type": "number" },
+        "mapY": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "stateCode", "stateName", "districtName", "status", "mapX", "mapY", "updatedAt"]
+    },
+    "FranchiseLevel": {
+      "title": "FranchiseLevel",
+      "description": "Strictly 6-level Rupee referral income configuration for Physiotherapy Franchise referrals.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "level": { "type": "number" },
+        "tierLabel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "tierLabelHi": { "type": "string", "maxLength": 120 },
+        "commissionRatePct": { "type": "number" },
+        "benefitSummary": { "type": "string", "maxLength": 200 },
+        "benefitSummaryHi": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "level", "tierLabel", "commissionRatePct", "benefitSummary", "updatedAt"]
+    },
+    "FranchiseInquiry": {
+      "title": "FranchiseInquiry",
+      "description": "District Physiotherapy Franchise application & inquiry submitted by a signed-in user for Admin review.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 200 },
+        "stateCode": { "type": "string", "minLength": 2, "maxLength": 8 },
+        "stateName": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "districtName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "sponsorCode": { "type": "string", "maxLength": 24 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "applicantName", "phone", "stateCode", "stateName", "districtName", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -258,7 +375,15 @@
     },
     "/commissions/{commissionId}": {
       "schema": { "$ref": "#/entities/CommissionEntry" },
-      "description": "Member earnings, cashback, and payout withdrawal ledger."
+      "description": "Member earnings, cashback, deposits, and payout withdrawal ledger."
+    },
+    "/depositRequests/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositRequest" },
+      "description": "Member wallet deposit submissions with UTR verification numbers and admin approval state."
+    },
+    "/withdrawalRequests/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Member income withdrawal requests with UPI/Bank details and admin payout approval."
     },
     "/notifications/{notifId}": {
       "schema": { "$ref": "#/entities/NotificationAlert" },
@@ -274,7 +399,7 @@
     },
     "/systemConfig/{configId}": {
       "schema": { "$ref": "#/entities/SystemConfig" },
-      "description": "MLM compensation plan and clinic system configuration."
+      "description": "MLM compensation plan, deposit account, franchise settings, and clinic configuration."
     },
     "/heroSlides/{slideId}": {
       "schema": { "$ref": "#/entities/HeroSlide" },
@@ -287,6 +412,18 @@
     "/rankRewards/{rankId}": {
       "schema": { "$ref": "#/entities/RankReward" },
       "description": "Admin-controlled partner rank milestones and Rupee/gift rewards."
+    },
+    "/franchiseDistricts/{districtId}": {
+      "schema": { "$ref": "#/entities/FranchiseDistrict" },
+      "description": "State-wise district physiotherapy centre availability (open vs vacant) and map pin locations."
+    },
+    "/franchiseLevels/{levelId}": {
+      "schema": { "$ref": "#/entities/FranchiseLevel" },
+      "description": "Strictly 6-level Rupee referral income configuration for Physiotherapy Franchise referrals."
+    },
+    "/franchiseInquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/FranchiseInquiry" },
+      "description": "Signed-in district franchise applications and Admin approval records."
     }
   }
 }

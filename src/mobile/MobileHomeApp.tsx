@@ -10,6 +10,7 @@ import {
   Hospital,
   Layers,
   Leaf,
+  Lock,
   LogOut,
   MapPin,
   Phone,
@@ -28,9 +29,10 @@ import {
   REFERENCE_WHY_CHOOSE,
 } from '../core/referenceSections';
 import { HERO_SLIDES } from '../core/seedData';
+import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 import { ResilientImage } from '../components/ResilientImage';
 
-export type MobileTab = 'home' | 'services' | 'shop' | 'tree' | 'wallet' | 'plan' | 'admin';
+export type MobileTab = 'home' | 'services' | 'shop' | 'tree' | 'wallet' | 'plan' | 'franchise';
 
 interface MobileHomeAppProps {
   onSelectTab: (tab: MobileTab) => void;
@@ -41,11 +43,12 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
   const {
     authUser,
     profile,
-    isStaffOrAdmin,
     language,
     catalog,
     heroSlides,
     addToCart,
+    openAuthModal,
+    registerWithPortal,
     loginWithGooglePortal,
     logout,
     incomingReferralCode,
@@ -55,6 +58,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
   const slidesToDisplay = activeSlides.length > 0 ? activeSlides : HERO_SLIDES;
 
   const [slideIdx, setSlideIdx] = useState(0);
+  const [portalMode, setPortalMode] = useState<'signup' | 'signin'>('signup');
+  const [fullNameInput, setFullNameInput] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
   const [sponsorInput, setSponsorInput] = useState(incomingReferralCode);
   const [signingIn, setSigningIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -99,9 +105,17 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
     setLoginError(null);
     setSigningIn(true);
     try {
-      await loginWithGooglePortal(sponsorInput);
+      if (portalMode === 'signup') {
+        await registerWithPortal({
+          displayName: fullNameInput,
+          phone: phoneInput,
+          sponsorCode: sponsorInput,
+        });
+      } else {
+        await loginWithGooglePortal(sponsorInput);
+      }
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'Unable to sign in.');
+      setLoginError(err instanceof Error ? err.message : 'Unable to authenticate.');
     } finally {
       setSigningIn(false);
     }
@@ -139,7 +153,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
             <MapPin className="h-4 w-4 shrink-0 text-[#145A1A]" />
             <div className="min-w-0">
               <p className="truncate text-[11px] font-bold text-[#111827]">Our Center</p>
-              <p className="truncate text-[9.5px] text-[#4B5563]">Kanchanpur, India</p>
+              <p className="truncate text-[9.5px] text-[#4B5563]">Dhanbad, Jharkhand</p>
             </div>
           </div>
 
@@ -174,8 +188,8 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
 
           <div
             className={`absolute inset-0 ${
-              safeSlideIdx === 0
-                ? 'bg-gradient-to-r from-[#FCFDFA]/80 via-[#FCFDFA]/30 to-transparent'
+              safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
+                ? 'bg-gradient-to-r from-[#FCFDFA]/88 via-[#FCFDFA]/42 to-transparent'
                 : 'bg-gradient-to-r from-[#0A3D12]/90 via-[#145A1A]/68 to-transparent'
             }`}
           />
@@ -184,7 +198,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
             <div className="max-w-[58%]">
               <p
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[8.5px] font-semibold leading-tight ${
-                  safeSlideIdx === 0
+                  safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
                     ? 'border border-[#DCE5D5] bg-[#FCFDFA]/95 text-[#1B4323] shadow-2xs'
                     : 'bg-[#0A3D12]/70 text-[#FACC15]'
                 }`}
@@ -205,7 +219,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                 <h1
                   style={{ textWrap: 'balance' }}
                   className={`mt-1.5 font-display text-[17px] font-bold leading-tight ${
-                    safeSlideIdx === 0 ? 'text-[#111827]' : 'text-white'
+                    safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
+                      ? 'text-[#111827]'
+                      : 'text-white'
                   }`}
                 >
                   {slideTitle}
@@ -214,7 +230,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
 
               <p
                 className={`mt-1 text-[9.5px] leading-tight font-medium ${
-                  safeSlideIdx === 0 ? 'text-[#1F2937]' : 'text-[#ECFDF5]'
+                  safeSlideIdx === 0 || ['slide-knee-pain', 'slide-back-pain', 'slide-neck-shoulder'].includes(activeSlide.id)
+                    ? 'text-[#1F2937]'
+                    : 'text-[#ECFDF5]'
                 }`}
               >
                 {slideDesc}
@@ -439,6 +457,11 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
         </div>
       </section>
 
+      {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
+      <div className="mx-2 mt-3">
+        <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
+      </div>
+
       {/* Member & Partner Login Portal (below reference sections for instant member access) */}
       <section className="mx-2 mt-3 rounded-xl border border-[#DCE4D5] bg-[#F7F9F4] p-3.5">
         {authUser && profile ? (
@@ -487,11 +510,11 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
               </button>
               <button
                 type="button"
-                onClick={() => onSelectTab(isStaffOrAdmin ? 'admin' : 'wallet')}
+                onClick={() => onSelectTab('wallet')}
                 className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#145A1A] text-xs font-semibold text-white"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-[#FACC15]" />
-                {isStaffOrAdmin ? 'Admin Console' : 'Member Wallet'}
+                Member Wallet
               </button>
             </div>
 
@@ -506,18 +529,100 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
           </div>
         ) : (
           <form onSubmit={handleLogin} className="space-y-2.5">
-            <div>
-              <h2 className="text-sm font-bold text-[#111827]">{t(language, 'loginTitle')}</h2>
-              <p className="mt-0.5 text-[11px] text-[#4B5563]">{t(language, 'loginSubtitle')}</p>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#E9EFE2] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalMode('signup');
+                  setLoginError(null);
+                }}
+                className={`h-8 rounded-lg text-xs font-bold transition-colors ${
+                  portalMode === 'signup' ? 'bg-[#145A1A] text-white' : 'text-[#374151]'
+                }`}
+              >
+                {t(language, 'signUp')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalMode('signin');
+                  setLoginError(null);
+                }}
+                className={`h-8 rounded-lg text-xs font-bold transition-colors ${
+                  portalMode === 'signin' ? 'bg-[#145A1A] text-white' : 'text-[#374151]'
+                }`}
+              >
+                {t(language, 'signIn')}
+              </button>
             </div>
 
-            <input
-              type="text"
-              value={sponsorInput}
-              onChange={(e) => setSponsorInput(e.target.value)}
-              placeholder={`${t(language, 'sponsorLabel')} (${t(language, 'sponsorPlaceholder')})`}
-              className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
-            />
+            {portalMode === 'signup' ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-[#111827]">{t(language, 'createAccount')}</h2>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signup', sponsorInput)}
+                    className="text-[11px] font-semibold text-[#145A1A] underline underline-offset-2"
+                  >
+                    Full Form
+                  </button>
+                </div>
+                {sponsorInput.trim() && (
+                  <p className="rounded-lg border border-[#145A1A]/25 bg-[#EBF4E4] px-2.5 py-1 text-[11px] font-semibold text-[#145A1A]">
+                    Referral Code Applied: <span className="font-mono">{sponsorInput.trim().toUpperCase()}</span>
+                  </p>
+                )}
+                <input
+                  type="text"
+                  required
+                  value={fullNameInput}
+                  onChange={(e) => setFullNameInput(e.target.value)}
+                  placeholder={`${t(language, 'fullNameLabel')} *`}
+                  className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                />
+                <input
+                  type="tel"
+                  required
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                  placeholder={`${t(language, 'mobileLabel')} *`}
+                  className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 font-mono text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={sponsorInput}
+                  onChange={(e) => setSponsorInput(e.target.value.toUpperCase())}
+                  placeholder={`${t(language, 'sponsorLabel')} (${t(language, 'sponsorPlaceholder')})`}
+                  className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                />
+                <div className="rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] p-2">
+                  <div className="flex items-center justify-between text-[10px] font-bold text-[#0F2417]">
+                    <span>Joining Packages</span>
+                    <span className="font-mono text-[#145A1A]">Only ₹1,500 Active</span>
+                  </div>
+                  <div className="mt-1 grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
+                    <div className="rounded-md border border-[#145A1A] bg-[#EBF4E4] py-1 font-bold text-[#145A1A]">
+                      ₹1,500
+                    </div>
+                    {[3000, 6000, 12000].map((amt) => (
+                      <div
+                        key={amt}
+                        className="flex items-center justify-center gap-0.5 rounded-md border border-[#DCE4D5] bg-[#EEF2EB] py-1 text-[#6B7280]"
+                      >
+                        <Lock className="h-2.5 w-2.5" />
+                        <span>{amt / 1000}k</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <h2 className="text-sm font-bold text-[#111827]">{t(language, 'loginTitle')}</h2>
+                <p className="mt-0.5 text-[11px] text-[#4B5563]">{t(language, 'loginSubtitle')}</p>
+              </div>
+            )}
 
             {loginError && (
               <p className="rounded-lg bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700">{loginError}</p>
@@ -529,7 +634,11 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
               className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#145A1A] text-xs font-semibold text-white active:scale-[0.98] disabled:opacity-60"
             >
               <ShieldCheck className="h-4 w-4 text-[#FACC15]" />
-              {signingIn ? t(language, 'signingIn') : t(language, 'signInGoogle')}
+              {signingIn
+                ? t(language, 'signingIn')
+                : portalMode === 'signup'
+                  ? 'Register & Verify with Google'
+                  : t(language, 'signInGoogle')}
             </button>
           </form>
         )}

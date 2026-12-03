@@ -72,7 +72,7 @@ const MobileTreeBranch: React.FC<{
 };
 
 export const MobileGenealogyApp: React.FC = () => {
-  const { authUser, genealogyNodes, language, placeDownlineMember, loginWithGooglePortal } = useApp();
+  const { authUser, profile, genealogyNodes, language, placeDownlineMember, openAuthModal } = useApp();
 
   const [zoom, setZoom] = useState(0.9);
   const [searchTerm, setSearchTerm] = useState('');
@@ -176,15 +176,26 @@ export const MobileGenealogyApp: React.FC = () => {
         </button>
       </div>
 
-      {rootUid && (
-        <button
-          type="button"
-          onClick={() => setRootUid('')}
-          className="h-10 w-full rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] text-xs font-semibold text-[#2E4B38]"
-        >
-          Reset to Root Tree
-        </button>
-      )}
+      <div className="flex gap-2">
+        {authUser && profile && rootUid !== profile.uid && (
+          <button
+            type="button"
+            onClick={() => setRootUid(profile.uid)}
+            className="h-10 flex-1 rounded-2xl border border-[#14532D]/40 bg-[#DCE7D6] text-xs font-bold text-[#14532D]"
+          >
+            My Tree ({profile.memberCode})
+          </button>
+        )}
+        {rootUid && (
+          <button
+            type="button"
+            onClick={() => setRootUid('')}
+            className="h-10 flex-1 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] text-xs font-semibold text-[#2E4B38]"
+          >
+            Reset to Root Tree
+          </button>
+        )}
+      </div>
 
       <div className="overflow-x-auto rounded-3xl border border-[#C7D7C0] bg-[#F2F6EE] p-5">
         {effectiveRoot ? (
@@ -280,13 +291,28 @@ export const MobileGenealogyApp: React.FC = () => {
                 </button>
               </form>
             ) : (
-              <button
-                type="button"
-                onClick={() => loginWithGooglePortal()}
-                className="mt-4 h-12 w-full rounded-2xl bg-[#0B311A] text-sm font-semibold text-white"
-              >
-                {t(language, 'signInGoogle')}
-              </button>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSheetNode(null);
+                    openAuthModal('signup');
+                  }}
+                  className="h-12 rounded-2xl bg-[#14532D] text-xs font-bold text-white"
+                >
+                  {t(language, 'signUp')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSheetNode(null);
+                    openAuthModal('signin');
+                  }}
+                  className="h-12 rounded-2xl border border-[#C7D7C0] bg-[#ECF2E8] text-xs font-bold text-[#14532D]"
+                >
+                  {t(language, 'signIn')}
+                </button>
+              </div>
             )}
           </div>
         </div>
