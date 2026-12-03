@@ -66,6 +66,7 @@ import type {
   OrderRecord,
   PaymentMethod,
   RankReward,
+  SubAdminRecord,
   SystemConfig,
   UserProfile,
   UserRole,
@@ -77,7 +78,16 @@ interface AppContextValue {
   authReady: boolean;
   profile: UserProfile | null;
   isAdmin: boolean;
+  isSubAdmin: boolean;
+  subAdminRecord: SubAdminRecord | null;
+  allSubAdmins: SubAdminRecord[];
+  canApprovePayments: boolean;
+  canApproveWithdrawals: boolean;
   isStaffOrAdmin: boolean;
+  adminUnlocked: boolean;
+  adminAuthChecking: boolean;
+  adminNeedsMasterSetup: boolean;
+  adminEnvPasscodeActive: boolean;
   adminPortalOpen: boolean;
   exitAdminPortal: () => void;
   language: LanguageCode;
@@ -222,6 +232,22 @@ interface AppContextValue {
     adminNote?: string,
   ) => Promise<void>;
   adminUpdateSystemConfig: (cfg: Omit<SystemConfig, 'id' | 'updatedBy' | 'updatedAt'>) => Promise<void>;
+  setupMasterAdminPassword: (password: string) => Promise<void>;
+  unlockAdminWithPassword: (password: string) => Promise<void>;
+  lockAdminSession: () => void;
+  changeMasterAdminPassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  adminUpsertSubAdmin: (params: {
+    uid: string;
+    email: string;
+    displayName: string;
+    memberCode: string;
+    canApprovePayments: boolean;
+    canApproveWithdrawals: boolean;
+    active: boolean;
+    password?: string;
+  }) => Promise<void>;
+  adminToggleSubAdminActive: (subAdminUid: string, active: boolean) => Promise<void>;
+  adminDeleteSubAdmin: (subAdminUid: string) => Promise<void>;
   incomingReferralCode: string;
   getReferralLink: (code?: string) => string;
 }
@@ -369,6 +395,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [allOrders, setAllOrders] = useState<OrderRecord[]>([]);
   const [allDeposits, setAllDeposits] = useState<DepositRequest[]>([]);
   const [allWithdrawals, setAllWithdrawals] = useState<WithdrawalRequest[]>([]);
+  const [subAdminRecord, setSubAdminRecord] = useState<SubAdminRecord | null>(null);
+  const [allSubAdmins, setAllSubAdmins] = useState<SubAdminRecord[]>([]);
+  const [adminSessionToken, setAdminSessionToken] = useState<string | null>(null);
+  const [adminAuthChecking, setAdminAuthChecking] = useState<boolean>(false);
+  const [adminNeedsMasterSetup, setAdminNeedsMasterSetup] = useState<boolean>(false);
+  const [adminEnvPasscodeActive, setAdminEnvPasscodeActive] = useState<boolean>(false);
   const [franchiseDistricts, setFranchiseDistricts] = useState<FranchiseDistrictSlot[]>(DEFAULT_FRANCHISE_DISTRICTS);
   const [franchiseLevels, setFranchiseLevels] = useState<FranchiseLevelTier[]>(DEFAULT_FRANCHISE_LEVELS);
   const [franchiseInquiries, setFranchiseInquiries] = useState<FranchiseInquiry[]>([]);
@@ -446,6 +478,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const exitAdminPortal = useCallback(() => {
+    setAdminSessionToken(null);
     if (typeof window !== 'undefined') {
       const host = window.location.hostname.toLowerCase();
       if (host === `admin.${PRIMARY_DOMAIN}` || host.startsWith('admin.')) {
@@ -591,10 +624,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [isBootstrapAdmin, profile?.role],
   );
 
-  const isStaffOrAdmin = useMemo(
-    () => isAdmin || profile?.role === 'therapist',
-    [isAdmin, profile?.role],
+  const isSubAdmin = useMemo(
+    () =>
+      !isAdmin &&
+      Boolean(
+        subAdminRecord?.active &&
+          (subAdminRecord.canApprovePayments || subAdminRecord.canApproveWithdrawals),
+      ),
+    [isAdmin, subAdminRecord],
   );
+
+  const isStaffOrAdmin = useMemo(
+    () => isAdmin || isSubAdmin || profile?.role === 'therapist',
+    [isAdmin, isSubAdmin, profile?.role],
+  );
+
+  const canApprovePayments = useMemo(
+    () => isAdmin || Boolean(isSubAdmin && subAdminRecord?.canApprovePayments),
+    [isAdmin, isSubAdmin, subAdminRecord?.canApprovePayments],
+  );
+
+  const canApproveWithdrawals = useMemo(
+    () => isAdmin || Boolean(isSubAdmin && subAdminRecord?.canApproveWithdrawals),
+    [isAdmin, isSubAdmin, subAdminRecord?.canApproveWithdrawals],
+  );
+
+  const adminUnlocked = Boolean(adminSessionToken);
 
   // Seed baseline Firestore data when bootstrap admin signs in
   const ensureAdminBaselineSeed = useCallback(async (uid: string, email: string) => {
@@ -950,6 +1005,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await ensureUserProvisioned(user);
       } else {
         setProfile(null);
+        setSubAdminRecord(null);
+        setAllSubAdmins([]);
+        setAdminSessionToken(null);
         setOrders([]);
         setCommissions([]);
         setDepositRequests([]);
@@ -1143,76 +1201,178 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [authReady, authUser]);
 
-  // Admin-only real-time collections (Isolated strictly to Admin URL session)
+  // Subscribe to caller's own subAdmin permissions & check Admin lock status when on Admin URL
   useEffect(() => {
-    if (!authReady || !authUser || !isBootstrapAdmin || !adminPortalOpen) return;
+    if (!authReady || !authUser || !adminPortalOpen || isBootstrapAdmin) {
+      if (!authUser || !adminPortalOpen) {
+        setSubAdminRecord(null);
+      }
+      return;
+    }
 
-    const unsubAllUsers = onSnapshot(
-      query(collection(db, 'users'), limit(150)),
+    const unsubOwnSubAdmin = onSnapshot(
+      doc(db, 'subAdmins', authUser.uid),
       (snap) => {
-        setAllMembers(
-          snap.docs.map((d) => {
-            const raw = d.data() as Partial<UserProfile>;
-            return {
-              ...(raw as UserProfile),
-              personalSales: raw.personalSales ?? 0,
-              leftSales: raw.leftSales ?? 0,
-              rightSales: raw.rightSales ?? 0,
-            };
-          }),
-        );
+        if (snap.exists()) {
+          const data = snap.data() as SubAdminRecord;
+          setSubAdminRecord(data);
+        } else {
+          setSubAdminRecord(null);
+        }
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'users'),
+      () => {
+        setSubAdminRecord(null);
+      },
     );
 
-    const unsubAllOrders = onSnapshot(
-      query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100)),
-      (snap) => {
-        setAllOrders(
-          snap.docs.map((d) => {
-            const raw = d.data() as Partial<OrderRecord>;
-            return {
-              ...(raw as OrderRecord),
-              directCommission: raw.directCommission ?? 0,
-            };
-          }),
-        );
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'orders'),
-    );
+    return () => unsubOwnSubAdmin();
+  }, [authReady, authUser, adminPortalOpen, isBootstrapAdmin]);
 
-    const unsubAllDeposits = onSnapshot(
-      query(collection(db, 'depositRequests'), orderBy('createdAt', 'desc'), limit(100)),
-      (snap) => {
-        setAllDeposits(snap.docs.map((d) => d.data() as DepositRequest));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'depositRequests'),
-    );
+  useEffect(() => {
+    if (!authReady || !authUser || !adminPortalOpen || (!isAdmin && !isSubAdmin)) {
+      setAdminNeedsMasterSetup(false);
+      setAdminEnvPasscodeActive(false);
+      setAdminAuthChecking(false);
+      return;
+    }
 
-    const unsubAllWithdrawals = onSnapshot(
-      query(collection(db, 'withdrawalRequests'), orderBy('createdAt', 'desc'), limit(100)),
-      (snap) => {
-        setAllWithdrawals(snap.docs.map((d) => d.data() as WithdrawalRequest));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'withdrawalRequests'),
-    );
-
-    const unsubAllFranchiseInquiries = onSnapshot(
-      query(collection(db, 'franchiseInquiries'), orderBy('createdAt', 'desc'), limit(100)),
-      (snap) => {
-        setAllFranchiseInquiries(snap.docs.map((d) => d.data() as FranchiseInquiry));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'franchiseInquiries'),
-    );
+    let cancelled = false;
+    setAdminAuthChecking(true);
+    (async () => {
+      try {
+        const idToken = await authUser.getIdToken();
+        const res = await fetch('/api/admin/auth-status', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          needsMasterSetup?: boolean;
+          envPasscodeActive?: boolean;
+        };
+        if (!cancelled) {
+          setAdminNeedsMasterSetup(Boolean(data.needsMasterSetup));
+          setAdminEnvPasscodeActive(Boolean(data.envPasscodeActive));
+        }
+      } catch {
+        // Keep defaults if offline check retries
+      } finally {
+        if (!cancelled) setAdminAuthChecking(false);
+      }
+    })();
 
     return () => {
-      unsubAllUsers();
-      unsubAllOrders();
-      unsubAllDeposits();
-      unsubAllWithdrawals();
-      unsubAllFranchiseInquiries();
+      cancelled = true;
     };
-  }, [authReady, authUser, isBootstrapAdmin, adminPortalOpen]);
+  }, [authReady, authUser, adminPortalOpen, isAdmin, isSubAdmin]);
+
+  // Admin & Sub-Admin scoped real-time collections (Strict URL + Password Unlock Isolation)
+  useEffect(() => {
+    if (!authReady || !authUser || !adminPortalOpen || !adminUnlocked || (!isAdmin && !isSubAdmin)) {
+      return;
+    }
+
+    const unsubs: Array<() => void> = [];
+
+    if (isAdmin) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users'), limit(150)),
+          (snap) => {
+            setAllMembers(
+              snap.docs.map((d) => {
+                const raw = d.data() as Partial<UserProfile>;
+                return {
+                  ...(raw as UserProfile),
+                  personalSales: raw.personalSales ?? 0,
+                  leftSales: raw.leftSales ?? 0,
+                  rightSales: raw.rightSales ?? 0,
+                };
+              }),
+            );
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'users'),
+        ),
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'subAdmins'), limit(50)),
+          (snap) => {
+            const list = snap.docs.map((d) => d.data() as SubAdminRecord);
+            list.sort((a, b) => a.displayName.localeCompare(b.displayName));
+            setAllSubAdmins(list);
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'subAdmins'),
+        ),
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'franchiseInquiries'), orderBy('createdAt', 'desc'), limit(100)),
+          (snap) => {
+            setAllFranchiseInquiries(snap.docs.map((d) => d.data() as FranchiseInquiry));
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'franchiseInquiries'),
+        ),
+      );
+    }
+
+    if (isAdmin || canApprovePayments) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100)),
+          (snap) => {
+            setAllOrders(
+              snap.docs.map((d) => {
+                const raw = d.data() as Partial<OrderRecord>;
+                return {
+                  ...(raw as OrderRecord),
+                  directCommission: raw.directCommission ?? 0,
+                };
+              }),
+            );
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'orders'),
+        ),
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'depositRequests'), orderBy('createdAt', 'desc'), limit(100)),
+          (snap) => {
+            setAllDeposits(snap.docs.map((d) => d.data() as DepositRequest));
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'depositRequests'),
+        ),
+      );
+    }
+
+    if (isAdmin || canApproveWithdrawals) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'withdrawalRequests'), orderBy('createdAt', 'desc'), limit(100)),
+          (snap) => {
+            setAllWithdrawals(snap.docs.map((d) => d.data() as WithdrawalRequest));
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'withdrawalRequests'),
+        ),
+      );
+    }
+
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [
+    authReady,
+    authUser,
+    adminPortalOpen,
+    adminUnlocked,
+    isAdmin,
+    isSubAdmin,
+    canApprovePayments,
+    canApproveWithdrawals,
+  ]);
 
   const setLanguage = useCallback(
     async (lang: LanguageCode) => {
@@ -1329,6 +1489,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const logout = useCallback(async () => {
+    setAdminSessionToken(null);
     await signOutUser();
     seenNotifIdsRef.current.clear();
     showToast('Signed out safely.');
@@ -2231,7 +2392,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const adminReviewDeposit = useCallback(
     async (depositId: string, decision: 'approved' | 'rejected', adminNote?: string) => {
-      if (!isAdmin || !authUser) throw new Error('Admin privileges required.');
+      if (!canApprovePayments || !authUser || !adminUnlocked) {
+        throw new Error('Unlocked Payment approval authorization required.');
+      }
       const depRef = doc(db, 'depositRequests', depositId);
       const depSnap = await getDoc(depRef);
       if (!depSnap.exists()) throw new Error('Deposit request not found.');
@@ -2483,7 +2646,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : `Request rejected (${dep.memberCode}).`,
       );
     },
-    [authUser, isAdmin, monthlyReports, showToast, systemConfig.clinicCashbackPct, systemConfig.directRatePct],
+    [
+      adminUnlocked,
+      authUser,
+      canApprovePayments,
+      monthlyReports,
+      showToast,
+      systemConfig.clinicCashbackPct,
+      systemConfig.directRatePct,
+    ],
   );
 
   const adminReviewWithdrawal = useCallback(
@@ -2493,7 +2664,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settlementRef?: string,
       adminNote?: string,
     ) => {
-      if (!isAdmin || !authUser) throw new Error('Admin privileges required.');
+      if (!canApproveWithdrawals || !authUser || !adminUnlocked) {
+        throw new Error('Unlocked Withdrawal approval authorization required.');
+      }
       const wdRef = doc(db, 'withdrawalRequests', withdrawalId);
       const wdSnap = await getDoc(wdRef);
       if (!wdSnap.exists()) throw new Error('Withdrawal request not found.');
@@ -2569,7 +2742,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : `Withdrawal ₹${wd.amount} rejected & refunded to ${wd.memberCode}.`,
       );
     },
-    [authUser, isAdmin, showToast],
+    [adminUnlocked, authUser, canApproveWithdrawals, showToast],
   );
 
   const submitFranchiseInquiry = useCallback(
@@ -2924,6 +3097,236 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [authUser, isAdmin, showToast],
   );
 
+  const setupMasterAdminPassword = useCallback(
+    async (password: string) => {
+      if (!authUser || !isAdmin) throw new Error('Main Admin account required.');
+      const idToken = await authUser.getIdToken();
+      const res = await fetch('/api/admin/setup-master-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ password }),
+      });
+      const json = (await res.json()) as { error?: string; sessionToken?: string };
+      if (!res.ok || !json.sessionToken) {
+        throw new Error(json.error || 'Could not set Main Admin password.');
+      }
+      setAdminSessionToken(json.sessionToken);
+      setAdminNeedsMasterSetup(false);
+      showToast('Main Admin password configured and Admin Panel unlocked.');
+    },
+    [authUser, isAdmin, showToast],
+  );
+
+  const unlockAdminWithPassword = useCallback(
+    async (password: string) => {
+      if (!authUser) throw new Error('Sign in required.');
+      const idToken = await authUser.getIdToken();
+      const res = await fetch('/api/admin/verify-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ password }),
+      });
+      const json = (await res.json()) as {
+        error?: string;
+        sessionToken?: string;
+        role?: 'super_admin' | 'sub_admin';
+      };
+      if (!res.ok || !json.sessionToken) {
+        throw new Error(json.error || 'Invalid password.');
+      }
+      setAdminSessionToken(json.sessionToken);
+      showToast(json.role === 'super_admin' ? 'Main Admin Console unlocked.' : 'Sub-Admin Console unlocked.');
+    },
+    [authUser, showToast],
+  );
+
+  const lockAdminSession = useCallback(() => {
+    setAdminSessionToken(null);
+    showToast('Admin Panel locked.');
+  }, [showToast]);
+
+  const changeMasterAdminPassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      if (!authUser || !isAdmin || !adminSessionToken) {
+        throw new Error('Unlocked Super Admin session required.');
+      }
+      const idToken = await authUser.getIdToken();
+      const res = await fetch('/api/admin/change-master-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+          'X-Admin-Session': adminSessionToken,
+        },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const json = (await res.json()) as { error?: string; sessionToken?: string };
+      if (!res.ok) {
+        throw new Error(json.error || 'Unable to update Main Admin password.');
+      }
+      if (json.sessionToken) {
+        setAdminSessionToken(json.sessionToken);
+      }
+      showToast('Main Admin password updated.');
+    },
+    [adminSessionToken, authUser, isAdmin, showToast],
+  );
+
+  const adminUpsertSubAdmin = useCallback(
+    async ({
+      uid,
+      email,
+      displayName,
+      memberCode,
+      canApprovePayments: allowPayments,
+      canApproveWithdrawals: allowWithdrawals,
+      active,
+      password,
+    }: {
+      uid: string;
+      email: string;
+      displayName: string;
+      memberCode: string;
+      canApprovePayments: boolean;
+      canApproveWithdrawals: boolean;
+      active: boolean;
+      password?: string;
+    }) => {
+      if (!isAdmin || !authUser || !adminSessionToken) {
+        throw new Error('Unlocked Main Admin session required.');
+      }
+      if (!allowPayments && !allowWithdrawals) {
+        throw new Error('Select at least one permission (Approve Payments or Approve Withdrawals).');
+      }
+      const existingSub = allSubAdmins.find((s) => s.uid === uid);
+      let passwordHash = existingSub?.passwordHash || '';
+      const trimmedPass = (password || '').trim();
+      if (trimmedPass) {
+        const idToken = await authUser.getIdToken();
+        const res = await fetch('/api/admin/subadmins/hash-password', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+            'X-Admin-Session': adminSessionToken,
+          },
+          body: JSON.stringify({ password: trimmedPass }),
+        });
+        const json = (await res.json()) as { error?: string; passwordHash?: string };
+        if (!res.ok || !json.passwordHash) {
+          throw new Error(json.error || 'Unable to secure Sub-Admin password.');
+        }
+        passwordHash = json.passwordHash;
+      }
+      if (!passwordHash) {
+        throw new Error('Enter a password (minimum 6 characters) for this Sub-Admin.');
+      }
+
+      const subRef = doc(db, 'subAdmins', uid);
+      const batch = writeBatch(db);
+      if (existingSub) {
+        batch.update(subRef, {
+          email: email.trim().toLowerCase(),
+          displayName: displayName.trim().slice(0, 120),
+          memberCode: memberCode.trim().slice(0, 24),
+          canApprovePayments: allowPayments,
+          canApproveWithdrawals: allowWithdrawals,
+          active,
+          passwordHash,
+          grantedBy: authUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(subRef, {
+          uid,
+          email: email.trim().toLowerCase(),
+          displayName: displayName.trim().slice(0, 120),
+          memberCode: memberCode.trim().slice(0, 24),
+          canApprovePayments: allowPayments,
+          canApproveWithdrawals: allowWithdrawals,
+          active,
+          passwordHash,
+          grantedBy: authUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const targetMember = allMembers.find((m) => m.uid === uid);
+      if (targetMember && targetMember.role !== 'admin') {
+        batch.update(doc(db, 'users', uid), {
+          role: active ? 'sub_admin' : 'member',
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `subAdmins/${uid}`);
+      }
+      showToast(`Sub-Admin ${displayName} (${memberCode}) saved.`);
+    },
+    [adminSessionToken, allMembers, allSubAdmins, authUser, isAdmin, showToast],
+  );
+
+  const adminToggleSubAdminActive = useCallback(
+    async (subAdminUid: string, active: boolean) => {
+      if (!isAdmin || !authUser || !adminUnlocked) {
+        throw new Error('Unlocked Main Admin session required.');
+      }
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'subAdmins', subAdminUid), {
+        active,
+        updatedAt: serverTimestamp(),
+      });
+      const targetMember = allMembers.find((m) => m.uid === subAdminUid);
+      if (targetMember && targetMember.role !== 'admin') {
+        batch.update(doc(db, 'users', subAdminUid), {
+          role: active ? 'sub_admin' : 'member',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `subAdmins/${subAdminUid}`);
+      }
+      showToast(active ? 'Sub-Admin activated.' : 'Sub-Admin paused.');
+    },
+    [adminUnlocked, allMembers, authUser, isAdmin, showToast],
+  );
+
+  const adminDeleteSubAdmin = useCallback(
+    async (subAdminUid: string) => {
+      if (!isAdmin || !authUser || !adminUnlocked) {
+        throw new Error('Unlocked Main Admin session required.');
+      }
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'subAdmins', subAdminUid));
+      const targetMember = allMembers.find((m) => m.uid === subAdminUid);
+      if (targetMember && targetMember.role === 'sub_admin') {
+        batch.update(doc(db, 'users', subAdminUid), {
+          role: 'member',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `subAdmins/${subAdminUid}`);
+      }
+      showToast('Sub-Admin access revoked.');
+    },
+    [adminUnlocked, allMembers, authUser, isAdmin, showToast],
+  );
+
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
   const value: AppContextValue = {
@@ -2931,7 +3334,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     authReady,
     profile,
     isAdmin,
+    isSubAdmin,
+    subAdminRecord,
+    allSubAdmins,
+    canApprovePayments,
+    canApproveWithdrawals,
     isStaffOrAdmin,
+    adminUnlocked,
+    adminAuthChecking,
+    adminNeedsMasterSetup,
+    adminEnvPasscodeActive,
     adminPortalOpen,
     exitAdminPortal,
     language,
@@ -3012,6 +3424,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     adminReviewDeposit,
     adminReviewWithdrawal,
     adminUpdateSystemConfig,
+    setupMasterAdminPassword,
+    unlockAdminWithPassword,
+    lockAdminSession,
+    changeMasterAdminPassword,
+    adminUpsertSubAdmin,
+    adminToggleSubAdminActive,
+    adminDeleteSubAdmin,
     incomingReferralCode,
     getReferralLink,
   };

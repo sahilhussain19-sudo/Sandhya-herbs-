@@ -9,7 +9,7 @@
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "phone": { "type": "string", "maxLength": 32 },
-        "role": { "type": "string", "enum": ["member", "therapist", "admin"] },
+        "role": { "type": "string", "enum": ["member", "therapist", "sub_admin", "admin"] },
         "memberCode": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
         "sponsorUid": { "type": "string", "maxLength": 128 },
         "sponsorCode": { "type": "string", "maxLength": 24 },
@@ -354,6 +354,38 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "userId", "applicantName", "phone", "stateCode", "stateName", "districtName", "status", "createdAt", "updatedAt"]
+    },
+    "SubAdminRecord": {
+      "title": "SubAdminRecord",
+      "description": "Password-protected Sub-Admin account created by Main Admin with strictly limited payment and/or withdrawal approval authority.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "memberCode": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "canApprovePayments": { "type": "boolean" },
+        "canApproveWithdrawals": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "passwordHash": { "type": "string", "minLength": 20, "maxLength": 220 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "memberCode", "canApprovePayments", "canApproveWithdrawals", "active", "passwordHash", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "AdminCredentialRecord": {
+      "title": "AdminCredentialRecord",
+      "description": "Server-hashed Main Admin passcode storage isolated strictly to verified Super Admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passwordHash": { "type": "string", "minLength": 20, "maxLength": 220 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "passwordHash", "updatedBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -424,6 +456,14 @@
     "/franchiseInquiries/{inquiryId}": {
       "schema": { "$ref": "#/entities/FranchiseInquiry" },
       "description": "Signed-in district franchise applications and Admin approval records."
+    },
+    "/subAdmins/{subAdminUid}": {
+      "schema": { "$ref": "#/entities/SubAdminRecord" },
+      "description": "Password-protected Sub-Admin accounts with limited payment/withdrawal approval permissions."
+    },
+    "/adminCredentials/{credId}": {
+      "schema": { "$ref": "#/entities/AdminCredentialRecord" },
+      "description": "Isolated scrypt credential hashes for Main Admin panel password lock."
     }
   }
 }

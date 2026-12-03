@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Copy, Download, Image as ImageIcon, Pencil, QrCode, ShieldCheck, Trash2, Upload, XCircle } from 'lucide-react';
 import { AdminFranchiseManager } from '../core/AdminFranchiseManager';
+import { AdminSecurityManager } from '../core/AdminSecurityManager';
 import { useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
@@ -14,6 +15,8 @@ type MobileAdminTab = 'reports' | 'wallet' | 'hero' | 'catalog' | 'mlm' | 'ranks
 export const MobileAdminApp: React.FC = () => {
   const {
     isAdmin,
+    canApprovePayments,
+    canApproveWithdrawals,
     isStaffOrAdmin,
     language,
     monthlyReports,
@@ -41,7 +44,13 @@ export const MobileAdminApp: React.FC = () => {
     showToast,
   } = useApp();
 
-  const [tab, setTab] = useState<MobileAdminTab>('reports');
+  const [tab, setTab] = useState<MobileAdminTab>(() => (isAdmin ? 'reports' : 'wallet'));
+
+  useEffect(() => {
+    if (!isAdmin && tab !== 'wallet') {
+      setTab('wallet');
+    }
+  }, [isAdmin, tab]);
 
   // Global MLM, Deposit Account & 10-Level state
   const [directPct, setDirectPct] = useState(String(systemConfig.directRatePct));
@@ -280,7 +289,9 @@ export const MobileAdminApp: React.FC = () => {
 
   const pendingDeposits = allDeposits.filter((d) => d.status === 'pending');
   const pendingPayouts = allWithdrawals.filter((w) => w.status === 'pending');
-  const pendingWalletCount = pendingDeposits.length + pendingPayouts.length;
+  const pendingWalletCount =
+    (canApprovePayments ? pendingDeposits.length : 0) +
+    (canApproveWithdrawals ? pendingPayouts.length : 0);
 
   const handleReviewDep = async (id: string, decision: 'approved' | 'rejected') => {
     setBusyId(id);
@@ -308,33 +319,41 @@ export const MobileAdminApp: React.FC = () => {
     <div className="space-y-4 px-4 pt-3 pb-24">
       {/* Scrollable Horizontal Admin Tabs */}
       <div className="flex items-center gap-1.5 overflow-x-auto rounded-2xl bg-[#DCE7D6] p-1">
-        {(
-          [
-            { id: 'reports', label: 'Reports' },
-            { id: 'wallet', label: pendingWalletCount > 0 ? `Wallet (${pendingWalletCount})` : 'Wallet' },
-            { id: 'hero', label: 'Hero' },
-            { id: 'catalog', label: 'Products' },
-            { id: 'mlm', label: 'MLM Levels' },
-            { id: 'ranks', label: 'Rank Rewards' },
-            { id: 'franchise', label: 'Franchise & Map' },
-            { id: 'rbac', label: 'Members' },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={`h-10 shrink-0 rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap ${
-              tab === item.id
-                ? 'bg-[#14532D] text-white shadow-xs'
-                : item.id === 'wallet' && pendingWalletCount > 0
-                  ? 'bg-[#FEF3C7] text-[#92400E]'
-                  : 'text-[#2E4B38]'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
+        {(isAdmin
+          ? ([
+              { id: 'reports', label: 'Reports' },
+              { id: 'wallet', label: pendingWalletCount > 0 ? `Wallet (${pendingWalletCount})` : 'Wallet' },
+              { id: 'hero', label: 'Hero' },
+              { id: 'catalog', label: 'Products' },
+              { id: 'mlm', label: 'MLM Levels' },
+              { id: 'ranks', label: 'Rank Rewards' },
+              { id: 'franchise', label: 'Franchise & Map' },
+              { id: 'rbac', label: 'Admins & Members' },
+            ] as const)
+          : ([
+              {
+                id: 'wallet',
+                label: pendingWalletCount > 0 ? `Approvals (${pendingWalletCount})` : 'Deposits & Payouts',
+              },
+            ] as const)
+        ).map((item) => {
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`h-10 shrink-0 rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap ${
+                tab === item.id
+                  ? 'bg-[#14532D] text-white shadow-xs'
+                  : item.id === 'wallet' && pendingWalletCount > 0
+                    ? 'bg-[#FEF3C7] text-[#92400E]'
+                    : 'text-[#2E4B38]'
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
       {tab === 'reports' && (
@@ -396,7 +415,8 @@ export const MobileAdminApp: React.FC = () => {
 
       {tab === 'wallet' && (
         <div className="space-y-4">
-          {/* Admin Quick Deposit UPI QR & Account Control */}
+          {/* Admin Quick Deposit UPI QR & Account Control (Main Admin Only) */}
+          {isAdmin && (
           <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
             <div className="flex items-center gap-2 text-sm font-bold text-[#0F2417]">
               <QrCode className="h-4 w-4 text-[#14532D]" />
@@ -485,8 +505,10 @@ export const MobileAdminApp: React.FC = () => {
               Save QR &amp; UPI Details
             </button>
           </div>
+          )}
 
           {/* Deposit Requests (UTR Check) */}
+          {canApprovePayments && (
           <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
             <h3 className="text-sm font-bold text-[#0F2417]">
               Deposit UTR Requests ({pendingDeposits.length} Pending)
@@ -577,7 +599,7 @@ export const MobileAdminApp: React.FC = () => {
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            disabled={!isAdmin || busyId === dep.id}
+                            disabled={!canApprovePayments || busyId === dep.id}
                             onClick={() => handleReviewDep(dep.id, 'approved')}
                             className="flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#14532D] text-xs font-bold text-white"
                           >
@@ -585,7 +607,7 @@ export const MobileAdminApp: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            disabled={!isAdmin || busyId === dep.id}
+                            disabled={!canApprovePayments || busyId === dep.id}
                             onClick={() => handleReviewDep(dep.id, 'rejected')}
                             className="flex h-10 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700"
                           >
@@ -602,8 +624,10 @@ export const MobileAdminApp: React.FC = () => {
               </div>
             )}
           </div>
+          )}
 
           {/* Withdrawal Requests */}
+          {canApproveWithdrawals && (
           <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
             <h3 className="text-sm font-bold text-[#0F2417]">
               Income Withdrawal Requests ({pendingPayouts.length} Pending)
@@ -691,7 +715,7 @@ export const MobileAdminApp: React.FC = () => {
                           <div className="flex gap-2">
                             <button
                               type="button"
-                              disabled={!isAdmin || busyId === wd.id}
+                              disabled={!canApproveWithdrawals || busyId === wd.id}
                               onClick={() => handleReviewWd(wd.id, 'approved')}
                               className="flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#14532D] text-xs font-bold text-white"
                             >
@@ -699,7 +723,7 @@ export const MobileAdminApp: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              disabled={!isAdmin || busyId === wd.id}
+                              disabled={!canApproveWithdrawals || busyId === wd.id}
                               onClick={() => handleReviewWd(wd.id, 'rejected')}
                               className="flex h-10 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700"
                             >
@@ -719,6 +743,7 @@ export const MobileAdminApp: React.FC = () => {
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 
@@ -1412,59 +1437,64 @@ export const MobileAdminApp: React.FC = () => {
 
       {tab === 'franchise' && <AdminFranchiseManager />}
 
-      {tab === 'rbac' && (
-        <div className="space-y-2.5">
-          {(allMembers.length > 0
-            ? allMembers
-            : genealogyNodes.map((n) => ({
-                uid: n.uid,
-                displayName: n.displayName,
-                memberCode: n.memberCode,
-                rank: n.rank,
-                role: 'member' as UserRole,
-                status: n.status,
-              }))
-          ).map((m) => (
-            <div
-              key={m.uid}
-              className="flex items-center justify-between gap-2 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-3.5"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-[#0F2417]">{m.displayName}</p>
-                <p className="font-mono text-xs text-[#14532D]">
-                  {m.memberCode} · {m.rank}
-                </p>
+      {tab === 'rbac' && isAdmin && (
+        <div className="space-y-4">
+          <AdminSecurityManager />
+
+          <div className="space-y-2.5">
+            {(allMembers.length > 0
+              ? allMembers
+              : genealogyNodes.map((n) => ({
+                  uid: n.uid,
+                  displayName: n.displayName,
+                  memberCode: n.memberCode,
+                  rank: n.rank,
+                  role: 'member' as UserRole,
+                  status: n.status,
+                }))
+            ).map((m) => (
+              <div
+                key={m.uid}
+                className="flex items-center justify-between gap-2 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-3.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-[#0F2417]">{m.displayName}</p>
+                  <p className="font-mono text-xs text-[#14532D]">
+                    {m.memberCode} · {m.rank}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <select
+                    disabled={!isAdmin || allMembers.length === 0}
+                    value={m.rank}
+                    onChange={(e) =>
+                      adminUpdateMemberRole(m.uid, m.role, m.status, e.target.value as MemberRank)
+                    }
+                    className="h-10 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2 text-xs font-medium text-[#0F2417]"
+                  >
+                    {(['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond'] as MemberRank[]).map((rk) => (
+                      <option key={rk} value={rk}>
+                        {rk}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    disabled={!isAdmin || allMembers.length === 0}
+                    value={m.role}
+                    onChange={(e) =>
+                      adminUpdateMemberRole(m.uid, e.target.value as UserRole, m.status, m.rank)
+                    }
+                    className="h-10 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2 text-xs font-medium text-[#0F2417]"
+                  >
+                    <option value="member">member</option>
+                    <option value="therapist">therapist</option>
+                    <option value="sub_admin" disabled>sub_admin (above)</option>
+                    <option value="admin">admin</option>
+                  </select>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <select
-                  disabled={!isAdmin || allMembers.length === 0}
-                  value={m.rank}
-                  onChange={(e) =>
-                    adminUpdateMemberRole(m.uid, m.role, m.status, e.target.value as MemberRank)
-                  }
-                  className="h-10 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2 text-xs font-medium text-[#0F2417]"
-                >
-                  {(['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond'] as MemberRank[]).map((rk) => (
-                    <option key={rk} value={rk}>
-                      {rk}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  disabled={!isAdmin || allMembers.length === 0}
-                  value={m.role}
-                  onChange={(e) =>
-                    adminUpdateMemberRole(m.uid, e.target.value as UserRole, m.status, m.rank)
-                  }
-                  className="h-10 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2 text-xs font-medium text-[#0F2417]"
-                >
-                  <option value="member">member</option>
-                  <option value="therapist">therapist</option>
-                  <option value="admin">admin</option>
-                </select>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
 

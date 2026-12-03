@@ -1,5 +1,5 @@
 export type LanguageCode = 'en' | 'hi' | 'hg';
-export type UserRole = 'member' | 'therapist' | 'admin';
+export type UserRole = 'member' | 'therapist' | 'sub_admin' | 'admin';
 export type MemberRank = 'Associate' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond';
 export type PaymentMethod = 'upi' | 'card' | 'netbanking' | 'wallet';
 export type DeviceViewMode = 'auto' | 'desktop' | 'mobile';
@@ -314,5 +314,19 @@ export interface JoiningPackage {
   badgeLabel: string;
   badgeLabelHi: string;
   catalogItemId: string;
+}
+
+export interface SubAdminRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  memberCode: string;
+  canApprovePayments: boolean;
+  canApproveWithdrawals: boolean;
+  active: boolean;
+  passwordHash: string;
+  grantedBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 

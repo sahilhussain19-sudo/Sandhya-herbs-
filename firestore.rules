@@ -34,6 +34,22 @@ service cloud.firestore {
       );
     }
 
+    function isSubAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/subAdmins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/subAdmins/$(request.auth.uid)).data.active == true;
+    }
+
+    function canSubAdminApprovePayments() {
+      return isSubAdmin()
+        && get(/databases/$(database)/documents/subAdmins/$(request.auth.uid)).data.canApprovePayments == true;
+    }
+
+    function canSubAdminApproveWithdrawals() {
+      return isSubAdmin()
+        && get(/databases/$(database)/documents/subAdmins/$(request.auth.uid)).data.canApproveWithdrawals == true;
+    }
+
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
@@ -57,7 +73,7 @@ service cloud.firestore {
       && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
       && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
       && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
-      && data.role in ['member', 'therapist', 'admin']
+      && data.role in ['member', 'therapist', 'sub_admin', 'admin']
       && data.memberCode is string && data.memberCode.size() >= 3 && data.memberCode.size() <= 24
       && (!('sponsorUid' in data) || (data.sponsorUid is string && data.sponsorUid.size() <= 128))
       && (!('sponsorCode' in data) || (data.sponsorCode is string && data.sponsorCode.size() <= 24))
@@ -232,6 +248,40 @@ service cloud.firestore {
       && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
       && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
       && data.createdAt is timestamp;
+    }
+
+    function isValidSubAdminRecord(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'displayName', 'memberCode',
+        'canApprovePayments', 'canApproveWithdrawals',
+        'active', 'passwordHash', 'grantedBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'memberCode',
+        'canApprovePayments', 'canApproveWithdrawals',
+        'active', 'passwordHash', 'grantedBy', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+      && data.memberCode is string && data.memberCode.size() >= 3 && data.memberCode.size() <= 24
+      && data.canApprovePayments is bool
+      && data.canApproveWithdrawals is bool
+      && data.active is bool
+      && data.passwordHash is string && data.passwordHash.size() >= 20 && data.passwordHash.size() <= 220
+      && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminCredentialRecord(data) {
+      return data.keys().hasAll(['id', 'passwordHash', 'updatedBy', 'createdAt', 'updatedAt'])
+      && data.keys().hasOnly(['id', 'passwordHash', 'updatedBy', 'createdAt', 'updatedAt'])
+      && isValidId(data.id)
+      && data.passwordHash is string && data.passwordHash.size() >= 20 && data.passwordHash.size() <= 220
+      && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
     }
 
     function isValidSystemConfig(data) {
@@ -469,8 +519,10 @@ service cloud.firestore {
 
     // 1. Private User Profiles (PII isolated)
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isBootstrapAdmin());
+      allow get: if isValidId(userId) && (
+        isOwner(userId) || isAdmin() || canSubAdminApprovePayments() || canSubAdminApproveWithdrawals()
+      );
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
       allow create: if isValidId(userId)
         && isSignedIn()
         && isValidUserProfile(incoming())
@@ -500,6 +552,21 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() || (
+            canSubAdminApprovePayments()
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().rank == existing().rank
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'walletBalance', 'totalEarned', 'directBonus', 'clinicCashback',
+              'personalSales', 'leftSales', 'rightSales', 'updatedAt'
+            ])
+          ) || (
+            canSubAdminApproveWithdrawals()
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().rank == existing().rank
+            && incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'updatedAt'])
+          ) || (
             isOwner(userId)
             && incoming().role == existing().role
             && incoming().status == existing().status
@@ -551,6 +618,9 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() || (
+            canSubAdminApprovePayments()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['personalSales', 'leftSales', 'rightSales', 'updatedAt'])
+          ) || (
             isOwner(existing().uid)
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'personalSales', 'updatedAt'])
             && (!('personalSales' in existing()) || incoming().personalSales >= existing().personalSales)
@@ -566,7 +636,7 @@ service cloud.firestore {
       allow delete: if isValidId(nodeId) && isAdmin();
     }
 
-    // 3. Physiotherapy Services & Products Catalog
+    // 3. Physiotherapy Services & Products Catalog (Main Admin Only)
     match /catalog/{itemId} {
       allow get: if isValidId(itemId);
       allow list: if existing().price > 0;
@@ -585,10 +655,14 @@ service cloud.firestore {
       allow delete: if isValidId(itemId) && isAdmin();
     }
 
-    // 4. Orders & Clinic Bookings
+    // 4. Orders & Clinic Bookings (Main Admin + Payment Sub-Admin approval)
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin() || canSubAdminApprovePayments()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin() || canSubAdminApprovePayments()
+      );
       allow create: if isValidId(orderId)
         && isSignedIn()
         && isValidOrderRecord(incoming())
@@ -605,6 +679,11 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() || (
+            canSubAdminApprovePayments()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentStatus', 'status', 'gatewayRef', 'paymentSignature', 'updatedAt'
+            ])
+          ) || (
             existing().status in ['processing', 'confirmed']
             && existing().userId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
@@ -616,7 +695,9 @@ service cloud.firestore {
 
     // 5. Commissions & Payout Ledger
     match /commissions/{commissionId} {
-      allow get: if isValidId(commissionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(commissionId) && isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin() || canSubAdminApprovePayments() || canSubAdminApproveWithdrawals()
+      );
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());
       allow create: if isValidId(commissionId)
         && isSignedIn()
@@ -625,7 +706,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
+          isAdmin() || canSubAdminApprovePayments() || (
             incoming().userId == request.auth.uid
             && incoming().type in ['cashback', 'withdrawal']
           ) || (
@@ -636,12 +717,21 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(commissionId)
-        && isAdmin()
+        && isSignedIn()
         && isValidCommissionEntry(incoming())
         && incoming().id == existing().id
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            canSubAdminApproveWithdrawals()
+            && existing().type == 'withdrawal'
+            && existing().status == 'pending_payout'
+            && incoming().status in ['paid_out', 'rejected']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'description', 'updatedAt'])
+          )
+        );
       allow delete: if isValidId(commissionId) && isAdmin();
     }
 
@@ -655,7 +745,7 @@ service cloud.firestore {
         && incoming().id == notifId
         && incoming().createdAt == request.time
         && (
-          isAdmin() || incoming().userId == request.auth.uid || (
+          isAdmin() || canSubAdminApprovePayments() || canSubAdminApproveWithdrawals() || incoming().userId == request.auth.uid || (
             incoming().category in ['commission', 'genealogy']
           )
         );
@@ -689,7 +779,7 @@ service cloud.firestore {
         && incoming().monthKey == existing().monthKey
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
+          isAdmin() || canSubAdminApprovePayments() || (
             incoming().productRevenue >= existing().productRevenue
             && incoming().clinicRevenue >= existing().clinicRevenue
             && incoming().ordersCount >= existing().ordersCount
@@ -699,7 +789,7 @@ service cloud.firestore {
       allow delete: if isValidId(monthKey) && isAdmin();
     }
 
-    // 8. RBAC Admin Registry
+    // 8. RBAC Admin Registry (Main Admin Only)
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
       allow list: if isBootstrapAdmin();
@@ -712,7 +802,45 @@ service cloud.firestore {
       allow delete: if isValidId(adminId) && isBootstrapAdmin();
     }
 
-    // 9. Direct Commission System Configuration
+    // 8B. Sub-Admin Registry (Main Admin manages; Sub-Admin reads own permissions only)
+    match /subAdmins/{subAdminUid} {
+      allow get: if isValidId(subAdminUid) && (isOwner(subAdminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(subAdminUid)
+        && isAdmin()
+        && isValidSubAdminRecord(incoming())
+        && incoming().uid == subAdminUid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(subAdminUid)
+        && isAdmin()
+        && isValidSubAdminRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(subAdminUid) && isAdmin();
+    }
+
+    // 8C. Main Admin Password Hash Store (Strictly Main Admin Only)
+    match /adminCredentials/{credId} {
+      allow get: if isValidId(credId) && isAdmin();
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(credId)
+        && isAdmin()
+        && isValidAdminCredentialRecord(incoming())
+        && incoming().id == credId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(credId)
+        && isAdmin()
+        && isValidAdminCredentialRecord(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(credId) && isBootstrapAdmin();
+    }
+
+    // 9. Direct Commission System Configuration (Main Admin Only)
     match /systemConfig/{configId} {
       allow get: if isValidId(configId);
       allow list: if existing().minPayoutAmount >= 100;
@@ -729,7 +857,7 @@ service cloud.firestore {
       allow delete: if isValidId(configId) && isAdmin();
     }
 
-    // 10. Dynamic Hero Section Slides (Admin Controlled)
+    // 10. Dynamic Hero Section Slides (Main Admin Only)
     match /heroSlides/{slideId} {
       allow get: if isValidId(slideId);
       allow list: if existing().order >= 0;
@@ -746,7 +874,7 @@ service cloud.firestore {
       allow delete: if isValidId(slideId) && isAdmin();
     }
 
-    // 11. 10-Level MLM Commission Tiers (Admin Controlled)
+    // 11. 10-Level MLM Commission Tiers (Main Admin Only)
     match /mlmLevels/{levelId} {
       allow get: if isValidId(levelId);
       allow list: if existing().level >= 1;
@@ -763,7 +891,7 @@ service cloud.firestore {
       allow delete: if isValidId(levelId) && isAdmin();
     }
 
-    // 12. Partner Rank & Rewards (Admin Controlled)
+    // 12. Partner Rank & Rewards (Main Admin Only)
     match /rankRewards/{rankId} {
       allow get: if isValidId(rankId);
       allow list: if existing().order >= 1;
@@ -780,10 +908,14 @@ service cloud.firestore {
       allow delete: if isValidId(rankId) && isAdmin();
     }
 
-    // 13. Wallet Deposit Requests with UTR Verification
+    // 13. Wallet Deposit Requests with UTR Verification (Main Admin + Payment Sub-Admin)
     match /depositRequests/{depositId} {
-      allow get: if isValidId(depositId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+      allow get: if isValidId(depositId) && isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin() || canSubAdminApprovePayments()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin() || canSubAdminApprovePayments()
+      );
       allow create: if isValidId(depositId)
         && isSignedIn()
         && isValidDepositRequest(incoming())
@@ -793,7 +925,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(depositId)
-        && isAdmin()
+        && (isAdmin() || canSubAdminApprovePayments())
         && isValidDepositRequest(incoming())
         && incoming().id == existing().id
         && incoming().userId == existing().userId
@@ -806,10 +938,14 @@ service cloud.firestore {
       allow delete: if isValidId(depositId) && isAdmin();
     }
 
-    // 14. Income Withdrawal Requests & Admin Approval
+    // 14. Income Withdrawal Requests & Approval (Main Admin + Withdrawal Sub-Admin)
     match /withdrawalRequests/{withdrawalId} {
-      allow get: if isValidId(withdrawalId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+      allow get: if isValidId(withdrawalId) && isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin() || canSubAdminApproveWithdrawals()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin() || canSubAdminApproveWithdrawals()
+      );
       allow create: if isValidId(withdrawalId)
         && isSignedIn()
         && isValidWithdrawalRequest(incoming())
@@ -820,7 +956,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance >= 0;
       allow update: if isValidId(withdrawalId)
-        && isAdmin()
+        && (isAdmin() || canSubAdminApproveWithdrawals())
         && isValidWithdrawalRequest(incoming())
         && incoming().id == existing().id
         && incoming().userId == existing().userId
@@ -832,7 +968,7 @@ service cloud.firestore {
       allow delete: if isValidId(withdrawalId) && isAdmin();
     }
 
-    // 15. Franchise District Availability Map (Public Read, Admin Write)
+    // 15. Franchise District Availability Map (Main Admin Only)
     match /franchiseDistricts/{districtId} {
       allow get: if isValidId(districtId);
       allow list: if existing().status in ['open', 'vacant'];
@@ -849,7 +985,7 @@ service cloud.firestore {
       allow delete: if isValidId(districtId) && isAdmin();
     }
 
-    // 16. Strictly 6-Level Franchise Referral Tiers (Public Read, Admin Write)
+    // 16. Strictly 6-Level Franchise Referral Tiers (Main Admin Only)
     match /franchiseLevels/{levelId} {
       allow get: if isValidId(levelId);
       allow list: if existing().level >= 1 && existing().level <= 6;
@@ -866,7 +1002,7 @@ service cloud.firestore {
       allow delete: if isValidId(levelId) && isAdmin();
     }
 
-    // 17. Franchise Applications & Inquiries (Signed-in Owner + Admin)
+    // 17. Franchise Applications & Inquiries (Main Admin Only)
     match /franchiseInquiries/{inquiryId} {
       allow get: if isValidId(inquiryId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrapAdmin());

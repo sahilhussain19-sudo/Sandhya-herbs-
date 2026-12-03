@@ -1,5 +1,17 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Check, Copy, Globe, Lock, LogOut, ShieldAlert, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Globe,
+  KeyRound,
+  Lock,
+  LogOut,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
 import { SandhyaBrandMark } from '../components/SandhyaLogo';
 import { ADMIN_PORTAL_URL, PRIMARY_DOMAIN, useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
@@ -14,10 +26,19 @@ export const IsolatedAdminPortal: React.FC = () => {
     authUser,
     profile,
     isAdmin,
-    isStaffOrAdmin,
+    isSubAdmin,
+    canApprovePayments,
+    canApproveWithdrawals,
+    adminUnlocked,
+    adminAuthChecking,
+    adminNeedsMasterSetup,
+    adminEnvPasscodeActive,
     language,
     setLanguage,
     loginWithGooglePortal,
+    setupMasterAdminPassword,
+    unlockAdminWithPassword,
+    lockAdminSession,
     logout,
     exitAdminPortal,
     showToast,
@@ -25,12 +46,58 @@ export const IsolatedAdminPortal: React.FC = () => {
 
   const { isMobileViewport } = useViewport();
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [lockBusy, setLockBusy] = useState(false);
+  const [lockError, setLockError] = useState<string | null>(null);
 
   const handleCopyAdminUrl = async () => {
     await copyToClipboard(ADMIN_PORTAL_URL);
     setCopiedUrl(true);
     showToast(`Admin URL copied: ${ADMIN_PORTAL_URL}`);
     window.setTimeout(() => setCopiedUrl(false), 2000);
+  };
+
+  const handleSetupMasterPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLockError(null);
+    if (passwordInput.length < 6) {
+      setLockError('Password must be at least 6 characters.');
+      return;
+    }
+    if (passwordInput !== confirmPasswordInput) {
+      setLockError('Passwords do not match.');
+      return;
+    }
+    setLockBusy(true);
+    try {
+      await setupMasterAdminPassword(passwordInput);
+      setPasswordInput('');
+      setConfirmPasswordInput('');
+    } catch (err) {
+      setLockError(err instanceof Error ? err.message : 'Unable to save password.');
+    } finally {
+      setLockBusy(false);
+    }
+  };
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLockError(null);
+    if (!passwordInput.trim()) {
+      setLockError('Please enter your Admin Panel password.');
+      return;
+    }
+    setLockBusy(true);
+    try {
+      await unlockAdminWithPassword(passwordInput);
+      setPasswordInput('');
+    } catch (err) {
+      setLockError(err instanceof Error ? err.message : 'Incorrect password.');
+    } finally {
+      setLockBusy(false);
+    }
   };
 
   if (!authReady) {
@@ -62,11 +129,11 @@ export const IsolatedAdminPortal: React.FC = () => {
           <div className="mt-6 rounded-2xl border border-white/10 bg-[#082212] p-4">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#FACC15]">
               <Lock className="h-4 w-4" />
-              <span>Authorized Administrator Sign-In Required</span>
+              <span>Password-Protected Admin &amp; Sub-Admin Portal</span>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-[#D0E2CB]">
               This workspace is 100% separated from the customer website &amp; user dashboard on{' '}
-              <span className="font-mono font-semibold text-white">{PRIMARY_DOMAIN}</span>. Sign in with your verified Admin Google account.
+              <span className="font-mono font-semibold text-white">{PRIMARY_DOMAIN}</span>. Sign in with your verified Main Admin or Sub-Admin Google account, then unlock with your panel password.
             </p>
             <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-[#0B2E19] px-3 py-2 text-[11px]">
               <span className="font-mono text-[#FACC15]">{ADMIN_PORTAL_URL}</span>
@@ -87,7 +154,7 @@ export const IsolatedAdminPortal: React.FC = () => {
             className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#EAB308] text-sm font-bold text-[#0B2E19] hover:bg-[#FACC15] transition-colors"
           >
             <ShieldCheck className="h-4 w-4" />
-            Sign in with Admin Google Account
+            Sign in with Admin / Sub-Admin Google
           </button>
 
           <button
@@ -103,8 +170,8 @@ export const IsolatedAdminPortal: React.FC = () => {
     );
   }
 
-  // Gate 2: Non-Admin Authenticated User Strictly Blocked
-  if (!isStaffOrAdmin) {
+  // Gate 2: Non-Admin / Non-Sub-Admin Authenticated User Strictly Blocked
+  if (!isAdmin && !isSubAdmin) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,#2B1215_0%,#0B1F14_75%)] p-6 text-white">
         <div className="w-full max-w-md rounded-3xl border border-rose-400/30 bg-[#0B2E19] p-8 shadow-2xl text-center">
@@ -113,7 +180,7 @@ export const IsolatedAdminPortal: React.FC = () => {
           </div>
           <h1 className="mt-4 text-lg font-bold text-white">Restricted Admin URL</h1>
           <p className="mt-2 text-xs leading-relaxed text-[#D0E2CB]">
-            Signed in as <strong className="font-mono text-[#FACC15]">{authUser.email}</strong>. This account has Member access only and cannot access{' '}
+            Signed in as <strong className="font-mono text-[#FACC15]">{authUser.email}</strong>. This account is not an authorized Main Admin or Active Sub-Admin for{' '}
             <span className="font-mono text-white">{PRIMARY_DOMAIN}/admin</span>.
           </p>
 
@@ -140,7 +207,184 @@ export const IsolatedAdminPortal: React.FC = () => {
     );
   }
 
-  // Gate 3: Verified Isolated Admin Command Console
+  // Gate 2.5: Password Lock / First-Run Main Admin Password Setup Gate
+  if (!adminUnlocked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,#0F3D22_0%,#071F10_72%)] p-6 text-white">
+        <div className="w-full max-w-md rounded-3xl border border-[#2C6B43] bg-[#0B2E19] p-8 shadow-2xl">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#EAB308]/15 text-[#FACC15]">
+              <KeyRound className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-base font-bold text-[#FACC15]">
+                  {isAdmin && adminNeedsMasterSetup
+                    ? 'Set Main Admin Password'
+                    : isAdmin
+                      ? 'Main Admin Password Lock'
+                      : 'Sub-Admin Password Lock'}
+                </h1>
+                <span className="rounded bg-[#175732] px-2 py-0.5 text-[10px] font-bold uppercase text-[#FACC15]">
+                  {isAdmin ? 'Super Admin' : 'Sub-Admin'}
+                </span>
+              </div>
+              <p className="truncate font-mono text-[11px] text-[#C4DAC0]">{authUser.email}</p>
+            </div>
+          </div>
+
+          {adminAuthChecking ? (
+            <div className="mt-6 rounded-2xl border border-white/10 bg-[#082212] p-6 text-center">
+              <ShieldCheck className="mx-auto h-7 w-7 animate-pulse text-[#FACC15]" />
+              <p className="mt-2 text-xs text-[#D0E2CB]">Checking security lock...</p>
+            </div>
+          ) : isAdmin && adminNeedsMasterSetup ? (
+            <form onSubmit={handleSetupMasterPassword} className="mt-6 space-y-3.5">
+              <div className="rounded-2xl border border-[#2C6B43] bg-[#082212] p-3.5 text-xs leading-relaxed text-[#D0E2CB]">
+                First-time setup: Create your strong Main Admin password (minimum 6 characters). Every Main Admin login on{' '}
+                <span className="font-mono text-white">{PRIMARY_DOMAIN}/admin</span> will require this password.
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#DCEAD8]">New Main Admin Password</label>
+                <div className="relative mt-1">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="Enter at least 6 characters"
+                    className="h-11 w-full rounded-xl border border-white/15 bg-[#072112] px-3.5 pr-10 text-sm text-white placeholder:text-white/40 focus:border-[#FACC15] focus:outline-none"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white/60 hover:text-white"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#DCEAD8]">Confirm Password</label>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={confirmPasswordInput}
+                  onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                  placeholder="Re-enter password"
+                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#072112] px-3.5 text-sm text-white placeholder:text-white/40 focus:border-[#FACC15] focus:outline-none"
+                  required
+                />
+              </div>
+
+              {lockError && (
+                <p className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                  {lockError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={lockBusy}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#EAB308] text-sm font-bold text-[#0B2E19] hover:bg-[#FACC15] disabled:opacity-50"
+              >
+                <Lock className="h-4 w-4" />
+                {lockBusy ? 'Securing Admin Panel...' : 'Save Password & Unlock'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleUnlockSubmit} className="mt-6 space-y-3.5">
+              {isSubAdmin && (
+                <div className="rounded-2xl border border-[#2C6B43] bg-[#082212] p-3.5 text-xs text-[#D0E2CB]">
+                  <p className="font-semibold text-[#FACC15]">Assigned Sub-Admin Powers:</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {canApprovePayments && (
+                      <span className="rounded bg-[#175732] px-2 py-0.5 text-[11px] font-semibold text-white">
+                        Approve Payment &amp; Order UTRs
+                      </span>
+                    )}
+                    {canApproveWithdrawals && (
+                      <span className="rounded bg-[#175732] px-2 py-0.5 text-[11px] font-semibold text-white">
+                        Approve Income Withdrawals
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-[#DCEAD8]">
+                  {isAdmin ? 'Enter Main Admin Password' : 'Enter Sub-Admin Password'}
+                </label>
+                <div className="relative mt-1">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="Enter password to unlock"
+                    autoFocus
+                    className="h-11 w-full rounded-xl border border-white/15 bg-[#072112] px-3.5 pr-10 text-sm text-white placeholder:text-white/40 focus:border-[#FACC15] focus:outline-none"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white/60 hover:text-white"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                {isAdmin && adminEnvPasscodeActive && (
+                  <p className="mt-1.5 text-[11px] text-[#B8D2B2]">
+                    Protected by environment Admin Passcode secret.
+                  </p>
+                )}
+              </div>
+
+              {lockError && (
+                <p className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                  {lockError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={lockBusy}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#EAB308] text-sm font-bold text-[#0B2E19] hover:bg-[#FACC15] disabled:opacity-50"
+              >
+                <Lock className="h-4 w-4" />
+                {lockBusy ? 'Verifying...' : 'Unlock Admin Panel'}
+              </button>
+            </form>
+          )}
+
+          <div className="mt-4 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={exitAdminPortal}
+              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 text-xs font-medium text-[#D0E2CB] hover:bg-white/10"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {PRIMARY_DOMAIN}
+            </button>
+            <button
+              type="button"
+              onClick={() => logout()}
+              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 text-xs font-medium text-white hover:bg-white/10"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Gate 3: Verified & Password-Unlocked Isolated Admin / Sub-Admin Command Console
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#F4F8EF_0%,#E9F0E4_62%,#E1EBD8_100%)] text-[#0F2417]">
       {/* Isolated Admin Top Bar */}
@@ -151,11 +395,21 @@ export const IsolatedAdminPortal: React.FC = () => {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-display text-sm font-bold text-[#FACC15] sm:text-base">
-                  Sandhya Herbs · Isolated Admin
+                  Sandhya Herbs · {isAdmin ? 'Main Admin' : 'Sub-Admin'}
                 </span>
                 <span className="rounded bg-[#175732] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#FACC15]">
-                  {isAdmin ? 'Super Admin' : 'Staff'}
+                  {isAdmin ? 'Super Admin (Full Power)' : 'Sub-Admin (Limited Power)'}
                 </span>
+                {isSubAdmin && canApprovePayments && (
+                  <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
+                    Payment Approvals
+                  </span>
+                )}
+                {isSubAdmin && canApproveWithdrawals && (
+                  <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                    Withdrawal Approvals
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={handleCopyAdminUrl}
@@ -188,6 +442,15 @@ export const IsolatedAdminPortal: React.FC = () => {
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={lockAdminSession}
+              className="inline-flex items-center gap-1 rounded-xl border border-[#FACC15]/40 bg-[#082413] px-2.5 py-1.5 text-xs font-semibold text-[#FACC15] hover:bg-[#103B21]"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Lock Panel</span>
+            </button>
 
             <button
               type="button"

@@ -19,6 +19,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AdminFranchiseManager } from '../core/AdminFranchiseManager';
+import { AdminSecurityManager } from '../core/AdminSecurityManager';
 import { useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
@@ -32,6 +33,9 @@ type AdminTab = 'analytics' | 'wallet' | 'hero' | 'catalog' | 'mlm' | 'ranks' | 
 export const DesktopAdmin: React.FC = () => {
   const {
     isAdmin,
+    isSubAdmin,
+    canApprovePayments,
+    canApproveWithdrawals,
     isStaffOrAdmin,
     language,
     monthlyReports,
@@ -61,8 +65,14 @@ export const DesktopAdmin: React.FC = () => {
     showToast,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
+  const [activeTab, setActiveTab] = useState<AdminTab>(() => (isAdmin ? 'analytics' : 'wallet'));
   const [hoveredMonth, setHoveredMonth] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin && activeTab !== 'wallet') {
+      setActiveTab('wallet');
+    }
+  }, [isAdmin, activeTab]);
 
   // Catalog form state (Add or Edit)
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
@@ -445,7 +455,9 @@ export const DesktopAdmin: React.FC = () => {
 
   const pendingDeposits = allDeposits.filter((d) => d.status === 'pending');
   const pendingWithdrawals = allWithdrawals.filter((w) => w.status === 'pending');
-  const pendingWalletCount = pendingDeposits.length + pendingWithdrawals.length;
+  const pendingWalletCount =
+    (canApprovePayments ? pendingDeposits.length : 0) +
+    (canApproveWithdrawals ? pendingWithdrawals.length : 0);
 
   const handleReviewDep = async (id: string, decision: 'approved' | 'rejected') => {
     setBusyReviewId(id);
@@ -476,27 +488,44 @@ export const DesktopAdmin: React.FC = () => {
         <div>
           <h2 className="text-lg font-bold text-[#0F2417]">{t(language, 'adminPanel')}</h2>
           <p className="text-xs text-[#43594A]">
-            Full website CMS &amp; Wallet/MLM control <span aria-hidden="true">·</span>{' '}
-            {isAdmin ? 'Super Admin' : 'Clinic Therapist'}
+            {isAdmin ? 'Full website CMS & Wallet/MLM control' : 'Limited Approval Workspace'}{' '}
+            <span aria-hidden="true">·</span>{' '}
+            {isAdmin
+              ? 'Super Admin'
+              : isSubAdmin
+                ? `Sub-Admin (${[
+                    canApprovePayments ? 'Payments' : null,
+                    canApproveWithdrawals ? 'Withdrawals' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' + ')})`
+                : 'Clinic Therapist'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#DCE7D6] p-1">
-          {(
-            [
-              { id: 'analytics', label: 'Reports', icon: BarChart3 },
-              {
-                id: 'wallet',
-                label: pendingWalletCount > 0 ? `Wallet (${pendingWalletCount})` : 'Deposits & Payouts',
-                icon: Wallet,
-              },
-              { id: 'hero', label: 'Hero Slider', icon: ImageIcon },
-              { id: 'catalog', label: 'Products & Price', icon: PackagePlus },
-              { id: 'mlm', label: 'MLM & 10-Levels', icon: Layers },
-              { id: 'ranks', label: 'Rank Rewards', icon: Award },
-              { id: 'franchise', label: 'Franchise & Map', icon: Building2 },
-              { id: 'rbac', label: 'Members RBAC', icon: Users },
-            ] as const
+          {(isAdmin
+            ? ([
+                { id: 'analytics', label: 'Reports', icon: BarChart3 },
+                {
+                  id: 'wallet',
+                  label: pendingWalletCount > 0 ? `Wallet (${pendingWalletCount})` : 'Deposits & Payouts',
+                  icon: Wallet,
+                },
+                { id: 'hero', label: 'Hero Slider', icon: ImageIcon },
+                { id: 'catalog', label: 'Products & Price', icon: PackagePlus },
+                { id: 'mlm', label: 'MLM & 10-Levels', icon: Layers },
+                { id: 'ranks', label: 'Rank Rewards', icon: Award },
+                { id: 'franchise', label: 'Franchise & Map', icon: Building2 },
+                { id: 'rbac', label: 'Admins & Members', icon: Users },
+              ] as const)
+            : ([
+                {
+                  id: 'wallet',
+                  label: pendingWalletCount > 0 ? `Approvals (${pendingWalletCount})` : 'Deposits & Payouts',
+                  icon: Wallet,
+                },
+              ] as const)
           ).map((tab) => {
             const Icon = tab.icon;
             return (
@@ -694,10 +723,11 @@ export const DesktopAdmin: React.FC = () => {
         </div>
       )}
 
-      {/* TAB: WALLET APPROVALS (COMPANY QR CONTROL + USER DEPOSITS WITH UTR + INCOME WITHDRAWALS) */}
+      {/* TAB: WALLET APPROVALS (COMPANY QR CONTROL FOR MAIN ADMIN + DEPOSITS/WITHDRAWALS BY PERMISSION) */}
       {activeTab === 'wallet' && (
         <div className="space-y-6">
-          {/* Admin Quick Deposit UPI QR & Bank Control */}
+          {/* Admin Quick Deposit UPI QR & Bank Control (Main Admin Only) */}
+          {isAdmin && (
           <form
             onSubmit={handleSaveConfig}
             className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-5"
@@ -801,9 +831,11 @@ export const DesktopAdmin: React.FC = () => {
               </div>
             </div>
           </form>
+          )}
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Deposit Requests (UTR Check) */}
+            {canApprovePayments ? (
             <div className="lg:col-span-6 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -914,7 +946,7 @@ export const DesktopAdmin: React.FC = () => {
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              disabled={!isAdmin || busyReviewId === dep.id}
+                              disabled={!canApprovePayments || busyReviewId === dep.id}
                               onClick={() => handleReviewDep(dep.id, 'approved')}
                               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#14532D] py-2 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
                             >
@@ -923,7 +955,7 @@ export const DesktopAdmin: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              disabled={!isAdmin || busyReviewId === dep.id}
+                              disabled={!canApprovePayments || busyReviewId === dep.id}
                               onClick={() => handleReviewDep(dep.id, 'rejected')}
                               className="inline-flex items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                             >
@@ -945,8 +977,17 @@ export const DesktopAdmin: React.FC = () => {
                 </div>
               )}
             </div>
+            ) : (
+              <div className="lg:col-span-6 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6 text-xs text-[#43594A]">
+                <h3 className="text-base font-semibold text-[#0F2417]">Deposit &amp; Order UTR Approvals</h3>
+                <p className="mt-2">
+                  Restricted: Your Sub-Admin role is assigned to Withdrawal Approvals only. Main Admin manages Payment UTR approvals.
+                </p>
+              </div>
+            )}
 
             {/* Withdrawal Requests */}
+            {canApproveWithdrawals ? (
             <div className="lg:col-span-6 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
               <div>
                 <h3 className="text-base font-semibold text-[#0F2417]">
@@ -1050,7 +1091,7 @@ export const DesktopAdmin: React.FC = () => {
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                disabled={!isAdmin || busyReviewId === wd.id}
+                                disabled={!canApproveWithdrawals || busyReviewId === wd.id}
                                 onClick={() => handleReviewWd(wd.id, 'approved')}
                                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#14532D] py-2 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
                               >
@@ -1059,7 +1100,7 @@ export const DesktopAdmin: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                disabled={!isAdmin || busyReviewId === wd.id}
+                                disabled={!canApproveWithdrawals || busyReviewId === wd.id}
                                 onClick={() => handleReviewWd(wd.id, 'rejected')}
                                 className="inline-flex items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                               >
@@ -1080,9 +1121,18 @@ export const DesktopAdmin: React.FC = () => {
                 </div>
               )}
             </div>
+            ) : (
+              <div className="lg:col-span-6 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6 text-xs text-[#43594A]">
+                <h3 className="text-base font-semibold text-[#0F2417]">Income Withdrawal Approvals</h3>
+                <p className="mt-2">
+                  Restricted: Your Sub-Admin role is assigned to Payment UTR approvals only. Main Admin manages Withdrawal settlements.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Customer Orders Queue (Manual Payment Status & Fulfillment) */}
+          {canApprovePayments && (
           <div className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1156,6 +1206,7 @@ export const DesktopAdmin: React.FC = () => {
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 
@@ -2066,106 +2117,111 @@ export const DesktopAdmin: React.FC = () => {
       {/* TAB 6B: FRANCHISE & STATE MAP */}
       {activeTab === 'franchise' && <AdminFranchiseManager />}
 
-      {/* TAB 7: MEMBERS RBAC & RANK ASSIGNMENT */}
-      {activeTab === 'rbac' && (
-        <div className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
-          <h3 className="text-base font-semibold text-[#0F2417]">
-            Member Directory, Rank Assignment &amp; Role-Based Access Control
-          </h3>
-          <p className="mt-1 text-xs text-[#43594A]">
-            Assign Partner Rank, Therapist/Admin permissions, and account status.
-          </p>
+      {/* TAB 7: MEMBERS RBAC, PASSWORD SECURITY & SUB-ADMIN MANAGEMENT (Main Admin Only) */}
+      {activeTab === 'rbac' && isAdmin && (
+        <div className="space-y-6">
+          <AdminSecurityManager />
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[#C7D7C0] text-xs text-[#43594A]">
-                  <th className="py-2 font-medium">Partner</th>
-                  <th className="py-2 font-medium">Code</th>
-                  <th className="py-2 font-medium">Rank</th>
-                  <th className="py-2 text-right font-medium">Personal Sales</th>
-                  <th className="py-2 font-medium">Role</th>
-                  <th className="py-2 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#DCE6D6]">
-                {(allMembers.length > 0
-                  ? allMembers
-                  : genealogyNodes.map((n) => ({
-                      uid: n.uid,
-                      displayName: n.displayName,
-                      email: 'network-node',
-                      memberCode: n.memberCode,
-                      rank: n.rank,
-                      personalSales: n.personalSales,
-                      role: 'member' as UserRole,
-                      status: n.status,
-                    }))
-                ).map((m) => (
-                  <tr key={m.uid} className="hover:bg-[#E9F0E4]">
-                    <td className="py-2.5 text-xs font-medium text-[#0F2417]">
-                      {m.displayName}
-                      <span className="block text-[11px] text-[#5A7261]">{m.email}</span>
-                    </td>
-                    <td className="py-2.5 font-mono text-xs text-[#14532D]">{m.memberCode}</td>
-                    <td className="py-2.5">
-                      <select
-                        disabled={!isAdmin || allMembers.length === 0}
-                        value={m.rank}
-                        onChange={(e) =>
-                          adminUpdateMemberRole(m.uid, m.role, m.status, e.target.value as MemberRank)
-                        }
-                        className="rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-2 py-1 text-xs text-[#0F2417]"
-                      >
-                        {(['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond'] as MemberRank[]).map(
-                          (rk) => (
-                            <option key={rk} value={rk}>
-                              {rk}
-                            </option>
-                          ),
-                        )}
-                      </select>
-                    </td>
-                    <td className="py-2.5 text-right font-mono text-xs text-[#2E4B38] tabular-nums">
-                      {formatINR(m.personalSales)}
-                    </td>
-                    <td className="py-2.5">
-                      <select
-                        disabled={!isAdmin || allMembers.length === 0}
-                        value={m.role}
-                        onChange={(e) =>
-                          adminUpdateMemberRole(m.uid, e.target.value as UserRole, m.status, m.rank)
-                        }
-                        className="rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-2 py-1 text-xs text-[#0F2417]"
-                      >
-                        <option value="member">member</option>
-                        <option value="therapist">therapist</option>
-                        <option value="admin">admin</option>
-                      </select>
-                    </td>
-                    <td className="py-2.5">
-                      <select
-                        disabled={!isAdmin || allMembers.length === 0}
-                        value={m.status}
-                        onChange={(e) =>
-                          adminUpdateMemberRole(
-                            m.uid,
-                            m.role,
-                            e.target.value as 'active' | 'pending' | 'suspended',
-                            m.rank,
-                          )
-                        }
-                        className="rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-2 py-1 text-xs text-[#0F2417]"
-                      >
-                        <option value="active">active</option>
-                        <option value="pending">pending</option>
-                        <option value="suspended">suspended</option>
-                      </select>
-                    </td>
+          <div className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
+            <h3 className="text-base font-semibold text-[#0F2417]">
+              Member Directory, Rank Assignment &amp; Role-Based Access Control
+            </h3>
+            <p className="mt-1 text-xs text-[#43594A]">
+              Assign Partner Rank, Therapist/Main Admin permissions, and account status. Use the Sub-Admin card above to configure password-protected Sub-Admins.
+            </p>
+
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#C7D7C0] text-xs text-[#43594A]">
+                    <th className="py-2 font-medium">Partner</th>
+                    <th className="py-2 font-medium">Code</th>
+                    <th className="py-2 font-medium">Rank</th>
+                    <th className="py-2 text-right font-medium">Personal Sales</th>
+                    <th className="py-2 font-medium">Role</th>
+                    <th className="py-2 font-medium">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#DCE6D6]">
+                  {(allMembers.length > 0
+                    ? allMembers
+                    : genealogyNodes.map((n) => ({
+                        uid: n.uid,
+                        displayName: n.displayName,
+                        email: 'network-node',
+                        memberCode: n.memberCode,
+                        rank: n.rank,
+                        personalSales: n.personalSales,
+                        role: 'member' as UserRole,
+                        status: n.status,
+                      }))
+                  ).map((m) => (
+                    <tr key={m.uid} className="hover:bg-[#E9F0E4]">
+                      <td className="py-2.5 text-xs font-medium text-[#0F2417]">
+                        {m.displayName}
+                        <span className="block text-[11px] text-[#5A7261]">{m.email}</span>
+                      </td>
+                      <td className="py-2.5 font-mono text-xs text-[#14532D]">{m.memberCode}</td>
+                      <td className="py-2.5">
+                        <select
+                          disabled={!isAdmin || allMembers.length === 0}
+                          value={m.rank}
+                          onChange={(e) =>
+                            adminUpdateMemberRole(m.uid, m.role, m.status, e.target.value as MemberRank)
+                          }
+                          className="rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-2 py-1 text-xs text-[#0F2417]"
+                        >
+                          {(['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond'] as MemberRank[]).map(
+                            (rk) => (
+                              <option key={rk} value={rk}>
+                                {rk}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      </td>
+                      <td className="py-2.5 text-right font-mono text-xs text-[#2E4B38] tabular-nums">
+                        {formatINR(m.personalSales)}
+                      </td>
+                      <td className="py-2.5">
+                        <select
+                          disabled={!isAdmin || allMembers.length === 0}
+                          value={m.role}
+                          onChange={(e) =>
+                            adminUpdateMemberRole(m.uid, e.target.value as UserRole, m.status, m.rank)
+                          }
+                          className="rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-2 py-1 text-xs text-[#0F2417]"
+                        >
+                          <option value="member">member</option>
+                          <option value="therapist">therapist</option>
+                          <option value="sub_admin" disabled>sub_admin (managed above)</option>
+                          <option value="admin">admin</option>
+                        </select>
+                      </td>
+                      <td className="py-2.5">
+                        <select
+                          disabled={!isAdmin || allMembers.length === 0}
+                          value={m.status}
+                          onChange={(e) =>
+                            adminUpdateMemberRole(
+                              m.uid,
+                              m.role,
+                              e.target.value as 'active' | 'pending' | 'suspended',
+                              m.rank,
+                            )
+                          }
+                          className="rounded-lg border border-[#C7D7C0] bg-[#ECF2E8] px-2 py-1 text-xs text-[#0F2417]"
+                        >
+                          <option value="active">active</option>
+                          <option value="pending">pending</option>
+                          <option value="suspended">suspended</option>
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

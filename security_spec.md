@@ -8,6 +8,8 @@
 5. **Temporal Integrity**: All `createdAt` and `updatedAt` fields must equal `request.time`.
 6. **Terminal State Locking**: Completed/cancelled orders and paid-out commission records cannot be mutated by non-admins.
 7. **Secure List Queries**: Every `allow list` rule evaluates `resource.data` directly without `get()` or `exists()`.
+8. **Password Hash Isolation**: `/adminCredentials/{credId}` is strictly readable/writable by Main Admin (`isAdmin()`). `/subAdmins/{uid}` can only be written/listed by Main Admin (`isAdmin()`); a Sub-Admin can only read their own record.
+9. **Limited Sub-Admin Power Separation**: A Sub-Admin with `canApprovePayments == true` can only update deposit/order verification fields and cannot touch catalog, heroSlides, mlmLevels, rankRewards, systemConfig, franchise slots, or member roles/deletions. A Sub-Admin with `canApproveWithdrawals == true` can only settle pending withdrawal requests and refund wallets on rejection.
 
 ## 2. The "Dirty Dozen" Attack Payloads
 1. **Privilege Escalation on Signup**: `POST /users/attacker1` with `{ role: 'admin', walletBalance: 999999 }` -> `PERMISSION_DENIED`.
@@ -22,3 +24,5 @@
 10. **Catalog Price Tampering**: Non-admin `UPDATE /catalog/item1` with `price: 1` -> `PERMISSION_DENIED`.
 11. **Admin Registry Injection**: Non-admin `CREATE /admins/attacker` -> `PERMISSION_DENIED`.
 12. **Blanket Order List Scraping**: Non-admin `LIST /orders` without `where('userId', '==', uid)` -> `PERMISSION_DENIED`.
+13. **Sub-Admin Scope Escalation**: Sub-Admin updating `/systemConfig/default` or `/catalog/item1` or elevating self in `/subAdmins/{uid}` -> `PERMISSION_DENIED`.
+14. **Master Password Hash Exfiltration**: Sub-Admin or member reading `/adminCredentials/master` -> `PERMISSION_DENIED`.

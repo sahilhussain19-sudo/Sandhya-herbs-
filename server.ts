@@ -13,6 +13,264 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const PAYMENT_SECRET = process.env.PAYMENT_HMAC_SECRET || crypto.randomBytes(32).toString('hex');
+const ADMIN_SESSION_SECRET =
+  process.env.ADMIN_SESSION_SECRET || process.env.PAYMENT_HMAC_SECRET || crypto.randomBytes(32).toString('hex');
+const BOOTSTRAP_ADMIN_EMAIL = 'sahilhussain19@gmail.com';
+
+interface FirebaseAppletConfig {
+  projectId: string;
+  apiKey: string;
+  firestoreDatabaseId: string;
+}
+
+const firebaseConfig: FirebaseAppletConfig = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8'),
+) as FirebaseAppletConfig;
+
+interface VerifiedCaller {
+  uid: string;
+  email: string;
+  idToken: string;
+}
+
+interface AdminPermissions {
+  canApprovePayments: boolean;
+  canApproveWithdrawals: boolean;
+}
+
+interface AdminSessionClaims {
+  uid: string;
+  email: string;
+  role: 'super_admin' | 'sub_admin';
+  canApprovePayments: boolean;
+  canApproveWithdrawals: boolean;
+  exp: number;
+}
+
+function hashPasswordScrypt(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPasswordScrypt(password: string, storedHash: string): boolean {
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function timingSafeCompareStrings(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function issueAdminSessionToken(claims: Omit<AdminSessionClaims, 'exp'>): string {
+  const payload: AdminSessionClaims = {
+    ...claims,
+    exp: Date.now() + 8 * 60 * 60 * 1000,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', ADMIN_SESSION_SECRET).update(encoded).digest('hex');
+  return `${encoded}.${sig}`;
+}
+
+function verifyAdminSessionToken(token: string | undefined, expectedUid: string): AdminSessionClaims | null {
+  if (!token || typeof token !== 'string') return null;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return null;
+  const encoded = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!encoded || !sig) return null;
+  const expectedSig = crypto.createHmac('sha256', ADMIN_SESSION_SECRET).update(encoded).digest('hex');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as AdminSessionClaims;
+    if (!parsed || parsed.uid !== expectedUid || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyFirebaseIdToken(req: Request): Promise<VerifiedCaller | null> {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken || idToken.length > 4096) return null;
+
+  try {
+    const lookupRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      },
+    );
+    if (!lookupRes.ok) return null;
+    const lookupJson = (await lookupRes.json()) as {
+      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
+    };
+    const user = lookupJson.users?.[0];
+    if (!user?.localId || !user.email || user.emailVerified !== true) return null;
+    return {
+      uid: user.localId,
+      email: user.email.toLowerCase(),
+      idToken,
+    };
+  } catch {
+    return null;
+  }
+}
+
+type FirestoreFieldValue = {
+  stringValue?: string;
+  booleanValue?: boolean;
+  integerValue?: string;
+  doubleValue?: number;
+  timestampValue?: string;
+};
+
+function parseFirestoreFields(fields: Record<string, FirestoreFieldValue> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!fields) return out;
+  for (const [k, v] of Object.entries(fields)) {
+    if (v.stringValue !== undefined) out[k] = v.stringValue;
+    else if (v.booleanValue !== undefined) out[k] = v.booleanValue;
+    else if (v.integerValue !== undefined) out[k] = Number(v.integerValue);
+    else if (v.doubleValue !== undefined) out[k] = v.doubleValue;
+    else if (v.timestampValue !== undefined) out[k] = v.timestampValue;
+  }
+  return out;
+}
+
+function getFirestoreDocBaseUrl(): string {
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/documents`;
+}
+
+async function fetchFirestoreDoc(
+  docPath: string,
+  idToken: string,
+): Promise<{ exists: boolean; data: Record<string, unknown> | null }> {
+  try {
+    const res = await fetch(`${getFirestoreDocBaseUrl()}/${docPath}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (!res.ok) {
+      return { exists: false, data: null };
+    }
+    const docJson = (await res.json()) as { fields?: Record<string, FirestoreFieldValue> };
+    return { exists: true, data: parseFirestoreFields(docJson.fields) };
+  } catch {
+    return { exists: false, data: null };
+  }
+}
+
+async function writeMasterCredentialDoc(
+  params: { passwordHash: string; updatedBy: string; isCreate: boolean },
+  idToken: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const docName = `projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/adminCredentials/master`;
+  const fields: Record<string, { stringValue: string }> = {
+    id: { stringValue: 'master' },
+    passwordHash: { stringValue: params.passwordHash },
+    updatedBy: { stringValue: params.updatedBy },
+  };
+  const updateTransforms = params.isCreate
+    ? [
+        { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+        { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+      ]
+    : [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }];
+
+  const writeObj: Record<string, unknown> = {
+    update: { name: docName, fields },
+    updateTransforms,
+    currentDocument: { exists: !params.isCreate },
+  };
+  if (!params.isCreate) {
+    writeObj.updateMask = { fieldPaths: ['id', 'passwordHash', 'updatedBy'] };
+  }
+
+  try {
+    const commitRes = await fetch(`${getFirestoreDocBaseUrl()}:commit`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ writes: [writeObj] }),
+    });
+    if (!commitRes.ok) {
+      const errText = await commitRes.text().catch(() => '');
+      return { ok: false, error: errText || `Firestore write failed (${commitRes.status})` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to save admin credentials.' };
+  }
+}
+
+async function resolveAdminAccess(
+  caller: VerifiedCaller,
+): Promise<{
+  authorized: boolean;
+  role: 'super_admin' | 'sub_admin' | null;
+  permissions: AdminPermissions;
+  subAdminHash?: string;
+}> {
+  if (caller.email === BOOTSTRAP_ADMIN_EMAIL) {
+    return {
+      authorized: true,
+      role: 'super_admin',
+      permissions: { canApprovePayments: true, canApproveWithdrawals: true },
+    };
+  }
+  const adminDoc = await fetchFirestoreDoc(`admins/${caller.uid}`, caller.idToken);
+  if (adminDoc.exists) {
+    return {
+      authorized: true,
+      role: 'super_admin',
+      permissions: { canApprovePayments: true, canApproveWithdrawals: true },
+    };
+  }
+  const subDoc = await fetchFirestoreDoc(`subAdmins/${caller.uid}`, caller.idToken);
+  if (subDoc.exists && subDoc.data?.active === true) {
+    const canApprovePayments = Boolean(subDoc.data.canApprovePayments);
+    const canApproveWithdrawals = Boolean(subDoc.data.canApproveWithdrawals);
+    const subAdminHash = typeof subDoc.data.passwordHash === 'string' ? subDoc.data.passwordHash : '';
+    if (subAdminHash && (canApprovePayments || canApproveWithdrawals)) {
+      return {
+        authorized: true,
+        role: 'sub_admin',
+        permissions: { canApprovePayments, canApproveWithdrawals },
+        subAdminHash,
+      };
+    }
+  }
+  return {
+    authorized: false,
+    role: null,
+    permissions: { canApprovePayments: false, canApproveWithdrawals: false },
+  };
+}
 
 interface IntentItemInput {
   id: string;
@@ -71,6 +329,237 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'sandhya-herbs-api', timestamp: new Date().toISOString() });
+  });
+
+  app.get('/api/admin/auth-status', async (req: Request, res: Response) => {
+    const caller = await verifyFirebaseIdToken(req);
+    if (!caller) {
+      res.status(401).json({ error: 'Valid Firebase session required.' });
+      return;
+    }
+    const access = await resolveAdminAccess(caller);
+    if (!access.authorized || !access.role) {
+      res.json({
+        authorized: false,
+        role: null,
+        needsMasterSetup: false,
+        envPasscodeActive: Boolean((process.env.ADMIN_PANEL_PASSCODE || '').trim()),
+        permissions: access.permissions,
+      });
+      return;
+    }
+
+    const envPasscodeActive = Boolean((process.env.ADMIN_PANEL_PASSCODE || '').trim());
+    let needsMasterSetup = false;
+    if (access.role === 'super_admin' && !envPasscodeActive) {
+      const masterDoc = await fetchFirestoreDoc('adminCredentials/master', caller.idToken);
+      needsMasterSetup = !masterDoc.exists || typeof masterDoc.data?.passwordHash !== 'string';
+    }
+
+    res.json({
+      authorized: true,
+      role: access.role,
+      needsMasterSetup,
+      envPasscodeActive,
+      permissions: access.permissions,
+    });
+  });
+
+  app.post('/api/admin/setup-master-password', async (req: Request, res: Response) => {
+    const caller = await verifyFirebaseIdToken(req);
+    if (!caller) {
+      res.status(401).json({ error: 'Valid Firebase session required.' });
+      return;
+    }
+    const access = await resolveAdminAccess(caller);
+    if (!access.authorized || access.role !== 'super_admin') {
+      res.status(403).json({ error: 'Only Main Admin can initialize the Admin Panel password.' });
+      return;
+    }
+    if ((process.env.ADMIN_PANEL_PASSCODE || '').trim()) {
+      res.status(409).json({ error: 'ADMIN_PANEL_PASSCODE environment secret is already active.' });
+      return;
+    }
+    const existingCred = await fetchFirestoreDoc('adminCredentials/master', caller.idToken);
+    if (existingCred.exists && typeof existingCred.data?.passwordHash === 'string') {
+      res.status(409).json({ error: 'Main Admin password is already set. Verify your existing password.' });
+      return;
+    }
+
+    const body = req.body as { password?: unknown };
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ error: 'Admin password must be between 6 and 128 characters.' });
+      return;
+    }
+
+    const passwordHash = hashPasswordScrypt(password);
+    const saved = await writeMasterCredentialDoc(
+      { passwordHash, updatedBy: caller.uid, isCreate: true },
+      caller.idToken,
+    );
+    if (!saved.ok) {
+      res.status(500).json({ error: saved.error || 'Could not save Main Admin password.' });
+      return;
+    }
+
+    const sessionToken = issueAdminSessionToken({
+      uid: caller.uid,
+      email: caller.email,
+      role: 'super_admin',
+      canApprovePayments: true,
+      canApproveWithdrawals: true,
+    });
+    res.json({
+      sessionToken,
+      role: 'super_admin',
+      permissions: access.permissions,
+    });
+  });
+
+  app.post('/api/admin/verify-password', async (req: Request, res: Response) => {
+    const caller = await verifyFirebaseIdToken(req);
+    if (!caller) {
+      res.status(401).json({ error: 'Valid Firebase session required.' });
+      return;
+    }
+    const access = await resolveAdminAccess(caller);
+    if (!access.authorized || !access.role) {
+      res.status(403).json({ error: 'Account is not authorized for Admin or Sub-Admin access.' });
+      return;
+    }
+
+    const body = req.body as { password?: unknown };
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!password || password.length > 128) {
+      res.status(400).json({ error: 'Please enter your Admin Panel password.' });
+      return;
+    }
+
+    if (access.role === 'super_admin') {
+      const envPasscode = (process.env.ADMIN_PANEL_PASSCODE || '').trim();
+      if (envPasscode) {
+        if (!timingSafeCompareStrings(password, envPasscode)) {
+          res.status(403).json({ error: 'Incorrect Main Admin password.' });
+          return;
+        }
+      } else {
+        const masterDoc = await fetchFirestoreDoc('adminCredentials/master', caller.idToken);
+        const storedHash = typeof masterDoc.data?.passwordHash === 'string' ? masterDoc.data.passwordHash : '';
+        if (!masterDoc.exists || !storedHash) {
+          res.status(409).json({ error: 'Main Admin password has not been configured yet.' });
+          return;
+        }
+        if (!verifyPasswordScrypt(password, storedHash)) {
+          res.status(403).json({ error: 'Incorrect Main Admin password.' });
+          return;
+        }
+      }
+    } else {
+      const subHash = access.subAdminHash || '';
+      if (!verifyPasswordScrypt(password, subHash)) {
+        res.status(403).json({ error: 'Incorrect Sub-Admin password.' });
+        return;
+      }
+    }
+
+    const sessionToken = issueAdminSessionToken({
+      uid: caller.uid,
+      email: caller.email,
+      role: access.role,
+      canApprovePayments: access.permissions.canApprovePayments,
+      canApproveWithdrawals: access.permissions.canApproveWithdrawals,
+    });
+
+    res.json({
+      sessionToken,
+      role: access.role,
+      permissions: access.permissions,
+    });
+  });
+
+  app.post('/api/admin/change-master-password', async (req: Request, res: Response) => {
+    const caller = await verifyFirebaseIdToken(req);
+    if (!caller) {
+      res.status(401).json({ error: 'Valid Firebase session required.' });
+      return;
+    }
+    const sessionHeader = req.headers['x-admin-session'];
+    const sessionTokenIn = typeof sessionHeader === 'string' ? sessionHeader : '';
+    const session = verifyAdminSessionToken(sessionTokenIn, caller.uid);
+    if (!session || session.role !== 'super_admin') {
+      res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+      return;
+    }
+    const envPasscode = (process.env.ADMIN_PANEL_PASSCODE || '').trim();
+    if (envPasscode) {
+      res.status(409).json({
+        error: 'Password is managed via ADMIN_PANEL_PASSCODE environment secret. Update it in Secrets to change.',
+      });
+      return;
+    }
+
+    const body = req.body as { currentPassword?: unknown; newPassword?: unknown };
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      res.status(400).json({ error: 'New password must be between 6 and 128 characters.' });
+      return;
+    }
+
+    const masterDoc = await fetchFirestoreDoc('adminCredentials/master', caller.idToken);
+    const storedHash = typeof masterDoc.data?.passwordHash === 'string' ? masterDoc.data.passwordHash : '';
+    if (!masterDoc.exists || !storedHash || !verifyPasswordScrypt(currentPassword, storedHash)) {
+      res.status(403).json({ error: 'Current Main Admin password is incorrect.' });
+      return;
+    }
+
+    const nextHash = hashPasswordScrypt(newPassword);
+    const saved = await writeMasterCredentialDoc(
+      { passwordHash: nextHash, updatedBy: caller.uid, isCreate: false },
+      caller.idToken,
+    );
+    if (!saved.ok) {
+      res.status(500).json({ error: saved.error || 'Failed to update Main Admin password.' });
+      return;
+    }
+
+    const freshSessionToken = issueAdminSessionToken({
+      uid: caller.uid,
+      email: caller.email,
+      role: 'super_admin',
+      canApprovePayments: true,
+      canApproveWithdrawals: true,
+    });
+    res.json({ ok: true, sessionToken: freshSessionToken });
+  });
+
+  app.post('/api/admin/subadmins/hash-password', async (req: Request, res: Response) => {
+    const caller = await verifyFirebaseIdToken(req);
+    if (!caller) {
+      res.status(401).json({ error: 'Valid Firebase session required.' });
+      return;
+    }
+    const sessionHeader = req.headers['x-admin-session'];
+    const sessionTokenIn = typeof sessionHeader === 'string' ? sessionHeader : '';
+    const session = verifyAdminSessionToken(sessionTokenIn, caller.uid);
+    if (!session || session.role !== 'super_admin') {
+      res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+      return;
+    }
+    const access = await resolveAdminAccess(caller);
+    if (!access.authorized || access.role !== 'super_admin') {
+      res.status(403).json({ error: 'Only Main Admin can create or reset Sub-Admin passwords.' });
+      return;
+    }
+
+    const body = req.body as { password?: unknown };
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ error: 'Sub-Admin password must be between 6 and 128 characters.' });
+      return;
+    }
+    res.json({ passwordHash: hashPasswordScrypt(password) });
   });
 
   app.post('/api/payments/create-intent', (req: Request, res: Response) => {
