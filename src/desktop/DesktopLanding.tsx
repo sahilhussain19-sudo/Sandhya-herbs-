@@ -8,9 +8,12 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Eye,
+  EyeOff,
   Flower2,
   GitBranch,
   Hospital,
+  KeyRound,
   Layers,
   LayoutDashboard,
   Leaf,
@@ -26,6 +29,7 @@ import {
   Smile,
   Stethoscope,
   UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import { useApp } from '../core/AppContext';
 import { formatINR, LANGUAGE_LABELS, SUPPORTED_LANGUAGES, t } from '../core/i18n';
@@ -58,7 +62,8 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
     cartCount,
     addToCart,
     openAuthModal,
-    registerWithPortal,
+    registerWithPassword,
+    loginWithPassword,
     loginWithGooglePortal,
     logout,
     incomingReferralCode,
@@ -74,7 +79,13 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
   );
   const [fullNameInput, setFullNameInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [sponsorInput, setSponsorInput] = useState(incomingReferralCode);
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [catalogFilter, setCatalogFilter] = useState<'all' | 'service' | 'product'>('all');
@@ -122,14 +133,28 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
     setSigningIn(true);
     try {
       if (portalMode === 'signup') {
-        await registerWithPortal({
+        await registerWithPassword({
           displayName: fullNameInput,
           phone: phoneInput,
+          email: emailInput,
+          password: passwordInput,
           sponsorCode: sponsorInput,
         });
       } else {
-        await loginWithGooglePortal(sponsorInput);
+        await loginWithPassword(loginIdentifier, loginPassword);
       }
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Unable to authenticate.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setLoginError(null);
+    setSigningIn(true);
+    try {
+      await loginWithGooglePortal(sponsorInput);
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Unable to authenticate with Google.');
     } finally {
@@ -586,17 +611,24 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                   </div>
 
                   {portalMode === 'signup' ? (
-                    <div className="mt-3.5 space-y-2.5">
-                      <div>
+                    <div className="mt-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
                         <h2 className="text-base font-bold tracking-tight text-[#111827]">
                           {t(language, 'createAccount')}
                         </h2>
-                        {sponsorInput.trim() && (
-                          <p className="mt-1 rounded-lg border border-[#145A1A]/25 bg-[#EBF4E4] px-2.5 py-1 text-[11px] font-semibold text-[#145A1A]">
-                            Referral Code: <span className="font-mono">{sponsorInput.trim().toUpperCase()}</span>
-                          </p>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => openAuthModal('signup', sponsorInput)}
+                          className="text-[11px] font-semibold text-[#145A1A] underline underline-offset-2"
+                        >
+                          Register Another
+                        </button>
                       </div>
+                      {sponsorInput.trim() && (
+                        <p className="rounded-lg border border-[#145A1A]/25 bg-[#EBF4E4] px-2.5 py-1 text-[11px] font-semibold text-[#145A1A]">
+                          Referral Code: <span className="font-mono">{sponsorInput.trim().toUpperCase()}</span>
+                        </p>
+                      )}
 
                       <div>
                         <label className="block text-[11px] font-semibold text-[#374151]">
@@ -607,36 +639,76 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                           required
                           value={fullNameInput}
                           onChange={(e) => setFullNameInput(e.target.value)}
-                          placeholder="Enter your full name"
-                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-2 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                          placeholder="Enter full name"
+                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-1.5 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#374151]">
+                            {t(language, 'mobileLabel')} *
+                          </label>
+                          <input
+                            type="tel"
+                            required
+                            value={phoneInput}
+                            onChange={(e) => setPhoneInput(e.target.value)}
+                            placeholder="10-digit mobile"
+                            className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-2.5 py-1.5 font-mono text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#374151]">
+                            {t(language, 'sponsorLabel')}
+                          </label>
+                          <input
+                            type="text"
+                            value={sponsorInput}
+                            onChange={(e) => setSponsorInput(e.target.value.toUpperCase())}
+                            placeholder={t(language, 'sponsorPlaceholder')}
+                            className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-2.5 py-1.5 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#374151]">
+                          Email <span className="font-normal text-[#6B7280]">(Optional)</span>
+                        </label>
+                        <input
+                          type="email"
+                          value={emailInput}
+                          onChange={(e) => setEmailInput(e.target.value)}
+                          placeholder="Optional — mobile login works either way"
+                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-1.5 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
                         />
                       </div>
 
                       <div>
                         <label className="block text-[11px] font-semibold text-[#374151]">
-                          {t(language, 'mobileLabel')} *
+                          Create Password *
                         </label>
-                        <input
-                          type="tel"
-                          required
-                          value={phoneInput}
-                          onChange={(e) => setPhoneInput(e.target.value)}
-                          placeholder="10-digit mobile number"
-                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-2 font-mono text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-[#374151]">
-                          {t(language, 'sponsorLabel')}
-                        </label>
-                        <input
-                          type="text"
-                          value={sponsorInput}
-                          onChange={(e) => setSponsorInput(e.target.value.toUpperCase())}
-                          placeholder={t(language, 'sponsorPlaceholder')}
-                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-2 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
-                        />
+                        <div className="relative mt-1">
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            value={passwordInput}
+                            onChange={(e) => setPasswordInput(e.target.value)}
+                            placeholder="Min 6 characters"
+                            className="w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] pl-3 pr-8 py-1.5 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            className="absolute right-2.5 top-1.5 text-[#5A7261]"
+                            aria-label="Toggle password"
+                          >
+                            {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
                       </div>
 
                       <div className="rounded-xl border border-[#DCE4D5] bg-[#F4F7F0] p-2">
@@ -644,7 +716,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                           <span>Joining Packages</span>
                           <span className="font-mono text-[#145A1A]">₹1,500 Active</span>
                         </div>
-                        <div className="mt-1.5 grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
+                        <div className="mt-1 grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
                           <div className="rounded-md border border-[#145A1A] bg-[#EBF4E4] py-1 font-bold text-[#145A1A]">
                             ₹1,500
                           </div>
@@ -661,14 +733,54 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                       </div>
                     </div>
                   ) : (
-                    <div className="mt-4">
-                      <p className="text-xs font-medium text-[#145A1A]">Physiotherapy &amp; Partner Access</p>
-                      <h2 className="mt-1 text-lg font-bold tracking-tight text-[#111827]">
-                        {t(language, 'loginTitle')}
-                      </h2>
-                      <p className="mt-1.5 text-xs leading-relaxed text-[#4B5563]">
-                        {t(language, 'loginSubtitle')}
-                      </p>
+                    <div className="mt-3.5 space-y-3">
+                      <div>
+                        <p className="text-xs font-medium text-[#145A1A]">Physiotherapy &amp; Partner Access</p>
+                        <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[#111827]">
+                          {t(language, 'loginTitle')}
+                        </h2>
+                        <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">
+                          Sign in with your registered Mobile Number or Email &amp; Password.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#374151]">
+                          Mobile Number or Email *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={loginIdentifier}
+                          onChange={(e) => setLoginIdentifier(e.target.value)}
+                          placeholder="9876543210 or name@email.com"
+                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-2 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#374151]">
+                          Password *
+                        </label>
+                        <div className="relative mt-1">
+                          <input
+                            type={showLoginPassword ? 'text' : 'password'}
+                            required
+                            value={loginPassword}
+                            onChange={(e) => setLoginPassword(e.target.value)}
+                            placeholder="Enter your password"
+                            className="w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] pl-3 pr-9 py-2 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowLoginPassword((prev) => !prev)}
+                            className="absolute right-2.5 top-2 text-[#5A7261]"
+                            aria-label="Toggle login password"
+                          >
+                            {showLoginPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -679,22 +791,38 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                   )}
                 </div>
 
-                <div className="mt-4 space-y-2">
+                <div className="mt-3 space-y-2">
                   <button
                     type="submit"
                     disabled={signingIn}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0E4413] disabled:opacity-60 transition-colors"
                   >
-                    <ShieldCheck className="h-4 w-4 text-[#FACC15]" />
+                    {portalMode === 'signup' ? (
+                      <UserPlus className="h-4 w-4 text-[#FACC15]" />
+                    ) : (
+                      <KeyRound className="h-4 w-4 text-[#FACC15]" />
+                    )}
                     {signingIn
                       ? t(language, 'signingIn')
                       : portalMode === 'signup'
-                        ? 'Register & Verify with Google'
-                        : t(language, 'signInGoogle')}
+                        ? 'Register with Mobile & Password'
+                        : 'Sign In with Password'}
                   </button>
-                  <p className="text-center text-[11px] text-[#4B5563]">
-                    Verified Google auth links your ID under your referrer automatically.
-                  </p>
+                  {portalMode === 'signin' ? (
+                    <button
+                      type="button"
+                      disabled={signingIn}
+                      onClick={handleGoogleSignIn}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] px-4 py-2 text-xs font-semibold text-[#0F2417] hover:bg-[#E9F0E4] disabled:opacity-60 transition-colors"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#145A1A]" />
+                      {t(language, 'signInGoogle')}
+                    </button>
+                  ) : (
+                    <p className="text-center text-[11px] text-[#4B5563]">
+                      Register yourself or a partner — login works with Mobile or Email + Password.
+                    </p>
+                  )}
                 </div>
               </form>
             )}

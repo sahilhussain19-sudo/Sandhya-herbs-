@@ -141,7 +141,7 @@ export const AdminSecurityManager: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-[#0F2417]">Main Admin Password Security</h3>
               <p className="text-[11px] text-[#43594A]">
-                Protects Main Admin access on sandhyaharbs.in/admin
+                Protects Main Admin access on sandhyaherbs.in/admin
               </p>
             </div>
           </div>
@@ -359,7 +359,7 @@ export const AdminSecurityManager: React.FC = () => {
               Assigned Sub-Admins ({allSubAdmins.length})
             </h3>
             <p className="text-[11px] text-[#43594A]">
-              Sub-Admins sign in at <span className="font-mono font-semibold text-[#14532D]">sandhyaharbs.in/admin</span> with their Google account and the Sub-Admin password you set.
+              Sub-Admins sign in at <span className="font-mono font-semibold text-[#14532D]">sandhyaherbs.in/admin</span> with their Google account and the Sub-Admin password you set.
             </p>
           </div>
         </div>

@@ -386,6 +386,18 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "passwordHash", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "LoginDirectoryEntry": {
+      "title": "LoginDirectoryEntry",
+      "description": "Hashed mobile phone lookup index mapping a SHA-256 phone digest to the user's authentication email.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "loginEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "loginEmail", "updatedAt"]
     }
   },
   "firestore": {
@@ -464,6 +476,10 @@
     "/adminCredentials/{credId}": {
       "schema": { "$ref": "#/entities/AdminCredentialRecord" },
       "description": "Isolated scrypt credential hashes for Main Admin panel password lock."
+    },
+    "/loginDirectory/{phoneHash}": {
+      "schema": { "$ref": "#/entities/LoginDirectoryEntry" },
+      "description": "Hashed mobile number lookup records for Mobile + Password sign-in resolution."
     }
   }
 }

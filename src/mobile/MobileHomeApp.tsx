@@ -5,9 +5,12 @@ import {
   CalendarCheck,
   CheckCircle2,
   ClipboardCheck,
+  Eye,
+  EyeOff,
   Flower2,
   GitBranch,
   Hospital,
+  KeyRound,
   Layers,
   Leaf,
   Lock,
@@ -19,6 +22,7 @@ import {
   Smile,
   Stethoscope,
   UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import { useApp } from '../core/AppContext';
 import { formatINR, t } from '../core/i18n';
@@ -48,7 +52,8 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
     heroSlides,
     addToCart,
     openAuthModal,
-    registerWithPortal,
+    registerWithPassword,
+    loginWithPassword,
     loginWithGooglePortal,
     logout,
     incomingReferralCode,
@@ -61,7 +66,13 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
   const [portalMode, setPortalMode] = useState<'signup' | 'signin'>('signup');
   const [fullNameInput, setFullNameInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [sponsorInput, setSponsorInput] = useState(incomingReferralCode);
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const touchStartXRef = useRef<number | null>(null);
@@ -106,16 +117,30 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
     setSigningIn(true);
     try {
       if (portalMode === 'signup') {
-        await registerWithPortal({
+        await registerWithPassword({
           displayName: fullNameInput,
           phone: phoneInput,
+          email: emailInput,
+          password: passwordInput,
           sponsorCode: sponsorInput,
         });
       } else {
-        await loginWithGooglePortal(sponsorInput);
+        await loginWithPassword(loginIdentifier, loginPassword);
       }
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Unable to authenticate.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setLoginError(null);
+    setSigningIn(true);
+    try {
+      await loginWithGooglePortal(sponsorInput);
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Unable to authenticate with Google.');
     } finally {
       setSigningIn(false);
     }
@@ -565,7 +590,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                     onClick={() => openAuthModal('signup', sponsorInput)}
                     className="text-[11px] font-semibold text-[#145A1A] underline underline-offset-2"
                   >
-                    Full Form
+                    Register Another / Full Form
                   </button>
                 </div>
                 {sponsorInput.trim() && (
@@ -589,6 +614,32 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                   placeholder={`${t(language, 'mobileLabel')} *`}
                   className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 font-mono text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
                 />
+                <input
+                  type="email"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="Email Address (Optional)"
+                  className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="Create Password (min 6 chars) *"
+                    className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] pl-3 pr-9 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-2.5 text-[#5A7261]"
+                    aria-label="Toggle password"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 <input
                   type="text"
                   value={sponsorInput}
@@ -618,9 +669,37 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                 </div>
               </div>
             ) : (
-              <div>
+              <div className="space-y-2">
                 <h2 className="text-sm font-bold text-[#111827]">{t(language, 'loginTitle')}</h2>
-                <p className="mt-0.5 text-[11px] text-[#4B5563]">{t(language, 'loginSubtitle')}</p>
+                <p className="text-[11px] text-[#4B5563]">
+                  Enter registered 10-digit Mobile Number or Email &amp; Password.
+                </p>
+                <input
+                  type="text"
+                  required
+                  value={loginIdentifier}
+                  onChange={(e) => setLoginIdentifier(e.target.value)}
+                  placeholder="Mobile Number or Email *"
+                  className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                />
+                <div className="relative">
+                  <input
+                    type={showLoginPassword ? 'text' : 'password'}
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Password *"
+                    className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] pl-3 pr-9 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-2.5 text-[#5A7261]"
+                    aria-label="Toggle login password"
+                  >
+                    {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -633,13 +712,29 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
               disabled={signingIn}
               className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#145A1A] text-xs font-semibold text-white active:scale-[0.98] disabled:opacity-60"
             >
-              <ShieldCheck className="h-4 w-4 text-[#FACC15]" />
+              {portalMode === 'signup' ? (
+                <UserPlus className="h-4 w-4 text-[#FACC15]" />
+              ) : (
+                <KeyRound className="h-4 w-4 text-[#FACC15]" />
+              )}
               {signingIn
                 ? t(language, 'signingIn')
                 : portalMode === 'signup'
-                  ? 'Register & Verify with Google'
-                  : t(language, 'signInGoogle')}
+                  ? 'Register with Mobile & Password'
+                  : 'Sign In with Password'}
             </button>
+
+            {portalMode === 'signin' && (
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={handleGoogleSignIn}
+                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] text-[11px] font-semibold text-[#0F2417] disabled:opacity-60"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-[#145A1A]" />
+                {t(language, 'signInGoogle')}
+              </button>
+            )}
           </form>
         )}
       </section>

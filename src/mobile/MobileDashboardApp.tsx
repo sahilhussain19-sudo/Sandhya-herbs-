@@ -21,6 +21,7 @@ import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
 import type { DepositPaymentMode } from '../core/types';
 import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
+import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
 
 const ProgressRing: React.FC<{ value: number; max: number; label: string }> = ({
   value,
@@ -437,6 +438,8 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
           )}
         </div>
       </section>
+
+      <PartnerRegistrationCard compact />
 
       {/* Account Menu: 10-Level MLM Chart & Demo Referrals */}
       {(onOpenMlmPlan || onOpenTree) && (

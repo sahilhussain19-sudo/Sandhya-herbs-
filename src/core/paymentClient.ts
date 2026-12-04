@@ -26,10 +26,16 @@ export interface PaymentVerifyResponse {
 export async function createPaymentIntent(
   userId: string,
   cart: CartItem[],
+  bearerToken?: string | null,
 ): Promise<PaymentIntentResponse> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (bearerToken) {
+    headers.Authorization = `Bearer ${bearerToken}`;
+  }
+
   const res = await fetch('/api/payments/create-intent', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       userId,
       items: cart.map((entry) => ({
@@ -60,11 +66,23 @@ export async function verifyPaymentIntent(params: {
   userId: string;
   paymentMethod: PaymentMethod;
   payerReference: string;
+  bearerToken?: string | null;
 }): Promise<PaymentVerifyResponse> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (params.bearerToken) {
+    headers.Authorization = `Bearer ${params.bearerToken}`;
+  }
+
   const res = await fetch('/api/payments/verify', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
+    headers,
+    body: JSON.stringify({
+      intentId: params.intentId,
+      intentToken: params.intentToken,
+      userId: params.userId,
+      paymentMethod: params.paymentMethod,
+      payerReference: params.payerReference,
+    }),
   });
 
   if (!res.ok) {

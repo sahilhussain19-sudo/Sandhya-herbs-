@@ -36,6 +36,7 @@ export const IsolatedAdminPortal: React.FC = () => {
     language,
     setLanguage,
     loginWithGooglePortal,
+    loginAdminDirect,
     setupMasterAdminPassword,
     unlockAdminWithPassword,
     lockAdminSession,
@@ -46,6 +47,11 @@ export const IsolatedAdminPortal: React.FC = () => {
 
   const { isMobileViewport } = useViewport();
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [directEmail, setDirectEmail] = useState('');
+  const [directPassword, setDirectPassword] = useState('');
+  const [showDirectPassword, setShowDirectPassword] = useState(false);
+  const [directBusy, setDirectBusy] = useState(false);
+  const [directError, setDirectError] = useState<string | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -57,6 +63,24 @@ export const IsolatedAdminPortal: React.FC = () => {
     setCopiedUrl(true);
     showToast(`Admin URL copied: ${ADMIN_PORTAL_URL}`);
     window.setTimeout(() => setCopiedUrl(false), 2000);
+  };
+
+  const handleDirectAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDirectError(null);
+    if (!directEmail.trim() || !directPassword) {
+      setDirectError('Enter your Admin or Sub-Admin email and panel password.');
+      return;
+    }
+    setDirectBusy(true);
+    try {
+      await loginAdminDirect(directEmail, directPassword);
+      setDirectPassword('');
+    } catch (err) {
+      setDirectError(err instanceof Error ? err.message : 'Unable to sign in to Admin Panel.');
+    } finally {
+      setDirectBusy(false);
+    }
   };
 
   const handleSetupMasterPassword = async (e: React.FormEvent) => {
@@ -133,7 +157,7 @@ export const IsolatedAdminPortal: React.FC = () => {
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-[#D0E2CB]">
               This workspace is 100% separated from the customer website &amp; user dashboard on{' '}
-              <span className="font-mono font-semibold text-white">{PRIMARY_DOMAIN}</span>. Sign in with your verified Main Admin or Sub-Admin Google account, then unlock with your panel password.
+              <span className="font-mono font-semibold text-white">{PRIMARY_DOMAIN}</span>. Sign in directly with your Admin email &amp; panel password or verified Google account.
             </p>
             <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-[#0B2E19] px-3 py-2 text-[11px]">
               <span className="font-mono text-[#FACC15]">{ADMIN_PORTAL_URL}</span>
@@ -148,10 +172,71 @@ export const IsolatedAdminPortal: React.FC = () => {
             </div>
           </div>
 
+          <form onSubmit={handleDirectAdminLogin} className="mt-5 space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#DCEAD8]">
+                Admin / Sub-Admin Email
+              </label>
+              <input
+                type="email"
+                required
+                value={directEmail}
+                onChange={(e) => setDirectEmail(e.target.value)}
+                placeholder="admin@sandhyaherbs.in"
+                className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#072112] px-3.5 text-sm text-white placeholder:text-white/40 focus:border-[#FACC15] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#DCEAD8]">
+                Panel Password
+              </label>
+              <div className="relative mt-1">
+                <input
+                  type={showDirectPassword ? 'text' : 'password'}
+                  required
+                  value={directPassword}
+                  onChange={(e) => setDirectPassword(e.target.value)}
+                  placeholder="Enter Main Admin or Sub-Admin password"
+                  className="h-11 w-full rounded-xl border border-white/15 bg-[#072112] px-3.5 pr-10 text-sm text-white placeholder:text-white/40 focus:border-[#FACC15] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowDirectPassword((v) => !v)}
+                  aria-label={showDirectPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-white/60 hover:text-white"
+                >
+                  {showDirectPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            {directError && (
+              <p className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                {directError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={directBusy}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#EAB308] text-sm font-bold text-[#0B2E19] hover:bg-[#FACC15] disabled:opacity-50 transition-colors"
+            >
+              <KeyRound className="h-4 w-4" />
+              {directBusy ? 'Verifying Credentials...' : 'Sign In with Email & Password'}
+            </button>
+          </form>
+
+          <div className="my-4 flex items-center gap-2 text-[11px] text-[#9BB695]">
+            <div className="h-px flex-1 bg-white/15" />
+            <span>OR</span>
+            <div className="h-px flex-1 bg-white/15" />
+          </div>
+
           <button
             type="button"
             onClick={() => loginWithGooglePortal()}
-            className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#EAB308] text-sm font-bold text-[#0B2E19] hover:bg-[#FACC15] transition-colors"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#2C6B43] bg-[#082212] text-xs font-bold text-[#FACC15] hover:bg-[#103A21] transition-colors"
           >
             <ShieldCheck className="h-4 w-4" />
             Sign in with Admin / Sub-Admin Google

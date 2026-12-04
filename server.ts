@@ -1,12 +1,50 @@
+import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
+import { and, asc, desc, eq, gt, gte, inArray, lte } from 'drizzle-orm';
 import express from 'express';
 import type { Request, Response } from 'express';
+import { db } from './src/db/index.ts';
+import {
+  adminCredentials,
+  catalog,
+  commissions,
+  depositRequests,
+  franchiseDistricts,
+  franchiseInquiries,
+  franchiseLevels,
+  genealogyNodes,
+  heroSlides,
+  mlmLevels,
+  monthlyReports,
+  notifications,
+  orders,
+  rankRewards,
+  subAdmins,
+  systemConfig,
+  users,
+  withdrawalRequests,
+} from './src/db/schema.ts';
+import { ensureSeedData, SEED_FRANCHISE_DISTRICTS } from './src/db/seedDefaults.ts';
+import {
+  findBinarySlot,
+  getOrCreateGoogleUser,
+  getUserByUid,
+  makeServerMemberCode,
+  makeServerMonthKey,
+  makeServerMonthLabel,
+  sanitizePublicUser,
+} from './src/db/users.ts';
+import {
+  BOOTSTRAP_ADMIN_EMAIL,
+  issuePartnerSessionToken,
+  requireAuth,
+  resolveBearerUser,
+  type AuthRequest,
+} from './src/middleware/auth.ts';
 
-dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,23 +53,6 @@ const PORT = Number(process.env.PORT || 3000);
 const PAYMENT_SECRET = process.env.PAYMENT_HMAC_SECRET || crypto.randomBytes(32).toString('hex');
 const ADMIN_SESSION_SECRET =
   process.env.ADMIN_SESSION_SECRET || process.env.PAYMENT_HMAC_SECRET || crypto.randomBytes(32).toString('hex');
-const BOOTSTRAP_ADMIN_EMAIL = 'sahilhussain19@gmail.com';
-
-interface FirebaseAppletConfig {
-  projectId: string;
-  apiKey: string;
-  firestoreDatabaseId: string;
-}
-
-const firebaseConfig: FirebaseAppletConfig = JSON.parse(
-  fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8'),
-) as FirebaseAppletConfig;
-
-interface VerifiedCaller {
-  uid: string;
-  email: string;
-  idToken: string;
-}
 
 interface AdminPermissions {
   canApprovePayments: boolean;
@@ -108,168 +129,74 @@ function verifyAdminSessionToken(token: string | undefined, expectedUid: string)
   }
 }
 
-async function verifyFirebaseIdToken(req: Request): Promise<VerifiedCaller | null> {
-  const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) return null;
-  const idToken = authHeader.slice(7).trim();
-  if (!idToken || idToken.length > 4096) return null;
-
-  try {
-    const lookupRes = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      },
-    );
-    if (!lookupRes.ok) return null;
-    const lookupJson = (await lookupRes.json()) as {
-      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
-    };
-    const user = lookupJson.users?.[0];
-    if (!user?.localId || !user.email || user.emailVerified !== true) return null;
-    return {
-      uid: user.localId,
-      email: user.email.toLowerCase(),
-      idToken,
-    };
-  } catch {
-    return null;
-  }
+function normalizePhone10(rawPhone: string): string {
+  const digits = rawPhone.replace(/\D/g, '');
+  if (digits.length < 10) return '';
+  return digits.slice(-10);
 }
 
-type FirestoreFieldValue = {
-  stringValue?: string;
-  booleanValue?: boolean;
-  integerValue?: string;
-  doubleValue?: number;
-  timestampValue?: string;
-};
+const loginAttemptBuckets = new Map<string, { count: number; resetAt: number }>();
 
-function parseFirestoreFields(fields: Record<string, FirestoreFieldValue> | undefined): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  if (!fields) return out;
-  for (const [k, v] of Object.entries(fields)) {
-    if (v.stringValue !== undefined) out[k] = v.stringValue;
-    else if (v.booleanValue !== undefined) out[k] = v.booleanValue;
-    else if (v.integerValue !== undefined) out[k] = Number(v.integerValue);
-    else if (v.doubleValue !== undefined) out[k] = v.doubleValue;
-    else if (v.timestampValue !== undefined) out[k] = v.timestampValue;
+function checkLoginRateLimit(ipKey: string): boolean {
+  const now = Date.now();
+  const existing = loginAttemptBuckets.get(ipKey);
+  if (!existing || existing.resetAt < now) {
+    loginAttemptBuckets.set(ipKey, { count: 1, resetAt: now + 10 * 60 * 1000 });
+    return true;
   }
-  return out;
+  if (existing.count >= 35) {
+    return false;
+  }
+  existing.count += 1;
+  return true;
 }
 
-function getFirestoreDocBaseUrl(): string {
-  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/documents`;
-}
-
-async function fetchFirestoreDoc(
-  docPath: string,
-  idToken: string,
-): Promise<{ exists: boolean; data: Record<string, unknown> | null }> {
-  try {
-    const res = await fetch(`${getFirestoreDocBaseUrl()}/${docPath}`, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${idToken}` },
-    });
-    if (!res.ok) {
-      return { exists: false, data: null };
-    }
-    const docJson = (await res.json()) as { fields?: Record<string, FirestoreFieldValue> };
-    return { exists: true, data: parseFirestoreFields(docJson.fields) };
-  } catch {
-    return { exists: false, data: null };
-  }
-}
-
-async function writeMasterCredentialDoc(
-  params: { passwordHash: string; updatedBy: string; isCreate: boolean },
-  idToken: string,
-): Promise<{ ok: boolean; error?: string }> {
-  const docName = `projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/adminCredentials/master`;
-  const fields: Record<string, { stringValue: string }> = {
-    id: { stringValue: 'master' },
-    passwordHash: { stringValue: params.passwordHash },
-    updatedBy: { stringValue: params.updatedBy },
-  };
-  const updateTransforms = params.isCreate
-    ? [
-        { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
-        { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
-      ]
-    : [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }];
-
-  const writeObj: Record<string, unknown> = {
-    update: { name: docName, fields },
-    updateTransforms,
-    currentDocument: { exists: !params.isCreate },
-  };
-  if (!params.isCreate) {
-    writeObj.updateMask = { fieldPaths: ['id', 'passwordHash', 'updatedBy'] };
-  }
-
-  try {
-    const commitRes = await fetch(`${getFirestoreDocBaseUrl()}:commit`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify({ writes: [writeObj] }),
-    });
-    if (!commitRes.ok) {
-      const errText = await commitRes.text().catch(() => '');
-      return { ok: false, error: errText || `Firestore write failed (${commitRes.status})` };
-    }
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Unable to save admin credentials.' };
-  }
-}
-
-async function resolveAdminAccess(
-  caller: VerifiedCaller,
-): Promise<{
+async function resolveAdminAccessFromDb(uid: string, email: string): Promise<{
   authorized: boolean;
   role: 'super_admin' | 'sub_admin' | null;
   permissions: AdminPermissions;
   subAdminHash?: string;
 }> {
-  if (caller.email === BOOTSTRAP_ADMIN_EMAIL) {
+  const cleanEmail = (email || '').trim().toLowerCase();
+  if (cleanEmail === BOOTSTRAP_ADMIN_EMAIL) {
     return {
       authorized: true,
       role: 'super_admin',
       permissions: { canApprovePayments: true, canApproveWithdrawals: true },
     };
   }
-  const adminDoc = await fetchFirestoreDoc(`admins/${caller.uid}`, caller.idToken);
-  if (adminDoc.exists) {
+  const userRow = await getUserByUid(uid);
+  if (userRow?.role === 'admin') {
     return {
       authorized: true,
       role: 'super_admin',
       permissions: { canApprovePayments: true, canApproveWithdrawals: true },
     };
   }
-  const subDoc = await fetchFirestoreDoc(`subAdmins/${caller.uid}`, caller.idToken);
-  if (subDoc.exists && subDoc.data?.active === true) {
-    const canApprovePayments = Boolean(subDoc.data.canApprovePayments);
-    const canApproveWithdrawals = Boolean(subDoc.data.canApproveWithdrawals);
-    const subAdminHash = typeof subDoc.data.passwordHash === 'string' ? subDoc.data.passwordHash : '';
-    if (subAdminHash && (canApprovePayments || canApproveWithdrawals)) {
-      return {
-        authorized: true,
-        role: 'sub_admin',
-        permissions: { canApprovePayments, canApproveWithdrawals },
-        subAdminHash,
-      };
-    }
+  const [subRow] = await db.select().from(subAdmins).where(eq(subAdmins.uid, uid)).limit(1);
+  if (subRow && subRow.active && subRow.passwordHash && (subRow.canApprovePayments || subRow.canApproveWithdrawals)) {
+    return {
+      authorized: true,
+      role: 'sub_admin',
+      permissions: {
+        canApprovePayments: subRow.canApprovePayments,
+        canApproveWithdrawals: subRow.canApproveWithdrawals,
+      },
+      subAdminHash: subRow.passwordHash,
+    };
   }
   return {
     authorized: false,
     role: null,
     permissions: { canApprovePayments: false, canApproveWithdrawals: false },
   };
+}
+
+function getAdminSessionFromReq(req: AuthRequest): AdminSessionClaims | null {
+  if (!req.user) return null;
+  const header = req.headers['x-admin-session'];
+  const token = typeof header === 'string' ? header : '';
+  return verifyAdminSessionToken(token, req.user.uid);
 }
 
 interface IntentItemInput {
@@ -293,10 +220,7 @@ interface PendingIntent {
   expiresAt: number;
 }
 
-const AUTHORITATIVE_PRICES: Record<
-  string,
-  { price: number; directCommission: number; type: 'product' | 'service' }
-> = {
+const FALLBACK_PRICES: Record<string, { price: number; directCommission: number; type: 'product' | 'service' }> = {
   'svc-spine-decompression': { price: 1800, directCommission: 220, type: 'service' },
   'svc-sports-rehab': { price: 1400, directCommission: 150, type: 'service' },
   'svc-laser-electro': { price: 1200, directCommission: 120, type: 'service' },
@@ -325,359 +249,631 @@ function cleanupExpiredIntents() {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ status: 'ok', service: 'sandhya-herbs-api', timestamp: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      service: 'sandhya-herbs-api',
+      database: 'postgresql',
+      timestamp: new Date().toISOString(),
+    });
   });
 
-  app.get('/api/admin/auth-status', async (req: Request, res: Response) => {
-    const caller = await verifyFirebaseIdToken(req);
-    if (!caller) {
-      res.status(401).json({ error: 'Valid Firebase session required.' });
-      return;
-    }
-    const access = await resolveAdminAccess(caller);
-    if (!access.authorized || !access.role) {
+  // Public bootstrap data (catalog, hero slides, MLM chart, ranks, franchise slots & config)
+  app.get('/api/public/bootstrap', async (_req: Request, res: Response) => {
+    try {
+      await ensureSeedData();
+      const [
+        catalogRows,
+        slideRows,
+        levelRows,
+        rankRows,
+        configRows,
+        districtRows,
+        frLevelRows,
+        nodeRows,
+      ] = await Promise.all([
+        db.select().from(catalog).where(gt(catalog.price, 0)).limit(100),
+        db.select().from(heroSlides).where(gte(heroSlides.order, 0)).orderBy(asc(heroSlides.order)).limit(30),
+        db.select().from(mlmLevels).where(gte(mlmLevels.level, 1)).orderBy(asc(mlmLevels.level)).limit(20),
+        db.select().from(rankRewards).where(gte(rankRewards.order, 1)).orderBy(asc(rankRewards.order)).limit(20),
+        db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1),
+        db
+          .select()
+          .from(franchiseDistricts)
+          .where(inArray(franchiseDistricts.status, ['open', 'vacant']))
+          .limit(300),
+        db
+          .select()
+          .from(franchiseLevels)
+          .where(and(gte(franchiseLevels.level, 1), lte(franchiseLevels.level, 6)))
+          .orderBy(asc(franchiseLevels.level))
+          .limit(6),
+        db
+          .select()
+          .from(genealogyNodes)
+          .where(inArray(genealogyNodes.status, ['active', 'pending', 'suspended']))
+          .limit(500),
+      ]);
+
+      districtRows.sort(
+        (a, b) => a.stateName.localeCompare(b.stateName) || a.districtName.localeCompare(b.districtName),
+      );
+
       res.json({
-        authorized: false,
-        role: null,
-        needsMasterSetup: false,
-        envPasscodeActive: Boolean((process.env.ADMIN_PANEL_PASSCODE || '').trim()),
-        permissions: access.permissions,
+        catalog: catalogRows,
+        heroSlides: slideRows,
+        mlmLevels: levelRows,
+        rankRewards: rankRows,
+        systemConfig: configRows[0] || null,
+        franchiseDistricts: districtRows,
+        franchiseLevels: frLevelRows,
+        genealogyNodes: nodeRows,
       });
-      return;
+    } catch (err) {
+      console.error('Failed to load public bootstrap:', err);
+      res.status(500).json({ error: 'Unable to load storefront data.' });
     }
-
-    const envPasscodeActive = Boolean((process.env.ADMIN_PANEL_PASSCODE || '').trim());
-    let needsMasterSetup = false;
-    if (access.role === 'super_admin' && !envPasscodeActive) {
-      const masterDoc = await fetchFirestoreDoc('adminCredentials/master', caller.idToken);
-      needsMasterSetup = !masterDoc.exists || typeof masterDoc.data?.passwordHash !== 'string';
-    }
-
-    res.json({
-      authorized: true,
-      role: access.role,
-      needsMasterSetup,
-      envPasscodeActive,
-      permissions: access.permissions,
-    });
   });
 
-  app.post('/api/admin/setup-master-password', async (req: Request, res: Response) => {
-    const caller = await verifyFirebaseIdToken(req);
-    if (!caller) {
-      res.status(401).json({ error: 'Valid Firebase session required.' });
-      return;
-    }
-    const access = await resolveAdminAccess(caller);
-    if (!access.authorized || access.role !== 'super_admin') {
-      res.status(403).json({ error: 'Only Main Admin can initialize the Admin Panel password.' });
-      return;
-    }
-    if ((process.env.ADMIN_PANEL_PASSCODE || '').trim()) {
-      res.status(409).json({ error: 'ADMIN_PANEL_PASSCODE environment secret is already active.' });
-      return;
-    }
-    const existingCred = await fetchFirestoreDoc('adminCredentials/master', caller.idToken);
-    if (existingCred.exists && typeof existingCred.data?.passwordHash === 'string') {
-      res.status(409).json({ error: 'Main Admin password is already set. Verify your existing password.' });
-      return;
-    }
+  // Partner registration directly into PostgreSQL (works for self-signup AND upline registering downline users)
+  app.post('/api/auth/register-partner', async (req: Request, res: Response) => {
+    try {
+      await ensureSeedData();
+      const body = req.body as {
+        displayName?: unknown;
+        phone?: unknown;
+        email?: unknown;
+        password?: unknown;
+        sponsorCode?: unknown;
+        preferredLeg?: unknown;
+        language?: unknown;
+      };
 
-    const body = req.body as { password?: unknown };
-    const password = typeof body.password === 'string' ? body.password : '';
-    if (password.length < 6 || password.length > 128) {
-      res.status(400).json({ error: 'Admin password must be between 6 and 128 characters.' });
-      return;
-    }
-
-    const passwordHash = hashPasswordScrypt(password);
-    const saved = await writeMasterCredentialDoc(
-      { passwordHash, updatedBy: caller.uid, isCreate: true },
-      caller.idToken,
-    );
-    if (!saved.ok) {
-      res.status(500).json({ error: saved.error || 'Could not save Main Admin password.' });
-      return;
-    }
-
-    const sessionToken = issueAdminSessionToken({
-      uid: caller.uid,
-      email: caller.email,
-      role: 'super_admin',
-      canApprovePayments: true,
-      canApproveWithdrawals: true,
-    });
-    res.json({
-      sessionToken,
-      role: 'super_admin',
-      permissions: access.permissions,
-    });
-  });
-
-  app.post('/api/admin/verify-password', async (req: Request, res: Response) => {
-    const caller = await verifyFirebaseIdToken(req);
-    if (!caller) {
-      res.status(401).json({ error: 'Valid Firebase session required.' });
-      return;
-    }
-    const access = await resolveAdminAccess(caller);
-    if (!access.authorized || !access.role) {
-      res.status(403).json({ error: 'Account is not authorized for Admin or Sub-Admin access.' });
-      return;
-    }
-
-    const body = req.body as { password?: unknown };
-    const password = typeof body.password === 'string' ? body.password : '';
-    if (!password || password.length > 128) {
-      res.status(400).json({ error: 'Please enter your Admin Panel password.' });
-      return;
-    }
-
-    if (access.role === 'super_admin') {
-      const envPasscode = (process.env.ADMIN_PANEL_PASSCODE || '').trim();
-      if (envPasscode) {
-        if (!timingSafeCompareStrings(password, envPasscode)) {
-          res.status(403).json({ error: 'Incorrect Main Admin password.' });
-          return;
-        }
-      } else {
-        const masterDoc = await fetchFirestoreDoc('adminCredentials/master', caller.idToken);
-        const storedHash = typeof masterDoc.data?.passwordHash === 'string' ? masterDoc.data.passwordHash : '';
-        if (!masterDoc.exists || !storedHash) {
-          res.status(409).json({ error: 'Main Admin password has not been configured yet.' });
-          return;
-        }
-        if (!verifyPasswordScrypt(password, storedHash)) {
-          res.status(403).json({ error: 'Incorrect Main Admin password.' });
-          return;
-        }
-      }
-    } else {
-      const subHash = access.subAdminHash || '';
-      if (!verifyPasswordScrypt(password, subHash)) {
-        res.status(403).json({ error: 'Incorrect Sub-Admin password.' });
-        return;
-      }
-    }
-
-    const sessionToken = issueAdminSessionToken({
-      uid: caller.uid,
-      email: caller.email,
-      role: access.role,
-      canApprovePayments: access.permissions.canApprovePayments,
-      canApproveWithdrawals: access.permissions.canApproveWithdrawals,
-    });
-
-    res.json({
-      sessionToken,
-      role: access.role,
-      permissions: access.permissions,
-    });
-  });
-
-  app.post('/api/admin/change-master-password', async (req: Request, res: Response) => {
-    const caller = await verifyFirebaseIdToken(req);
-    if (!caller) {
-      res.status(401).json({ error: 'Valid Firebase session required.' });
-      return;
-    }
-    const sessionHeader = req.headers['x-admin-session'];
-    const sessionTokenIn = typeof sessionHeader === 'string' ? sessionHeader : '';
-    const session = verifyAdminSessionToken(sessionTokenIn, caller.uid);
-    if (!session || session.role !== 'super_admin') {
-      res.status(403).json({ error: 'Unlocked Super Admin session required.' });
-      return;
-    }
-    const envPasscode = (process.env.ADMIN_PANEL_PASSCODE || '').trim();
-    if (envPasscode) {
-      res.status(409).json({
-        error: 'Password is managed via ADMIN_PANEL_PASSCODE environment secret. Update it in Secrets to change.',
-      });
-      return;
-    }
-
-    const body = req.body as { currentPassword?: unknown; newPassword?: unknown };
-    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
-    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
-    if (newPassword.length < 6 || newPassword.length > 128) {
-      res.status(400).json({ error: 'New password must be between 6 and 128 characters.' });
-      return;
-    }
-
-    const masterDoc = await fetchFirestoreDoc('adminCredentials/master', caller.idToken);
-    const storedHash = typeof masterDoc.data?.passwordHash === 'string' ? masterDoc.data.passwordHash : '';
-    if (!masterDoc.exists || !storedHash || !verifyPasswordScrypt(currentPassword, storedHash)) {
-      res.status(403).json({ error: 'Current Main Admin password is incorrect.' });
-      return;
-    }
-
-    const nextHash = hashPasswordScrypt(newPassword);
-    const saved = await writeMasterCredentialDoc(
-      { passwordHash: nextHash, updatedBy: caller.uid, isCreate: false },
-      caller.idToken,
-    );
-    if (!saved.ok) {
-      res.status(500).json({ error: saved.error || 'Failed to update Main Admin password.' });
-      return;
-    }
-
-    const freshSessionToken = issueAdminSessionToken({
-      uid: caller.uid,
-      email: caller.email,
-      role: 'super_admin',
-      canApprovePayments: true,
-      canApproveWithdrawals: true,
-    });
-    res.json({ ok: true, sessionToken: freshSessionToken });
-  });
-
-  app.post('/api/admin/subadmins/hash-password', async (req: Request, res: Response) => {
-    const caller = await verifyFirebaseIdToken(req);
-    if (!caller) {
-      res.status(401).json({ error: 'Valid Firebase session required.' });
-      return;
-    }
-    const sessionHeader = req.headers['x-admin-session'];
-    const sessionTokenIn = typeof sessionHeader === 'string' ? sessionHeader : '';
-    const session = verifyAdminSessionToken(sessionTokenIn, caller.uid);
-    if (!session || session.role !== 'super_admin') {
-      res.status(403).json({ error: 'Unlocked Super Admin session required.' });
-      return;
-    }
-    const access = await resolveAdminAccess(caller);
-    if (!access.authorized || access.role !== 'super_admin') {
-      res.status(403).json({ error: 'Only Main Admin can create or reset Sub-Admin passwords.' });
-      return;
-    }
-
-    const body = req.body as { password?: unknown };
-    const password = typeof body.password === 'string' ? body.password : '';
-    if (password.length < 6 || password.length > 128) {
-      res.status(400).json({ error: 'Sub-Admin password must be between 6 and 128 characters.' });
-      return;
-    }
-    res.json({ passwordHash: hashPasswordScrypt(password) });
-  });
-
-  app.post('/api/payments/create-intent', (req: Request, res: Response) => {
-    cleanupExpiredIntents();
-    const body = req.body as { userId?: unknown; items?: unknown };
-
-    if (typeof body.userId !== 'string' || body.userId.trim().length < 2 || body.userId.length > 128) {
-      res.status(400).json({ error: 'Authenticated userId is required.' });
-      return;
-    }
-
-    if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 25) {
-      res.status(400).json({ error: 'Cart must contain between 1 and 25 items.' });
-      return;
-    }
-
-    let subtotal = 0;
-    let directCommission = 0;
-    let itemsCount = 0;
-    let hasProduct = false;
-    let hasService = false;
-    const summaryParts: string[] = [];
-
-    for (const rawItem of body.items) {
-      const item = rawItem as Partial<IntentItemInput>;
-      if (
-        typeof item.id !== 'string' ||
-        typeof item.title !== 'string' ||
-        typeof item.quantity !== 'number' ||
-        !Number.isInteger(item.quantity) ||
-        item.quantity < 1 ||
-        item.quantity > 20
-      ) {
-        res.status(400).json({ error: 'Invalid cart item payload.' });
+      const cleanName = typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 120) : '';
+      if (cleanName.length < 2) {
+        res.status(400).json({ error: 'Please enter full name (at least 2 characters).' });
         return;
       }
 
-      if (LOCKED_PACKAGE_IDS.has(item.id)) {
-        res.status(400).json({
-          error: 'This joining package is currently inactive. Only the ₹1,500 Starter Package is active.',
+      const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
+      const phone10 = normalizePhone10(rawPhone);
+      if (!/^\d{10}$/.test(phone10)) {
+        res.status(400).json({ error: 'Please enter a valid 10-digit mobile / WhatsApp number.' });
+        return;
+      }
+
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (password.length < 6 || password.length > 72) {
+        res.status(400).json({ error: 'Password must be between 6 and 72 characters.' });
+        return;
+      }
+
+      const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const hasCustomEmail = rawEmail.length > 0;
+      if (hasCustomEmail && !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(rawEmail)) {
+        res.status(400).json({ error: 'Please enter a valid email address or leave email blank.' });
+        return;
+      }
+      if (rawEmail === BOOTSTRAP_ADMIN_EMAIL) {
+        res.status(403).json({ error: 'Reserved administrator email cannot be registered here.' });
+        return;
+      }
+
+      const loginEmail = hasCustomEmail ? rawEmail.slice(0, 200) : `m${phone10}@member.sandhyaherbs.in`;
+
+      const existingPhone = await db.select().from(users).where(eq(users.phone, phone10)).limit(1);
+      if (existingPhone.length > 0) {
+        res.status(409).json({
+          error: 'This mobile number is already registered. Please Sign In using your mobile number and password.',
         });
         return;
       }
 
-      const catalogEntry = AUTHORITATIVE_PRICES[item.id];
-      const unitPrice = catalogEntry ? catalogEntry.price : Number(item.price);
-      const unitCommission = catalogEntry
-        ? catalogEntry.directCommission
-        : Number(item.directCommission ?? 0);
-      const itemType = catalogEntry ? catalogEntry.type : item.type === 'service' ? 'service' : 'product';
-
-      if (!Number.isFinite(unitPrice) || unitPrice <= 0 || unitPrice > 500000) {
-        res.status(400).json({ error: 'Invalid item pricing detected.' });
-        return;
-      }
-      if (!Number.isFinite(unitCommission) || unitCommission < 0 || unitCommission > 100000) {
-        res.status(400).json({ error: 'Invalid direct commission amount detected.' });
-        return;
+      if (hasCustomEmail) {
+        const existingEmail = await db.select().from(users).where(eq(users.email, loginEmail)).limit(1);
+        if (existingEmail.length > 0) {
+          res.status(409).json({
+            error: 'This email address is already registered. Please Sign In instead.',
+          });
+          return;
+        }
       }
 
-      subtotal += unitPrice * item.quantity;
-      directCommission += unitCommission * item.quantity;
-      itemsCount += item.quantity;
-      if (itemType === 'product') hasProduct = true;
-      if (itemType === 'service') hasService = true;
-      summaryParts.push(`${item.title.slice(0, 48)} x${item.quantity}`);
+      const caller = await resolveBearerUser(req);
+      let callerSponsorCode = '';
+      if (caller) {
+        const callerRow = await getUserByUid(caller.uid);
+        callerSponsorCode = callerRow?.memberCode || '';
+      }
+
+      const sponsorInput =
+        typeof body.sponsorCode === 'string' && body.sponsorCode.trim()
+          ? body.sponsorCode
+              .trim()
+              .toUpperCase()
+              .replace(/[^A-Z0-9_-]/g, '')
+              .slice(0, 24)
+          : callerSponsorCode;
+
+      const preferredLeg: 'auto' | 'left' | 'right' =
+        body.preferredLeg === 'left' || body.preferredLeg === 'right' ? body.preferredLeg : 'auto';
+      const language: 'en' | 'hi' | 'hg' =
+        body.language === 'hi' || body.language === 'hg' ? body.language : 'en';
+
+      const newUid = `usr-${crypto.randomBytes(8).toString('hex')}`;
+      const memberCode = makeServerMemberCode(newUid.replace(/^usr-/, ''));
+      const passwordHash = hashPasswordScrypt(password);
+      const monthKey = makeServerMonthKey();
+
+      const activeNodes = await db
+        .select()
+        .from(genealogyNodes)
+        .where(inArray(genealogyNodes.status, ['active', 'pending', 'suspended']));
+
+      let sponsorUid = 'kc-root-director';
+      let sponsorCode = sponsorInput || 'KC-1001';
+      let sponsorDisplayName = 'Root Director';
+
+      if (sponsorInput) {
+        const matched = activeNodes.find((n) => n.memberCode.toUpperCase() === sponsorInput);
+        if (matched && matched.uid !== newUid) {
+          sponsorUid = matched.uid;
+          sponsorCode = matched.memberCode;
+          sponsorDisplayName = matched.displayName;
+        }
+      }
+
+      const slot = findBinarySlot(activeNodes, sponsorUid, preferredLeg);
+
+      const createdUser = await db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(users)
+          .values({
+            uid: newUid,
+            email: loginEmail,
+            phone: phone10,
+            passwordHash,
+            displayName: cleanName,
+            role: 'member',
+            memberCode,
+            sponsorUid,
+            sponsorCode,
+            rank: 'Associate',
+            status: 'active',
+            language,
+            pushEnabled: false,
+          })
+          .returning();
+
+        await tx.insert(genealogyNodes).values({
+          uid: newUid,
+          memberCode,
+          displayName: cleanName,
+          rank: 'Associate',
+          sponsorUid,
+          parentNodeId: slot.parentNodeId,
+          leg: slot.leg,
+          leftSales: 0,
+          rightSales: 0,
+          personalSales: 0,
+          status: 'active',
+          joinedMonth: monthKey,
+        });
+
+        await tx.insert(notifications).values({
+          id: `notif-${newUid}-welcome`,
+          userId: newUid,
+          title: 'Welcome to Sandhya Herbs',
+          body: `Your partner ID ${memberCode} is active under sponsor ${sponsorDisplayName} (${sponsorCode}).`,
+          category: 'system',
+          read: false,
+        });
+
+        if (sponsorUid && sponsorUid !== newUid) {
+          await tx.insert(notifications).values({
+            id: `notif-ref-${newUid.slice(0, 12)}-${Date.now()}`,
+            userId: sponsorUid,
+            title: 'New Referral Registered',
+            body: `${cleanName} (${memberCode}) registered under ${sponsorCode} in your ${slot.leg.toUpperCase()} team.`,
+            category: 'genealogy',
+            read: false,
+          });
+        }
+
+        return inserted;
+      });
+
+      const token = issuePartnerSessionToken({
+        uid: createdUser.uid,
+        email: createdUser.email,
+        name: createdUser.displayName,
+      });
+
+      res.status(201).json({
+        uid: createdUser.uid,
+        memberCode: createdUser.memberCode,
+        displayName: createdUser.displayName,
+        phone: phone10,
+        loginEmail,
+        hasCustomEmail,
+        sponsorCode,
+        leg: slot.leg,
+        token,
+        user: sanitizePublicUser(createdUser),
+      });
+    } catch (err) {
+      console.error('Partner registration error:', err);
+      res.status(500).json({ error: 'Unable to register partner right now. Please try again.' });
     }
-
-    const intentId = `INT-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
-    const itemType: 'product' | 'service' | 'mixed' =
-      hasProduct && hasService ? 'mixed' : hasService ? 'service' : 'product';
-    const summary = summaryParts.join(', ').slice(0, 280);
-    const createdAt = Date.now();
-    const expiresAt = createdAt + 15 * 60 * 1000;
-
-    pendingIntents.set(intentId, {
-      intentId,
-      userId: body.userId,
-      subtotal,
-      directCommission,
-      itemsCount,
-      itemType,
-      summary,
-      createdAt,
-      expiresAt,
-    });
-
-    const intentToken = crypto
-      .createHmac('sha256', PAYMENT_SECRET)
-      .update(`${intentId}:${body.userId}:${subtotal}:${directCommission}`)
-      .digest('hex');
-
-    res.json({
-      intentId,
-      intentToken,
-      subtotal,
-      directCommission,
-      itemsCount,
-      itemType,
-      summary,
-      expiresAt,
-    });
   });
 
-  app.post('/api/payments/verify', (req: Request, res: Response) => {
+  // Partner login via Mobile Number, Email, or Partner ID + Password
+  app.post('/api/auth/password-login', async (req: Request, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkLoginRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Too many login attempts. Please wait a few minutes and try again.' });
+      return;
+    }
+
+    try {
+      await ensureSeedData();
+      const body = req.body as { identifier?: unknown; password?: unknown };
+      const rawIdentifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+
+      if (!rawIdentifier || !password) {
+        res.status(400).json({ error: 'Please enter your mobile number or email and password.' });
+        return;
+      }
+
+      let userRow = null;
+      if (rawIdentifier.includes('@')) {
+        const cleanEmail = rawIdentifier.toLowerCase();
+        if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
+          res.status(400).json({ error: 'Please enter a valid email address or 10-digit mobile number.' });
+          return;
+        }
+        const rows = await db.select().from(users).where(eq(users.email, cleanEmail)).limit(1);
+        userRow = rows[0] || null;
+      } else if (/^KC-[A-Z0-9]+$/i.test(rawIdentifier)) {
+        const rows = await db
+          .select()
+          .from(users)
+          .where(eq(users.memberCode, rawIdentifier.toUpperCase()))
+          .limit(1);
+        userRow = rows[0] || null;
+      } else {
+        const phone10 = normalizePhone10(rawIdentifier);
+        if (!/^\d{10}$/.test(phone10)) {
+          res.status(400).json({ error: 'Please enter a valid 10-digit mobile number or email address.' });
+          return;
+        }
+        const rows = await db.select().from(users).where(eq(users.phone, phone10)).limit(1);
+        userRow = rows[0] || null;
+      }
+
+      if (!userRow || !userRow.passwordHash || !verifyPasswordScrypt(password, userRow.passwordHash)) {
+        res.status(401).json({ error: 'Invalid mobile number, email, or password.' });
+        return;
+      }
+
+      if (userRow.status === 'suspended') {
+        res.status(403).json({ error: 'This partner account is currently suspended. Contact clinic support.' });
+        return;
+      }
+
+      const token = issuePartnerSessionToken({
+        uid: userRow.uid,
+        email: userRow.email,
+        name: userRow.displayName,
+      });
+
+      res.json({
+        token,
+        loginEmail: userRow.email,
+        user: sanitizePublicUser(userRow),
+      });
+    } catch (err) {
+      console.error('Password login error:', err);
+      res.status(500).json({ error: 'Unable to verify credentials right now. Please try again.' });
+    }
+  });
+
+  // Google Sign-In session synchronization into PostgreSQL
+  app.post('/api/auth/google-session', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      const body = req.body as {
+        displayName?: unknown;
+        phone?: unknown;
+        sponsorCode?: unknown;
+        preferredLeg?: unknown;
+        language?: unknown;
+      };
+      const caller = req.user!;
+      const profile = await getOrCreateGoogleUser({
+        uid: caller.uid,
+        email: caller.email,
+        displayName: typeof body.displayName === 'string' ? body.displayName : caller.name,
+        phone: typeof body.phone === 'string' ? normalizePhone10(body.phone) || undefined : undefined,
+        sponsorCode: typeof body.sponsorCode === 'string' ? body.sponsorCode : undefined,
+        preferredLeg:
+          body.preferredLeg === 'left' || body.preferredLeg === 'right' ? body.preferredLeg : 'auto',
+        language: body.language === 'hi' ? 'hi' : 'en',
+      });
+      res.json({ user: sanitizePublicUser(profile) });
+    } catch (err) {
+      console.error('Google session sync failed:', err);
+      res.status(500).json({ error: 'Unable to synchronize partner account.' });
+    }
+  });
+
+  // Authenticated member workspace state
+  app.get('/api/me/state', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      const caller = req.user!;
+      let userRow = await getUserByUid(caller.uid);
+      if (!userRow) {
+        userRow = await getOrCreateGoogleUser({
+          uid: caller.uid,
+          email: caller.email,
+          displayName: caller.name,
+        });
+      }
+
+      const [
+        nodeRows,
+        myOrders,
+        myCommissions,
+        myDeposits,
+        myWithdrawals,
+        myNotifs,
+        reportRows,
+        myFranchiseInquiries,
+      ] = await Promise.all([
+        db
+          .select()
+          .from(genealogyNodes)
+          .where(inArray(genealogyNodes.status, ['active', 'pending', 'suspended']))
+          .limit(500),
+        db.select().from(orders).where(eq(orders.userId, caller.uid)).orderBy(desc(orders.createdAt)).limit(100),
+        db
+          .select()
+          .from(commissions)
+          .where(eq(commissions.userId, caller.uid))
+          .orderBy(desc(commissions.createdAt))
+          .limit(100),
+        db
+          .select()
+          .from(depositRequests)
+          .where(eq(depositRequests.userId, caller.uid))
+          .orderBy(desc(depositRequests.createdAt))
+          .limit(100),
+        db
+          .select()
+          .from(withdrawalRequests)
+          .where(eq(withdrawalRequests.userId, caller.uid))
+          .orderBy(desc(withdrawalRequests.createdAt))
+          .limit(100),
+        db
+          .select()
+          .from(notifications)
+          .where(eq(notifications.userId, caller.uid))
+          .orderBy(desc(notifications.createdAt))
+          .limit(60),
+        db.select().from(monthlyReports).orderBy(asc(monthlyReports.monthKey)).limit(24),
+        db
+          .select()
+          .from(franchiseInquiries)
+          .where(eq(franchiseInquiries.userId, caller.uid))
+          .orderBy(desc(franchiseInquiries.createdAt))
+          .limit(50),
+      ]);
+
+      res.json({
+        profile: sanitizePublicUser(userRow),
+        genealogyNodes: nodeRows,
+        orders: myOrders,
+        commissions: myCommissions,
+        depositRequests: myDeposits,
+        withdrawalRequests: myWithdrawals,
+        notifications: myNotifs,
+        monthlyReports: reportRows,
+        franchiseInquiries: myFranchiseInquiries,
+      });
+    } catch (err) {
+      console.error('Failed to fetch member state:', err);
+      res.status(500).json({ error: 'Unable to load dashboard state.' });
+    }
+  });
+
+  app.patch('/api/me/preferences', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const body = req.body as { language?: unknown; pushEnabled?: unknown };
+      const updates: { language?: string; pushEnabled?: boolean; updatedAt: Date } = {
+        updatedAt: new Date(),
+      };
+      if (body.language === 'en' || body.language === 'hi' || body.language === 'hg') {
+        updates.language = body.language;
+      }
+      if (typeof body.pushEnabled === 'boolean') {
+        updates.pushEnabled = body.pushEnabled;
+      }
+      const [updated] = await db
+        .update(users)
+        .set(updates)
+        .where(eq(users.uid, req.user!.uid))
+        .returning();
+      res.json({ profile: updated ? sanitizePublicUser(updated) : null });
+    } catch (err) {
+      console.error('Preferences update error:', err);
+      res.status(500).json({ error: 'Unable to update preferences.' });
+    }
+  });
+
+  app.post('/api/me/notifications/:id/read', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const notifId = String(req.params.id || '').slice(0, 128);
+      await db
+        .update(notifications)
+        .set({ read: true })
+        .where(and(eq(notifications.id, notifId), eq(notifications.userId, req.user!.uid)));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Mark notification read error:', err);
+      res.status(500).json({ error: 'Unable to update notification.' });
+    }
+  });
+
+  app.post('/api/me/notifications/read-all', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await db
+        .update(notifications)
+        .set({ read: true })
+        .where(and(eq(notifications.userId, req.user!.uid), eq(notifications.read, false)));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Mark all notifications read error:', err);
+      res.status(500).json({ error: 'Unable to update notifications.' });
+    }
+  });
+
+  // Payment intent & wallet checkout
+  app.post('/api/payments/create-intent', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      cleanupExpiredIntents();
+      const body = req.body as { userId?: unknown; items?: unknown };
+      const callerUid = req.user!.uid;
+
+      if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 25) {
+        res.status(400).json({ error: 'Cart must contain between 1 and 25 items.' });
+        return;
+      }
+
+      const dbCatalogRows = await db.select().from(catalog);
+      const dbPriceMap = new Map(dbCatalogRows.map((c) => [c.id, c]));
+
+      let subtotal = 0;
+      let directCommission = 0;
+      let itemsCount = 0;
+      let hasProduct = false;
+      let hasService = false;
+      const summaryParts: string[] = [];
+
+      for (const rawItem of body.items) {
+        const item = rawItem as Partial<IntentItemInput>;
+        if (
+          typeof item.id !== 'string' ||
+          typeof item.title !== 'string' ||
+          typeof item.quantity !== 'number' ||
+          !Number.isInteger(item.quantity) ||
+          item.quantity < 1 ||
+          item.quantity > 20
+        ) {
+          res.status(400).json({ error: 'Invalid cart item payload.' });
+          return;
+        }
+
+        if (LOCKED_PACKAGE_IDS.has(item.id)) {
+          res.status(400).json({
+            error: 'This joining package is currently inactive. Only the ₹1,500 Starter Package is active.',
+          });
+          return;
+        }
+
+        const dbItem = dbPriceMap.get(item.id);
+        const fallback = FALLBACK_PRICES[item.id];
+        if (dbItem && (!dbItem.inStock || dbItem.stock <= 0)) {
+          res.status(400).json({ error: `${dbItem.title} is currently Coming Soon / unavailable.` });
+          return;
+        }
+
+        const unitPrice = dbItem ? dbItem.price : fallback ? fallback.price : Number(item.price);
+        const unitCommission = dbItem
+          ? dbItem.directCommission
+          : fallback
+            ? fallback.directCommission
+            : Number(item.directCommission ?? 0);
+        const itemType = dbItem
+          ? (dbItem.type as 'product' | 'service')
+          : fallback
+            ? fallback.type
+            : item.type === 'service'
+              ? 'service'
+              : 'product';
+
+        if (!Number.isFinite(unitPrice) || unitPrice <= 0 || unitPrice > 500000) {
+          res.status(400).json({ error: 'Invalid item pricing detected.' });
+          return;
+        }
+        if (!Number.isFinite(unitCommission) || unitCommission < 0 || unitCommission > 100000) {
+          res.status(400).json({ error: 'Invalid direct commission amount detected.' });
+          return;
+        }
+
+        subtotal += unitPrice * item.quantity;
+        directCommission += unitCommission * item.quantity;
+        itemsCount += item.quantity;
+        if (itemType === 'product') hasProduct = true;
+        if (itemType === 'service') hasService = true;
+        summaryParts.push(`${(dbItem?.title || item.title).slice(0, 48)} x${item.quantity}`);
+      }
+
+      const intentId = `INT-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+      const itemType: 'product' | 'service' | 'mixed' =
+        hasProduct && hasService ? 'mixed' : hasService ? 'service' : 'product';
+      const summary = summaryParts.join(', ').slice(0, 280);
+      const createdAt = Date.now();
+      const expiresAt = createdAt + 15 * 60 * 1000;
+
+      pendingIntents.set(intentId, {
+        intentId,
+        userId: callerUid,
+        subtotal,
+        directCommission,
+        itemsCount,
+        itemType,
+        summary,
+        createdAt,
+        expiresAt,
+      });
+
+      const intentToken = crypto
+        .createHmac('sha256', PAYMENT_SECRET)
+        .update(`${intentId}:${callerUid}:${subtotal}:${directCommission}`)
+        .digest('hex');
+
+      res.json({
+        intentId,
+        intentToken,
+        subtotal,
+        directCommission,
+        itemsCount,
+        itemType,
+        summary,
+        expiresAt,
+      });
+    } catch (err) {
+      console.error('Create payment intent failed:', err);
+      res.status(500).json({ error: 'Unable to create payment intent.' });
+    }
+  });
+
+  app.post('/api/payments/verify', requireAuth, (req: AuthRequest, res: Response) => {
     cleanupExpiredIntents();
+    const callerUid = req.user!.uid;
     const body = req.body as {
       intentId?: unknown;
       intentToken?: unknown;
-      userId?: unknown;
       paymentMethod?: unknown;
-      payerReference?: unknown;
     };
 
     if (
       typeof body.intentId !== 'string' ||
       typeof body.intentToken !== 'string' ||
-      typeof body.userId !== 'string' ||
       typeof body.paymentMethod !== 'string'
     ) {
       res.status(400).json({ error: 'Missing required payment verification fields.' });
@@ -692,7 +888,7 @@ async function startServer() {
     }
 
     const intent = pendingIntents.get(body.intentId);
-    if (!intent || intent.userId !== body.userId) {
+    if (!intent || intent.userId !== callerUid) {
       res.status(404).json({ error: 'Payment intent not found or expired.' });
       return;
     }
@@ -729,6 +925,2235 @@ async function startServer() {
       itemType: intent.itemType,
       summary: intent.summary,
     });
+  });
+
+  // Complete Wallet Checkout atomically in PostgreSQL
+  app.post('/api/orders/wallet-checkout', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      cleanupExpiredIntents();
+      const callerUid = req.user!.uid;
+      const body = req.body as {
+        intentId?: unknown;
+        intentToken?: unknown;
+        appointmentDate?: unknown;
+      };
+
+      if (typeof body.intentId !== 'string' || typeof body.intentToken !== 'string') {
+        res.status(400).json({ error: 'Missing payment intent verification.' });
+        return;
+      }
+
+      const intent = pendingIntents.get(body.intentId);
+      if (!intent || intent.userId !== callerUid) {
+        res.status(404).json({ error: 'Payment intent not found or expired.' });
+        return;
+      }
+
+      const expectedToken = crypto
+        .createHmac('sha256', PAYMENT_SECRET)
+        .update(`${intent.intentId}:${intent.userId}:${intent.subtotal}:${intent.directCommission}`)
+        .digest('hex');
+
+      const providedBuf = Buffer.from(body.intentToken, 'utf8');
+      const expectedBuf = Buffer.from(expectedToken, 'utf8');
+      if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+        res.status(403).json({ error: 'Invalid payment intent signature.' });
+        return;
+      }
+
+      const gatewayRef = `KC-PAY-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+      const paymentSignature = crypto
+        .createHmac('sha256', PAYMENT_SECRET)
+        .update(`${intent.intentId}:${gatewayRef}:${intent.subtotal}:wallet`)
+        .digest('hex')
+        .slice(0, 48);
+
+      const monthKey = makeServerMonthKey();
+      const orderId = `ord-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+      const appointmentDate =
+        typeof body.appointmentDate === 'string' && body.appointmentDate.trim()
+          ? body.appointmentDate.trim().slice(0, 40)
+          : null;
+
+      const createdOrder = await db.transaction(async (tx) => {
+        const [buyer] = await tx.select().from(users).where(eq(users.uid, callerUid)).limit(1);
+        if (!buyer) throw new Error('Partner profile not found.');
+        if (buyer.walletBalance < intent.subtotal) {
+          throw new Error(`Insufficient wallet balance (Available: ₹${buyer.walletBalance}).`);
+        }
+
+        const [cfg] = await tx.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+        const cashbackPct = cfg?.clinicCashbackPct ?? 5;
+        const directPct = cfg?.directRatePct ?? 12;
+
+        const cashbackAmt = Math.round((intent.subtotal * cashbackPct) / 100);
+        const directAmt =
+          intent.directCommission > 0
+            ? intent.directCommission
+            : Math.round((intent.subtotal * directPct) / 100);
+
+        const [insertedOrder] = await tx
+          .insert(orders)
+          .values({
+            id: orderId,
+            userId: callerUid,
+            memberCode: buyer.memberCode,
+            customerName: buyer.displayName,
+            itemType: intent.itemType,
+            itemsCount: intent.itemsCount,
+            summary: intent.summary,
+            subtotal: intent.subtotal,
+            directCommission: directAmt,
+            paymentMethod: 'wallet',
+            paymentStatus: 'paid',
+            paymentSignature,
+            gatewayRef,
+            appointmentDate,
+            status: 'confirmed',
+            monthKey,
+          })
+          .returning();
+
+        await tx
+          .update(users)
+          .set({
+            personalSales: buyer.personalSales + intent.subtotal,
+            walletBalance: Math.max(0, buyer.walletBalance - intent.subtotal + cashbackAmt),
+            totalEarned: buyer.totalEarned + cashbackAmt,
+            clinicCashback: buyer.clinicCashback + cashbackAmt,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.uid, callerUid));
+
+        const [buyerNode] = await tx
+          .select()
+          .from(genealogyNodes)
+          .where(eq(genealogyNodes.uid, callerUid))
+          .limit(1);
+
+        if (buyerNode) {
+          await tx
+            .update(genealogyNodes)
+            .set({
+              personalSales: buyerNode.personalSales + intent.subtotal,
+              updatedAt: new Date(),
+            })
+            .where(eq(genealogyNodes.uid, callerUid));
+        }
+
+        if (cashbackAmt > 0) {
+          await tx.insert(commissions).values({
+            id: `com-cb-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+            userId: callerUid,
+            sourceOrderId: orderId,
+            sourceMemberCode: buyer.memberCode,
+            type: 'cashback',
+            amount: cashbackAmt,
+            description: `Self cashback (${cashbackPct}%) on ${gatewayRef}`,
+            status: 'credited',
+            monthKey,
+          });
+        }
+
+        if (buyer.sponsorUid && buyer.sponsorUid !== callerUid && directAmt > 0) {
+          const [sponsorUser] = await tx
+            .select()
+            .from(users)
+            .where(eq(users.uid, buyer.sponsorUid))
+            .limit(1);
+
+          if (sponsorUser) {
+            await tx
+              .update(users)
+              .set({
+                walletBalance: sponsorUser.walletBalance + directAmt,
+                totalEarned: sponsorUser.totalEarned + directAmt,
+                directBonus: sponsorUser.directBonus + directAmt,
+                updatedAt: new Date(),
+              })
+              .where(eq(users.uid, sponsorUser.uid));
+
+            await tx.insert(commissions).values({
+              id: `com-dir-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+              userId: sponsorUser.uid,
+              sourceOrderId: orderId,
+              sourceMemberCode: buyer.memberCode,
+              type: 'direct',
+              amount: directAmt,
+              description: `Direct referral commission from ${buyer.memberCode}`,
+              status: 'credited',
+              monthKey,
+            });
+
+            await tx.insert(notifications).values({
+              id: `notif-sp-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+              userId: sponsorUser.uid,
+              title: 'New Direct Commission',
+              body: `${buyer.memberCode} generated ₹${directAmt} direct commission on ₹${intent.subtotal} order.`,
+              category: 'commission',
+              read: false,
+            });
+          }
+
+          const [sponsorNode] = await tx
+            .select()
+            .from(genealogyNodes)
+            .where(eq(genealogyNodes.uid, buyer.sponsorUid))
+            .limit(1);
+
+          if (sponsorNode) {
+            const isLeft = buyerNode?.leg === 'left';
+            await tx
+              .update(genealogyNodes)
+              .set({
+                leftSales: sponsorNode.leftSales + (isLeft ? intent.subtotal : 0),
+                rightSales: sponsorNode.rightSales + (!isLeft ? intent.subtotal : 0),
+                updatedAt: new Date(),
+              })
+              .where(eq(genealogyNodes.uid, sponsorNode.uid));
+          }
+        }
+
+        await tx.insert(notifications).values({
+          id: `notif-ord-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: callerUid,
+          title: 'Payment Verified & Order Confirmed',
+          body: `Ref ${gatewayRef} · Order ₹${intent.subtotal} · Cashback ₹${cashbackAmt}`,
+          category: intent.itemType === 'service' ? 'clinic' : 'order',
+          read: false,
+        });
+
+        const [rep] = await tx
+          .select()
+          .from(monthlyReports)
+          .where(eq(monthlyReports.monthKey, monthKey))
+          .limit(1);
+        const prodAdd = intent.itemType === 'service' ? 0 : intent.subtotal;
+        const clinicAdd = intent.itemType === 'service' ? intent.subtotal : 0;
+
+        if (rep) {
+          await tx
+            .update(monthlyReports)
+            .set({
+              productRevenue: rep.productRevenue + prodAdd,
+              clinicRevenue: rep.clinicRevenue + clinicAdd,
+              totalCommissionPaid: rep.totalCommissionPaid + cashbackAmt + directAmt,
+              ordersCount: rep.ordersCount + 1,
+              updatedAt: new Date(),
+            })
+            .where(eq(monthlyReports.monthKey, monthKey));
+        } else {
+          await tx.insert(monthlyReports).values({
+            monthKey,
+            label: makeServerMonthLabel(),
+            productRevenue: prodAdd,
+            clinicRevenue: clinicAdd,
+            totalCommissionPaid: cashbackAmt + directAmt,
+            newMembers: 0,
+            ordersCount: 1,
+            payoutsApproved: 0,
+          });
+        }
+
+        return insertedOrder;
+      });
+
+      pendingIntents.delete(body.intentId);
+      res.json({ order: createdOrder });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to complete wallet checkout.';
+      const status = msg.includes('Insufficient wallet balance') ? 400 : 500;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  // Manual QR/UPI Order submission (Pending Admin approval)
+  app.post('/api/orders/manual-utr', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      const callerUid = req.user!.uid;
+      const body = req.body as {
+        items?: unknown;
+        paymentMode?: unknown;
+        utrNumber?: unknown;
+        senderNote?: unknown;
+        proofImageUrl?: unknown;
+        appointmentDate?: unknown;
+      };
+
+      if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 25) {
+        res.status(400).json({ error: 'Your checkout bag is empty.' });
+        return;
+      }
+
+      const rawMode = typeof body.paymentMode === 'string' ? body.paymentMode : 'upi';
+      const paymentMode = ['upi', 'imps', 'neft', 'bank'].includes(rawMode) ? rawMode : 'upi';
+      const cleanUtr =
+        typeof body.utrNumber === 'string' ? body.utrNumber.trim().replace(/\s+/g, '').toUpperCase() : '';
+      if (!/^[A-Z0-9\-_]{6,40}$/.test(cleanUtr)) {
+        res.status(400).json({ error: 'Enter a valid 6–40 character UTR / Transaction Reference Number.' });
+        return;
+      }
+
+      const dbCatalogRows = await db.select().from(catalog);
+      const dbPriceMap = new Map(dbCatalogRows.map((c) => [c.id, c]));
+
+      let subtotal = 0;
+      let directCommission = 0;
+      let itemsCount = 0;
+      let hasProduct = false;
+      let hasService = false;
+      const summaryParts: string[] = [];
+
+      for (const rawItem of body.items) {
+        const item = rawItem as Partial<IntentItemInput>;
+        if (
+          typeof item.id !== 'string' ||
+          typeof item.title !== 'string' ||
+          typeof item.quantity !== 'number' ||
+          !Number.isInteger(item.quantity) ||
+          item.quantity < 1 ||
+          item.quantity > 20
+        ) {
+          res.status(400).json({ error: 'Invalid cart item payload.' });
+          return;
+        }
+        if (LOCKED_PACKAGE_IDS.has(item.id)) {
+          res.status(400).json({ error: 'Inactive joining package found in bag.' });
+          return;
+        }
+        const dbItem = dbPriceMap.get(item.id);
+        const fallback = FALLBACK_PRICES[item.id];
+        if (dbItem && (!dbItem.inStock || dbItem.stock <= 0)) {
+          res.status(400).json({ error: `${dbItem.title} is unavailable.` });
+          return;
+        }
+        const unitPrice = dbItem ? dbItem.price : fallback ? fallback.price : Number(item.price);
+        const unitCommission = dbItem
+          ? dbItem.directCommission
+          : fallback
+            ? fallback.directCommission
+            : Number(item.directCommission ?? 0);
+        const itemType = dbItem
+          ? (dbItem.type as 'product' | 'service')
+          : fallback
+            ? fallback.type
+            : item.type === 'service'
+              ? 'service'
+              : 'product';
+
+        if (!Number.isFinite(unitPrice) || unitPrice <= 0 || unitPrice > 500000) {
+          res.status(400).json({ error: 'Invalid item pricing.' });
+          return;
+        }
+        subtotal += unitPrice * item.quantity;
+        directCommission += unitCommission * item.quantity;
+        itemsCount += item.quantity;
+        if (itemType === 'product') hasProduct = true;
+        if (itemType === 'service') hasService = true;
+        summaryParts.push(`${(dbItem?.title || item.title).slice(0, 48)} x${item.quantity}`);
+      }
+
+      if (!Number.isFinite(subtotal) || subtotal < 50 || subtotal > 500000) {
+        res.status(400).json({ error: 'Order amount must be between ₹50 and ₹5,00,000.' });
+        return;
+      }
+
+      const itemType: 'product' | 'service' | 'mixed' =
+        hasProduct && hasService ? 'mixed' : hasService ? 'service' : 'product';
+      const summary = summaryParts.join(', ').slice(0, 280);
+      const orderId = `ord-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+      const depId = `dep-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+      const monthKey = makeServerMonthKey();
+      const senderNote = typeof body.senderNote === 'string' ? body.senderNote.trim() : '';
+      const orderTag = `[OrderID:${orderId}] ${summary.slice(0, 90)}`;
+      const combinedNote = `${orderTag}${senderNote ? ` · ${senderNote}` : ''}`.slice(0, 200);
+      const proofImageUrl =
+        typeof body.proofImageUrl === 'string' && body.proofImageUrl.trim()
+          ? body.proofImageUrl.trim().slice(0, 120000)
+          : null;
+      const appointmentDate =
+        typeof body.appointmentDate === 'string' && body.appointmentDate.trim()
+          ? body.appointmentDate.trim().slice(0, 40)
+          : null;
+
+      const createdOrder = await db.transaction(async (tx) => {
+        const [buyer] = await tx.select().from(users).where(eq(users.uid, callerUid)).limit(1);
+        if (!buyer) throw new Error('Partner profile not found.');
+
+        const [cfg] = await tx.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+        const directPct = cfg?.directRatePct ?? 12;
+        const directAmt =
+          directCommission > 0 ? Math.round(directCommission) : Math.round((subtotal * directPct) / 100);
+
+        const [insertedOrder] = await tx
+          .insert(orders)
+          .values({
+            id: orderId,
+            userId: callerUid,
+            memberCode: buyer.memberCode,
+            customerName: buyer.displayName,
+            itemType,
+            itemsCount,
+            summary,
+            subtotal: Math.round(subtotal),
+            directCommission: directAmt,
+            paymentMethod: paymentMode === 'upi' ? 'upi' : 'netbanking',
+            paymentStatus: 'pending',
+            paymentSignature: `MANUAL-UTR-PENDING-${orderId}`.slice(0, 128),
+            gatewayRef: `UTR-${cleanUtr}`.slice(0, 128),
+            appointmentDate,
+            status: 'processing',
+            monthKey,
+          })
+          .returning();
+
+        await tx.insert(depositRequests).values({
+          id: depId,
+          userId: callerUid,
+          memberCode: buyer.memberCode,
+          userName: buyer.displayName,
+          userEmail: buyer.email,
+          amount: Math.round(subtotal),
+          paymentMode,
+          utrNumber: cleanUtr,
+          senderNote: combinedNote,
+          proofImageUrl,
+          status: 'pending',
+        });
+
+        await tx.insert(notifications).values({
+          id: `notif-mord-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: callerUid,
+          title: 'Order & UTR Submitted for Admin Approval',
+          body: `₹${Math.round(subtotal)} order (${summary.slice(0, 70)}) with UTR ${cleanUtr} sent to Admin for verification.`,
+          category: itemType === 'service' ? 'clinic' : 'order',
+          read: false,
+        });
+
+        return insertedOrder;
+      });
+
+      res.status(201).json({ order: createdOrder });
+    } catch (err) {
+      console.error('Manual UTR order error:', err);
+      res.status(500).json({ error: 'Unable to submit order & UTR.' });
+    }
+  });
+
+  // Wallet Deposit Request
+  app.post('/api/deposits', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      const callerUid = req.user!.uid;
+      const body = req.body as {
+        amount?: unknown;
+        paymentMode?: unknown;
+        utrNumber?: unknown;
+        senderNote?: unknown;
+        proofImageUrl?: unknown;
+      };
+
+      const amount = Math.round(Number(body.amount));
+      const [cfg] = await db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+      const minDep = cfg?.minDepositAmount ?? 100;
+      if (!Number.isFinite(amount) || amount < minDep || amount > 500000) {
+        res.status(400).json({ error: `Deposit amount must be between ₹${minDep} and ₹5,00,000.` });
+        return;
+      }
+
+      const rawMode = typeof body.paymentMode === 'string' ? body.paymentMode : 'upi';
+      const paymentMode = ['upi', 'imps', 'neft', 'bank'].includes(rawMode) ? rawMode : 'upi';
+      const cleanUtr =
+        typeof body.utrNumber === 'string' ? body.utrNumber.trim().replace(/\s+/g, '').toUpperCase() : '';
+      if (!/^[A-Z0-9\-_]{6,40}$/.test(cleanUtr)) {
+        res.status(400).json({ error: 'Enter a valid 6–40 character UTR / Transaction Reference Number.' });
+        return;
+      }
+
+      const senderNote =
+        typeof body.senderNote === 'string' && body.senderNote.trim()
+          ? body.senderNote.trim().slice(0, 200)
+          : null;
+      const proofImageUrl =
+        typeof body.proofImageUrl === 'string' && body.proofImageUrl.trim()
+          ? body.proofImageUrl.trim().slice(0, 120000)
+          : null;
+
+      await db.transaction(async (tx) => {
+        const [member] = await tx.select().from(users).where(eq(users.uid, callerUid)).limit(1);
+        if (!member) throw new Error('Partner profile not found.');
+
+        const depId = `dep-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+        await tx.insert(depositRequests).values({
+          id: depId,
+          userId: callerUid,
+          memberCode: member.memberCode,
+          userName: member.displayName,
+          userEmail: member.email,
+          amount,
+          paymentMode,
+          utrNumber: cleanUtr,
+          senderNote,
+          proofImageUrl,
+          status: 'pending',
+        });
+
+        await tx.insert(notifications).values({
+          id: `notif-dep-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: callerUid,
+          title: 'Deposit Request Submitted',
+          body: `₹${amount} deposit (UTR: ${cleanUtr}) sent to Admin for verification.`,
+          category: 'commission',
+          read: false,
+        });
+      });
+
+      res.status(201).json({ ok: true });
+    } catch (err) {
+      console.error('Deposit request failed:', err);
+      res.status(500).json({ error: 'Unable to submit deposit request.' });
+    }
+  });
+
+  // Withdrawal Request
+  app.post('/api/withdrawals', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      const callerUid = req.user!.uid;
+      const body = req.body as {
+        amount?: unknown;
+        payoutMethod?: unknown;
+        upiId?: unknown;
+        accountHolder?: unknown;
+        bankName?: unknown;
+        accountNumber?: unknown;
+        ifscCode?: unknown;
+      };
+
+      const amount = Math.round(Number(body.amount));
+      const payoutMethod = body.payoutMethod === 'bank' ? 'bank' : 'upi';
+      const [cfg] = await db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+      const minPayout = cfg?.minPayoutAmount ?? 500;
+
+      if (!Number.isFinite(amount) || amount < minPayout) {
+        res.status(400).json({ error: `Minimum withdrawal is ₹${minPayout}.` });
+        return;
+      }
+      if (amount > 250000) {
+        res.status(400).json({ error: 'Maximum single withdrawal is ₹2,50,000.' });
+        return;
+      }
+
+      const cleanUpi = typeof body.upiId === 'string' ? body.upiId.trim().slice(0, 120) : '';
+      const cleanHolder = typeof body.accountHolder === 'string' ? body.accountHolder.trim().slice(0, 120) : '';
+      const cleanBank = typeof body.bankName === 'string' ? body.bankName.trim().slice(0, 120) : '';
+      const cleanAcc = typeof body.accountNumber === 'string' ? body.accountNumber.trim().slice(0, 40) : '';
+      const cleanIfsc =
+        typeof body.ifscCode === 'string' ? body.ifscCode.trim().toUpperCase().slice(0, 24) : '';
+
+      if (payoutMethod === 'upi' && !cleanUpi.includes('@')) {
+        res.status(400).json({ error: 'Enter a valid UPI ID (e.g. name@okaxis).' });
+        return;
+      }
+      if (payoutMethod === 'bank' && (cleanHolder.length < 2 || cleanAcc.length < 6 || cleanIfsc.length < 6)) {
+        res.status(400).json({ error: 'Enter complete Bank Account Holder Name, Account Number, and IFSC code.' });
+        return;
+      }
+
+      const targetDesc =
+        payoutMethod === 'upi' ? `UPI (${cleanUpi})` : `Bank A/c ***${cleanAcc.slice(-4)} (${cleanIfsc})`;
+
+      await db.transaction(async (tx) => {
+        const [member] = await tx.select().from(users).where(eq(users.uid, callerUid)).limit(1);
+        if (!member) throw new Error('Partner profile not found.');
+        if (amount > member.walletBalance) {
+          throw new Error('Insufficient wallet balance.');
+        }
+
+        const wdId = `wd-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+        const commId = `com-wd-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+
+        await tx
+          .update(users)
+          .set({
+            walletBalance: member.walletBalance - amount,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.uid, callerUid));
+
+        await tx.insert(withdrawalRequests).values({
+          id: wdId,
+          userId: callerUid,
+          memberCode: member.memberCode,
+          userName: member.displayName,
+          userEmail: member.email,
+          amount,
+          payoutMethod,
+          upiId: payoutMethod === 'upi' ? cleanUpi : null,
+          accountHolder: payoutMethod === 'bank' ? cleanHolder : null,
+          bankName: payoutMethod === 'bank' && cleanBank ? cleanBank : null,
+          accountNumber: payoutMethod === 'bank' ? cleanAcc : null,
+          ifscCode: payoutMethod === 'bank' ? cleanIfsc : null,
+          commissionId: commId,
+          status: 'pending',
+        });
+
+        await tx.insert(commissions).values({
+          id: commId,
+          userId: callerUid,
+          sourceMemberCode: member.memberCode,
+          type: 'withdrawal',
+          amount,
+          description: `Withdrawal to ${targetDesc}`,
+          status: 'pending_payout',
+          monthKey: makeServerMonthKey(),
+        });
+
+        await tx.insert(notifications).values({
+          id: `notif-wd-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: callerUid,
+          title: 'Withdrawal Request Submitted',
+          body: `₹${amount} payout to ${targetDesc} sent to Admin for approval.`,
+          category: 'commission',
+          read: false,
+        });
+      });
+
+      res.status(201).json({ ok: true });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to submit withdrawal.';
+      res.status(msg.includes('Insufficient wallet balance') ? 400 : 500).json({ error: msg });
+    }
+  });
+
+  // Quick downline node placement in Genealogy Tree
+  app.post('/api/genealogy/place', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      const callerUid = req.user!.uid;
+      const body = req.body as { displayName?: unknown; parentNodeId?: unknown; leg?: unknown };
+      const trimmed = typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 120) : '';
+      const parentNodeId = typeof body.parentNodeId === 'string' ? body.parentNodeId.trim() : '';
+      const leg = body.leg === 'right' ? 'right' : body.leg === 'left' ? 'left' : null;
+
+      if (trimmed.length < 2) {
+        res.status(400).json({ error: 'Enter partner full name.' });
+        return;
+      }
+      if (!parentNodeId || !leg) {
+        res.status(400).json({ error: 'Valid parent node and placement leg are required.' });
+        return;
+      }
+
+      const existingSlot = await db
+        .select()
+        .from(genealogyNodes)
+        .where(and(eq(genealogyNodes.parentNodeId, parentNodeId), eq(genealogyNodes.leg, leg)))
+        .limit(1);
+
+      if (existingSlot.length > 0) {
+        res.status(409).json({ error: `The ${leg.toUpperCase()} leg under this node is already occupied.` });
+        return;
+      }
+
+      const uid = `kc-ref-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+      const memberCode = `KC-${Math.floor(2000 + Math.random() * 7999)}`;
+
+      await db.transaction(async (tx) => {
+        await tx.insert(genealogyNodes).values({
+          uid,
+          memberCode,
+          displayName: trimmed,
+          rank: 'Associate',
+          sponsorUid: callerUid,
+          parentNodeId,
+          leg,
+          leftSales: 0,
+          rightSales: 0,
+          personalSales: 0,
+          status: 'pending',
+          joinedMonth: makeServerMonthKey(),
+        });
+
+        await tx.insert(notifications).values({
+          id: `notif-tree-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: callerUid,
+          title: 'New Genealogy Placement',
+          body: `${trimmed} (${memberCode}) placed on ${leg.toUpperCase()} leg.`,
+          category: 'genealogy',
+          read: false,
+        });
+      });
+
+      res.status(201).json({ uid, memberCode, displayName: trimmed, leg });
+    } catch (err) {
+      console.error('Genealogy place error:', err);
+      res.status(500).json({ error: 'Unable to place partner in tree.' });
+    }
+  });
+
+  // Franchise Application
+  app.post('/api/franchise/inquiries', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      const callerUid = req.user!.uid;
+      const body = req.body as {
+        applicantName?: unknown;
+        phone?: unknown;
+        stateCode?: unknown;
+        stateName?: unknown;
+        districtName?: unknown;
+        sponsorCode?: unknown;
+        notes?: unknown;
+      };
+
+      const cleanName = typeof body.applicantName === 'string' ? body.applicantName.trim().slice(0, 120) : '';
+      const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
+      const phoneDigits = rawPhone.replace(/\D/g, '');
+      if (cleanName.length < 2) {
+        res.status(400).json({ error: 'Enter your full name.' });
+        return;
+      }
+      if (phoneDigits.length < 10) {
+        res.status(400).json({ error: 'Enter a valid 10-digit mobile number.' });
+        return;
+      }
+
+      const stateCode =
+        typeof body.stateCode === 'string' ? body.stateCode.trim().toUpperCase().slice(0, 8) : '';
+      const stateName = typeof body.stateName === 'string' ? body.stateName.trim().slice(0, 64) : '';
+      const districtName = typeof body.districtName === 'string' ? body.districtName.trim().slice(0, 80) : '';
+      if (!stateCode || !stateName || !districtName) {
+        res.status(400).json({ error: 'Select state and district.' });
+        return;
+      }
+
+      const sponsorCode =
+        typeof body.sponsorCode === 'string' && body.sponsorCode.trim()
+          ? body.sponsorCode.trim().toUpperCase().slice(0, 24)
+          : null;
+      const notes =
+        typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim().slice(0, 300) : null;
+
+      await db.transaction(async (tx) => {
+        const inqId = `frq-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+        await tx.insert(franchiseInquiries).values({
+          id: inqId,
+          userId: callerUid,
+          applicantName: cleanName,
+          phone: rawPhone.slice(0, 24),
+          email: req.user!.email || null,
+          stateCode,
+          stateName,
+          districtName,
+          sponsorCode,
+          notes,
+          status: 'pending',
+        });
+
+        await tx.insert(notifications).values({
+          id: `notif-frq-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: callerUid,
+          title: 'Franchise Application Received',
+          body: `Your Physiotherapy Franchise inquiry for ${districtName}, ${stateName} has been sent to Admin.`,
+          category: 'system',
+          read: false,
+        });
+      });
+
+      res.status(201).json({ ok: true });
+    } catch (err) {
+      console.error('Franchise inquiry error:', err);
+      res.status(500).json({ error: 'Unable to submit franchise inquiry.' });
+    }
+  });
+
+  // ============ ADMIN & SUB-ADMIN AUTH & PORTAL ROUTES ============
+
+  app.get('/api/admin/auth-status', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      const caller = req.user!;
+      const access = await resolveAdminAccessFromDb(caller.uid, caller.email);
+      const envPasscodeActive = Boolean((process.env.ADMIN_PANEL_PASSCODE || '').trim());
+
+      if (!access.authorized || !access.role) {
+        res.json({
+          authorized: false,
+          role: null,
+          needsMasterSetup: false,
+          envPasscodeActive,
+          permissions: access.permissions,
+        });
+        return;
+      }
+
+      let needsMasterSetup = false;
+      if (access.role === 'super_admin' && !envPasscodeActive) {
+        const [masterRow] = await db
+          .select()
+          .from(adminCredentials)
+          .where(eq(adminCredentials.id, 'master'))
+          .limit(1);
+        needsMasterSetup = !masterRow || !masterRow.passwordHash;
+      }
+
+      res.json({
+        authorized: true,
+        role: access.role,
+        needsMasterSetup,
+        envPasscodeActive,
+        permissions: access.permissions,
+      });
+    } catch (err) {
+      console.error('Admin auth-status error:', err);
+      res.status(500).json({ error: 'Unable to verify admin status.' });
+    }
+  });
+
+  app.post('/api/admin/setup-master-password', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const caller = req.user!;
+      if (caller.authProvider !== 'firebase') {
+        res.status(403).json({ error: 'Google sign-in is required for first-time Main Admin password setup.' });
+        return;
+      }
+      const access = await resolveAdminAccessFromDb(caller.uid, caller.email);
+      if (!access.authorized || access.role !== 'super_admin') {
+        res.status(403).json({ error: 'Only Main Admin can initialize the Admin Panel password.' });
+        return;
+      }
+      if ((process.env.ADMIN_PANEL_PASSCODE || '').trim()) {
+        res.status(409).json({ error: 'ADMIN_PANEL_PASSCODE environment secret is already active.' });
+        return;
+      }
+      const [existing] = await db
+        .select()
+        .from(adminCredentials)
+        .where(eq(adminCredentials.id, 'master'))
+        .limit(1);
+      if (existing?.passwordHash) {
+        res.status(409).json({ error: 'Main Admin password is already set. Verify your existing password.' });
+        return;
+      }
+
+      const body = req.body as { password?: unknown };
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (password.length < 6 || password.length > 128) {
+        res.status(400).json({ error: 'Admin password must be between 6 and 128 characters.' });
+        return;
+      }
+
+      const passwordHash = hashPasswordScrypt(password);
+      await db
+        .insert(adminCredentials)
+        .values({
+          id: 'master',
+          passwordHash,
+          updatedBy: caller.uid,
+        })
+        .onConflictDoNothing({ target: adminCredentials.id });
+
+      const sessionToken = issueAdminSessionToken({
+        uid: caller.uid,
+        email: caller.email,
+        role: 'super_admin',
+        canApprovePayments: true,
+        canApproveWithdrawals: true,
+      });
+      res.json({
+        sessionToken,
+        role: 'super_admin',
+        permissions: access.permissions,
+      });
+    } catch (err) {
+      console.error('Setup master admin password error:', err);
+      res.status(500).json({ error: 'Could not save Main Admin password.' });
+    }
+  });
+
+  app.post('/api/admin/verify-password', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const caller = req.user!;
+      const access = await resolveAdminAccessFromDb(caller.uid, caller.email);
+      if (!access.authorized || !access.role) {
+        res.status(403).json({ error: 'Account is not authorized for Admin or Sub-Admin access.' });
+        return;
+      }
+
+      const body = req.body as { password?: unknown };
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!password || password.length > 128) {
+        res.status(400).json({ error: 'Please enter your Admin Panel password.' });
+        return;
+      }
+
+      if (access.role === 'super_admin') {
+        const envPasscode = (process.env.ADMIN_PANEL_PASSCODE || '').trim();
+        if (envPasscode) {
+          if (!timingSafeCompareStrings(password, envPasscode)) {
+            res.status(403).json({ error: 'Incorrect Main Admin password.' });
+            return;
+          }
+        } else {
+          const [masterRow] = await db
+            .select()
+            .from(adminCredentials)
+            .where(eq(adminCredentials.id, 'master'))
+            .limit(1);
+          if (!masterRow?.passwordHash) {
+            res.status(409).json({ error: 'Main Admin password has not been configured yet.' });
+            return;
+          }
+          if (!verifyPasswordScrypt(password, masterRow.passwordHash)) {
+            res.status(403).json({ error: 'Incorrect Main Admin password.' });
+            return;
+          }
+        }
+      } else {
+        if (!verifyPasswordScrypt(password, access.subAdminHash || '')) {
+          res.status(403).json({ error: 'Incorrect Sub-Admin password.' });
+          return;
+        }
+      }
+
+      const sessionToken = issueAdminSessionToken({
+        uid: caller.uid,
+        email: caller.email,
+        role: access.role,
+        canApprovePayments: access.permissions.canApprovePayments,
+        canApproveWithdrawals: access.permissions.canApproveWithdrawals,
+      });
+
+      res.json({
+        sessionToken,
+        role: access.role,
+        permissions: access.permissions,
+      });
+    } catch (err) {
+      console.error('Verify admin password error:', err);
+      res.status(500).json({ error: 'Unable to verify admin password.' });
+    }
+  });
+
+  // Direct Admin/Sub-Admin email + panel password sign-in (works on custom domains like sandhyaherbs.in without Google popup)
+  app.post('/api/admin/direct-login', async (req: Request, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkLoginRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Too many attempts. Please wait a few minutes.' });
+      return;
+    }
+
+    try {
+      await ensureSeedData();
+      const body = req.body as { email?: unknown; password?: unknown };
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!email || !password) {
+        res.status(400).json({ error: 'Enter your Admin / Sub-Admin email and panel password.' });
+        return;
+      }
+
+      const [existingUser] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+      const isBootstrap = email === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+      const isSuperAdmin = isBootstrap || existingUser?.role === 'admin';
+
+      if (isSuperAdmin) {
+        const envPasscode = (process.env.ADMIN_PANEL_PASSCODE || '').trim();
+        let valid = false;
+        if (envPasscode) {
+          valid = timingSafeCompareStrings(password, envPasscode);
+        } else {
+          const [masterRow] = await db
+            .select()
+            .from(adminCredentials)
+            .where(eq(adminCredentials.id, 'master'))
+            .limit(1);
+          if (!masterRow?.passwordHash) {
+            res.status(409).json({
+              error:
+                'Main Admin panel password is not set yet. Sign in with Google once to create your Main Admin password, or set ADMIN_PANEL_PASSCODE.',
+            });
+            return;
+          }
+          valid = verifyPasswordScrypt(password, masterRow.passwordHash);
+        }
+
+        if (!valid) {
+          res.status(403).json({ error: 'Incorrect Main Admin email or password.' });
+          return;
+        }
+
+        const adminProfile =
+          existingUser ||
+          (await getOrCreateGoogleUser({
+            uid: `admin-${crypto.createHash('sha256').update(email).digest('hex').slice(0, 16)}`,
+            email,
+            displayName: 'Main Admin',
+          }));
+
+        const token = issuePartnerSessionToken({
+          uid: adminProfile.uid,
+          email: adminProfile.email,
+          name: adminProfile.displayName,
+        });
+        const sessionToken = issueAdminSessionToken({
+          uid: adminProfile.uid,
+          email: adminProfile.email,
+          role: 'super_admin',
+          canApprovePayments: true,
+          canApproveWithdrawals: true,
+        });
+
+        res.json({
+          token,
+          sessionToken,
+          role: 'super_admin',
+          user: sanitizePublicUser(adminProfile),
+        });
+        return;
+      }
+
+      const [subRow] = await db.select().from(subAdmins).where(eq(subAdmins.email, email)).limit(1);
+      if (!subRow || !subRow.active || !verifyPasswordScrypt(password, subRow.passwordHash)) {
+        res.status(403).json({ error: 'Incorrect Admin / Sub-Admin email or password.' });
+        return;
+      }
+
+      const subUser =
+        existingUser ||
+        (await getUserByUid(subRow.uid)) ||
+        (await getOrCreateGoogleUser({
+          uid: subRow.uid,
+          email: subRow.email,
+          displayName: subRow.displayName,
+        }));
+
+      const token = issuePartnerSessionToken({
+        uid: subUser.uid,
+        email: subUser.email,
+        name: subUser.displayName,
+      });
+      const sessionToken = issueAdminSessionToken({
+        uid: subUser.uid,
+        email: subUser.email,
+        role: 'sub_admin',
+        canApprovePayments: subRow.canApprovePayments,
+        canApproveWithdrawals: subRow.canApproveWithdrawals,
+      });
+
+      res.json({
+        token,
+        sessionToken,
+        role: 'sub_admin',
+        user: sanitizePublicUser(subUser),
+      });
+    } catch (err) {
+      console.error('Admin direct login error:', err);
+      res.status(500).json({ error: 'Unable to sign in to Admin Portal.' });
+    }
+  });
+
+  app.post('/api/admin/change-master-password', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const caller = req.user!;
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      if ((process.env.ADMIN_PANEL_PASSCODE || '').trim()) {
+        res.status(409).json({
+          error: 'Password is managed via ADMIN_PANEL_PASSCODE environment secret. Update it in Secrets to change.',
+        });
+        return;
+      }
+
+      const body = req.body as { currentPassword?: unknown; newPassword?: unknown };
+      const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        res.status(400).json({ error: 'New password must be between 6 and 128 characters.' });
+        return;
+      }
+
+      const [masterRow] = await db
+        .select()
+        .from(adminCredentials)
+        .where(eq(adminCredentials.id, 'master'))
+        .limit(1);
+      if (!masterRow?.passwordHash || !verifyPasswordScrypt(currentPassword, masterRow.passwordHash)) {
+        res.status(403).json({ error: 'Current Main Admin password is incorrect.' });
+        return;
+      }
+
+      const nextHash = hashPasswordScrypt(newPassword);
+      await db
+        .update(adminCredentials)
+        .set({ passwordHash: nextHash, updatedBy: caller.uid, updatedAt: new Date() })
+        .where(eq(adminCredentials.id, 'master'));
+
+      const freshSessionToken = issueAdminSessionToken({
+        uid: caller.uid,
+        email: caller.email,
+        role: 'super_admin',
+        canApprovePayments: true,
+        canApproveWithdrawals: true,
+      });
+      res.json({ ok: true, sessionToken: freshSessionToken });
+    } catch (err) {
+      console.error('Change master password error:', err);
+      res.status(500).json({ error: 'Failed to update Main Admin password.' });
+    }
+  });
+
+  // Scoped Admin / Sub-Admin Dashboard Data
+  app.get('/api/admin/dashboard', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session) {
+        res.status(403).json({ error: 'Unlocked Admin session required.' });
+        return;
+      }
+
+      const isSuper = session.role === 'super_admin';
+      const allowPayments = isSuper || session.canApprovePayments;
+      const allowWithdrawals = isSuper || session.canApproveWithdrawals;
+
+      const [memberRows, subAdminRows, inquiryRows, orderRows, depositRows, withdrawalRows] = await Promise.all([
+        isSuper ? db.select().from(users).limit(300) : Promise.resolve([]),
+        isSuper ? db.select().from(subAdmins).limit(100) : Promise.resolve([]),
+        isSuper
+          ? db.select().from(franchiseInquiries).orderBy(desc(franchiseInquiries.createdAt)).limit(200)
+          : Promise.resolve([]),
+        allowPayments ? db.select().from(orders).orderBy(desc(orders.createdAt)).limit(200) : Promise.resolve([]),
+        allowPayments
+          ? db.select().from(depositRequests).orderBy(desc(depositRequests.createdAt)).limit(200)
+          : Promise.resolve([]),
+        allowWithdrawals
+          ? db.select().from(withdrawalRequests).orderBy(desc(withdrawalRequests.createdAt)).limit(200)
+          : Promise.resolve([]),
+      ]);
+
+      subAdminRows.sort((a, b) => a.displayName.localeCompare(b.displayName));
+
+      res.json({
+        allMembers: memberRows.map((m) => sanitizePublicUser(m)),
+        allSubAdmins: subAdminRows.map((s) => ({ ...s, passwordHash: '' })),
+        allFranchiseInquiries: inquiryRows,
+        allOrders: orderRows,
+        allDeposits: depositRows,
+        allWithdrawals: withdrawalRows,
+      });
+    } catch (err) {
+      console.error('Admin dashboard fetch failed:', err);
+      res.status(500).json({ error: 'Unable to load admin console data.' });
+    }
+  });
+
+  // Super Admin Catalog & Content Mutations
+  app.put('/api/admin/catalog', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const item = req.body as Record<string, unknown>;
+      const id = typeof item.id === 'string' ? item.id.trim().slice(0, 80) : '';
+      const title = typeof item.title === 'string' ? item.title.trim().slice(0, 140) : '';
+      const price = Math.round(Number(item.price));
+      if (!id || !title || !Number.isFinite(price) || price <= 0) {
+        res.status(400).json({ error: 'Invalid catalog item.' });
+        return;
+      }
+      const values = {
+        id,
+        type: item.type === 'service' ? 'service' : 'product',
+        title,
+        titleHi: typeof item.titleHi === 'string' ? item.titleHi.slice(0, 160) : null,
+        subtitle: typeof item.subtitle === 'string' ? item.subtitle.slice(0, 300) : null,
+        subtitleHi: typeof item.subtitleHi === 'string' ? item.subtitleHi.slice(0, 300) : null,
+        category: typeof item.category === 'string' ? item.category.slice(0, 80) : 'Wellness',
+        price,
+        directCommission: Math.max(0, Math.round(Number(item.directCommission || 0))),
+        commissionPct: item.commissionPct != null ? Number(item.commissionPct) : null,
+        durationMin: item.durationMin != null ? Math.round(Number(item.durationMin)) : null,
+        stock: Math.max(0, Math.round(Number(item.stock ?? 50))),
+        imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl.slice(0, 500) : '',
+        inStock: Boolean(item.inStock),
+        updatedAt: new Date(),
+      };
+      await db.insert(catalog).values(values).onConflictDoUpdate({ target: catalog.id, set: values });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Admin upsert catalog failed:', err);
+      res.status(500).json({ error: 'Unable to save catalog item.' });
+    }
+  });
+
+  app.patch('/api/admin/catalog/:id/stock', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const itemId = String(req.params.id || '').slice(0, 80);
+      const inStock = Boolean((req.body as { inStock?: unknown }).inStock);
+      const [existing] = await db.select().from(catalog).where(eq(catalog.id, itemId)).limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Catalog item not found.' });
+        return;
+      }
+      await db
+        .update(catalog)
+        .set({
+          inStock,
+          stock: inStock && existing.stock <= 0 ? 50 : existing.stock,
+          updatedAt: new Date(),
+        })
+        .where(eq(catalog.id, itemId));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Toggle catalog stock failed:', err);
+      res.status(500).json({ error: 'Unable to update stock status.' });
+    }
+  });
+
+  app.delete('/api/admin/catalog/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      await db.delete(catalog).where(eq(catalog.id, String(req.params.id || '').slice(0, 80)));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Delete catalog failed:', err);
+      res.status(500).json({ error: 'Unable to delete catalog item.' });
+    }
+  });
+
+  app.patch('/api/admin/orders/:id/status', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const status = (req.body as { status?: unknown }).status === 'cancelled' ? 'cancelled' : 'completed';
+      await db
+        .update(orders)
+        .set({ status, updatedAt: new Date() })
+        .where(eq(orders.id, String(req.params.id || '').slice(0, 80)));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Order status update failed:', err);
+      res.status(500).json({ error: 'Unable to update order status.' });
+    }
+  });
+
+  app.put('/api/admin/hero-slides', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const s = req.body as Record<string, unknown>;
+      const id = typeof s.id === 'string' ? s.id.trim().slice(0, 80) : '';
+      if (!id) {
+        res.status(400).json({ error: 'Slide ID required.' });
+        return;
+      }
+      const values = {
+        id,
+        order: Math.max(0, Math.round(Number(s.order || 0))),
+        imageUrl: String(s.imageUrl || ''),
+        tagEn: String(s.tagEn || ''),
+        tagHi: String(s.tagHi || ''),
+        tagHg: String(s.tagHg || ''),
+        titleEn: String(s.titleEn || ''),
+        titleHi: String(s.titleHi || ''),
+        titleHg: String(s.titleHg || ''),
+        descEn: String(s.descEn || ''),
+        descHi: String(s.descHi || ''),
+        descHg: String(s.descHg || ''),
+        ctaEn: String(s.ctaEn || ''),
+        ctaHi: String(s.ctaHi || ''),
+        ctaHg: String(s.ctaHg || ''),
+        filterTarget: String(s.filterTarget || 'service'),
+        active: Boolean(s.active),
+        updatedAt: new Date(),
+      };
+      await db.insert(heroSlides).values(values).onConflictDoUpdate({ target: heroSlides.id, set: values });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Upsert hero slide failed:', err);
+      res.status(500).json({ error: 'Unable to save hero slide.' });
+    }
+  });
+
+  app.delete('/api/admin/hero-slides/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      await db.delete(heroSlides).where(eq(heroSlides.id, String(req.params.id || '').slice(0, 80)));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Delete hero slide failed:', err);
+      res.status(500).json({ error: 'Unable to delete hero slide.' });
+    }
+  });
+
+  app.put('/api/admin/mlm-levels', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const levels = (req.body as { levels?: Array<Record<string, unknown>> }).levels || [];
+      await db.transaction(async (tx) => {
+        for (const lvl of levels) {
+          const levelNum = Math.round(Number(lvl.level));
+          if (!Number.isFinite(levelNum) || levelNum < 1 || levelNum > 20) continue;
+          const id = typeof lvl.id === 'string' && lvl.id ? lvl.id : `level-${levelNum}`;
+          const values = {
+            id,
+            level: levelNum,
+            tierLabel: String(lvl.tierLabel || `Level ${levelNum}`).slice(0, 120),
+            tierLabelHi: String(lvl.tierLabelHi || lvl.tierLabel || `Level ${levelNum}`).slice(0, 120),
+            commissionRatePct: Math.max(0, Math.min(50, Number(lvl.commissionRatePct || 0))),
+            unlockRequirement: String(lvl.unlockRequirement || '').slice(0, 200),
+            unlockRequirementHi: String(lvl.unlockRequirementHi || lvl.unlockRequirement || '').slice(0, 200),
+            updatedAt: new Date(),
+          };
+          await tx.insert(mlmLevels).values(values).onConflictDoUpdate({ target: mlmLevels.id, set: values });
+        }
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Save MLM levels failed:', err);
+      res.status(500).json({ error: 'Unable to save MLM commission rates.' });
+    }
+  });
+
+  app.put('/api/admin/rank-rewards', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const r = req.body as Record<string, unknown>;
+      const id = typeof r.id === 'string' ? r.id.trim().slice(0, 80) : '';
+      if (!id) {
+        res.status(400).json({ error: 'Rank ID required.' });
+        return;
+      }
+      const values = {
+        id,
+        order: Math.max(1, Math.round(Number(r.order || 1))),
+        rankName: String(r.rankName || '').slice(0, 80),
+        minTeamSales: Math.max(0, Math.round(Number(r.minTeamSales || 0))),
+        minDirectReferrals: Math.max(0, Math.round(Number(r.minDirectReferrals || 0))),
+        rewardTitle: String(r.rewardTitle || '').slice(0, 200),
+        rewardTitleHi: typeof r.rewardTitleHi === 'string' ? r.rewardTitleHi.slice(0, 200) : null,
+        rewardBonusInr: Math.max(0, Math.round(Number(r.rewardBonusInr || 0))),
+        active: Boolean(r.active),
+        updatedAt: new Date(),
+      };
+      await db.insert(rankRewards).values(values).onConflictDoUpdate({ target: rankRewards.id, set: values });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Save rank reward failed:', err);
+      res.status(500).json({ error: 'Unable to save rank reward.' });
+    }
+  });
+
+  app.delete('/api/admin/rank-rewards/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      await db.delete(rankRewards).where(eq(rankRewards.id, String(req.params.id || '').slice(0, 80)));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Delete rank reward failed:', err);
+      res.status(500).json({ error: 'Unable to delete rank reward.' });
+    }
+  });
+
+  app.put('/api/admin/franchise-districts', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const d = req.body as Record<string, unknown>;
+      const id = typeof d.id === 'string' ? d.id.trim().slice(0, 80) : '';
+      if (!id) {
+        res.status(400).json({ error: 'District ID required.' });
+        return;
+      }
+      const values = {
+        id,
+        stateCode: String(d.stateCode || '').toUpperCase().slice(0, 8),
+        stateName: String(d.stateName || '').slice(0, 64),
+        districtName: String(d.districtName || '').slice(0, 80),
+        status: d.status === 'open' ? 'open' : 'vacant',
+        centreName: typeof d.centreName === 'string' && d.centreName.trim() ? d.centreName.trim().slice(0, 140) : null,
+        cityAddress:
+          typeof d.cityAddress === 'string' && d.cityAddress.trim() ? d.cityAddress.trim().slice(0, 200) : null,
+        contactPhone:
+          typeof d.contactPhone === 'string' && d.contactPhone.trim() ? d.contactPhone.trim().slice(0, 32) : null,
+        mapX: Number(d.mapX || 0),
+        mapY: Number(d.mapY || 0),
+        updatedAt: new Date(),
+      };
+      await db
+        .insert(franchiseDistricts)
+        .values(values)
+        .onConflictDoUpdate({ target: franchiseDistricts.id, set: values });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Upsert franchise district failed:', err);
+      res.status(500).json({ error: 'Unable to save franchise district.' });
+    }
+  });
+
+  app.delete('/api/admin/franchise-districts/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      await db
+        .delete(franchiseDistricts)
+        .where(eq(franchiseDistricts.id, String(req.params.id || '').slice(0, 80)));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Delete franchise district failed:', err);
+      res.status(500).json({ error: 'Unable to delete franchise district.' });
+    }
+  });
+
+  app.post('/api/admin/franchise-districts/reset-dhanbad', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      await db.transaction(async (tx) => {
+        await tx.delete(franchiseDistricts);
+        await tx.insert(franchiseDistricts).values(SEED_FRANCHISE_DISTRICTS);
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Reset franchise map failed:', err);
+      res.status(500).json({ error: 'Unable to reset franchise map.' });
+    }
+  });
+
+  app.put('/api/admin/franchise-levels', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const incoming = ((req.body as { levels?: Array<Record<string, unknown>> }).levels || []).slice(0, 6);
+      await db.transaction(async (tx) => {
+        for (const lvl of incoming) {
+          const levelNum = Math.round(Number(lvl.level));
+          if (levelNum < 1 || levelNum > 6) continue;
+          const id = `fr-level-${levelNum}`;
+          const values = {
+            id,
+            level: levelNum,
+            tierLabel: String(lvl.tierLabel || `Level ${levelNum}`).slice(0, 120),
+            tierLabelHi: String(lvl.tierLabelHi || lvl.tierLabel || `Level ${levelNum}`).slice(0, 120),
+            commissionRatePct: Math.max(0, Math.min(50, Math.round(Number(lvl.commissionRatePct || 0) * 100) / 100)),
+            benefitSummary: String(lvl.benefitSummary || '').slice(0, 200),
+            benefitSummaryHi: String(lvl.benefitSummaryHi || lvl.benefitSummary || '').slice(0, 200),
+            updatedAt: new Date(),
+          };
+          await tx
+            .insert(franchiseLevels)
+            .values(values)
+            .onConflictDoUpdate({ target: franchiseLevels.id, set: values });
+        }
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Save franchise levels failed:', err);
+      res.status(500).json({ error: 'Unable to save franchise commission tiers.' });
+    }
+  });
+
+  app.post('/api/admin/franchise-inquiries/:id/review', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const inquiryId = String(req.params.id || '').slice(0, 80);
+      const body = req.body as { decision?: unknown; adminNote?: unknown };
+      const decision = body.decision === 'approved' ? 'approved' : 'rejected';
+
+      const result = await db.transaction(async (tx) => {
+        const [inq] = await tx
+          .select()
+          .from(franchiseInquiries)
+          .where(eq(franchiseInquiries.id, inquiryId))
+          .limit(1);
+        if (!inq) throw new Error('Franchise inquiry not found.');
+        if (inq.status !== 'pending') throw new Error(`Franchise inquiry already ${inq.status}.`);
+
+        const cleanNote =
+          typeof body.adminNote === 'string' && body.adminNote.trim()
+            ? body.adminNote.trim().slice(0, 240)
+            : decision === 'approved'
+              ? 'District approved for Sandhya Herbs Physiotherapy Centre'
+              : 'Application declined';
+
+        await tx
+          .update(franchiseInquiries)
+          .set({
+            status: decision,
+            adminNote: cleanNote,
+            reviewedBy: req.user!.uid,
+            updatedAt: new Date(),
+          })
+          .where(eq(franchiseInquiries.id, inquiryId));
+
+        await tx.insert(notifications).values({
+          id: `notif-frqrev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: inq.userId,
+          title: decision === 'approved' ? 'Franchise Application Approved!' : 'Franchise Application Update',
+          body:
+            decision === 'approved'
+              ? `Your Physiotherapy Franchise for ${inq.districtName}, ${inq.stateName} has been approved. ${cleanNote}`
+              : `Your inquiry for ${inq.districtName} was declined: ${cleanNote}`,
+          category: 'system',
+          read: false,
+        });
+
+        let paidLevelsCount = 0;
+        let totalFranchisePayout = 0;
+
+        if (decision === 'approved' && inq.sponsorCode?.trim()) {
+          const tiers = await tx
+            .select()
+            .from(franchiseLevels)
+            .where(and(gte(franchiseLevels.level, 1), lte(franchiseLevels.level, 6)))
+            .orderBy(asc(franchiseLevels.level));
+          const [cfg] = await tx.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+          const packageFee = Math.max(10000, Number(cfg?.franchisePackageFeeInr) || 500000);
+          const monthKey = makeServerMonthKey();
+
+          const allUserRows = await tx.select().from(users);
+          const byCode = new Map(allUserRows.map((u) => [u.memberCode.toUpperCase(), u]));
+          const byUid = new Map(allUserRows.map((u) => [u.uid, u]));
+
+          let currentSponsorUid: string | undefined = byCode.get(inq.sponsorCode.trim().toUpperCase())?.uid;
+          const visited = new Set<string>([inq.userId]);
+
+          for (let levelNum = 1; levelNum <= 6 && currentSponsorUid; levelNum += 1) {
+            if (visited.has(currentSponsorUid)) break;
+            visited.add(currentSponsorUid);
+
+            const spUser = byUid.get(currentSponsorUid);
+            if (!spUser) break;
+
+            const tier = tiers.find((t) => t.level === levelNum);
+            const ratePct = Math.max(0, Math.min(50, Number(tier?.commissionRatePct) || 0));
+            const computedAmount = Math.min(500000, Math.max(0, Math.round((packageFee * ratePct) / 100)));
+
+            if (computedAmount > 0) {
+              await tx
+                .update(users)
+                .set({
+                  walletBalance: spUser.walletBalance + computedAmount,
+                  totalEarned: spUser.totalEarned + computedAmount,
+                  directBonus: spUser.directBonus + computedAmount,
+                  updatedAt: new Date(),
+                })
+                .where(eq(users.uid, spUser.uid));
+
+              await tx.insert(commissions).values({
+                id: `com-fr-${Date.now()}-l${levelNum}-${crypto.randomBytes(2).toString('hex')}`,
+                userId: spUser.uid,
+                sourceOrderId: inq.id,
+                sourceMemberCode: inq.districtName.slice(0, 24),
+                type: 'direct',
+                amount: computedAmount,
+                description: `Franchise Level ${levelNum} (${ratePct}%) commission — ${inq.districtName}, ${inq.stateCode}`.slice(
+                  0,
+                  240,
+                ),
+                status: 'credited',
+                monthKey,
+              });
+
+              await tx.insert(notifications).values({
+                id: `notif-frl${levelNum}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+                userId: spUser.uid,
+                title: `Franchise Level ${levelNum} Commission Credited`,
+                body: `₹${computedAmount} (${ratePct}%) credited for ${inq.districtName}, ${inq.stateName} franchise approval.`.slice(
+                  0,
+                  300,
+                ),
+                category: 'commission',
+                read: false,
+              });
+
+              paidLevelsCount += 1;
+              totalFranchisePayout += computedAmount;
+            }
+
+            currentSponsorUid = spUser.sponsorUid || undefined;
+          }
+        }
+
+        return { districtName: inq.districtName, paidLevelsCount, totalFranchisePayout };
+      });
+
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to review franchise inquiry.';
+      res.status(msg.includes('already') ? 409 : 400).json({ error: msg });
+    }
+  });
+
+  app.patch('/api/admin/members/:uid', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const targetUid = String(req.params.uid || '').slice(0, 128);
+      const body = req.body as { role?: unknown; status?: unknown; rank?: unknown };
+      const role = ['member', 'therapist', 'sub_admin', 'admin'].includes(String(body.role))
+        ? String(body.role)
+        : 'member';
+      const status = ['active', 'pending', 'suspended'].includes(String(body.status))
+        ? String(body.status)
+        : 'active';
+      const rank =
+        typeof body.rank === 'string' && ['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond'].includes(body.rank)
+          ? body.rank
+          : undefined;
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({
+            role,
+            status,
+            ...(rank ? { rank } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(users.uid, targetUid));
+
+        await tx
+          .update(genealogyNodes)
+          .set({
+            status,
+            ...(rank ? { rank } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(genealogyNodes.uid, targetUid));
+      });
+
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Update member role failed:', err);
+      res.status(500).json({ error: 'Unable to update member.' });
+    }
+  });
+
+  app.post('/api/admin/commissions/:id/approve', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      await db
+        .update(commissions)
+        .set({ status: 'paid_out', updatedAt: new Date() })
+        .where(eq(commissions.id, String(req.params.id || '').slice(0, 80)));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Approve commission payout failed:', err);
+      res.status(500).json({ error: 'Unable to approve payout.' });
+    }
+  });
+
+  // Payment / Order UTR Review (Super Admin OR Sub-Admin with canApprovePayments)
+  app.post('/api/admin/deposits/:id/review', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || (session.role !== 'super_admin' && !session.canApprovePayments)) {
+        res.status(403).json({ error: 'Unlocked Payment approval authorization required.' });
+        return;
+      }
+      const depositId = String(req.params.id || '').slice(0, 80);
+      const body = req.body as { decision?: unknown; adminNote?: unknown };
+      const decision = body.decision === 'approved' ? 'approved' : 'rejected';
+
+      const summary = await db.transaction(async (tx) => {
+        const [dep] = await tx
+          .select()
+          .from(depositRequests)
+          .where(eq(depositRequests.id, depositId))
+          .limit(1);
+        if (!dep) throw new Error('Deposit request not found.');
+        if (dep.status !== 'pending') throw new Error(`Deposit already ${dep.status}.`);
+
+        const orderIdMatch = dep.senderNote?.match(/\[OrderID:(ord-[a-zA-Z0-9\-_]+)\]/);
+        const linkedOrderId = orderIdMatch ? orderIdMatch[1] : null;
+        const [linkedOrder] = linkedOrderId
+          ? await tx.select().from(orders).where(eq(orders.id, linkedOrderId)).limit(1)
+          : [undefined];
+
+        const cleanNote =
+          typeof body.adminNote === 'string' && body.adminNote.trim()
+            ? body.adminNote.trim().slice(0, 240)
+            : decision === 'approved'
+              ? linkedOrder
+                ? 'Order UTR verified & confirmed'
+                : 'UTR verified & credited'
+              : 'UTR verification failed';
+
+        await tx
+          .update(depositRequests)
+          .set({
+            status: decision,
+            adminNote: cleanNote,
+            reviewedBy: req.user!.uid,
+            updatedAt: new Date(),
+          })
+          .where(eq(depositRequests.id, depositId));
+
+        if (linkedOrder && linkedOrder.paymentStatus === 'pending') {
+          if (decision === 'approved') {
+            const [cfg] = await tx.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+            const cashbackPct = cfg?.clinicCashbackPct ?? 5;
+            const directPct = cfg?.directRatePct ?? 12;
+            const monthKey = linkedOrder.monthKey || makeServerMonthKey();
+            const cashbackAmt = Math.round((linkedOrder.subtotal * cashbackPct) / 100);
+            const directAmt =
+              linkedOrder.directCommission > 0
+                ? linkedOrder.directCommission
+                : Math.round((linkedOrder.subtotal * directPct) / 100);
+
+            await tx
+              .update(orders)
+              .set({
+                paymentStatus: 'paid',
+                status: 'confirmed',
+                paymentSignature: `ADMIN-VERIFIED-${dep.utrNumber}`.slice(0, 128),
+                updatedAt: new Date(),
+              })
+              .where(eq(orders.id, linkedOrder.id));
+
+            const [buyerProfile] = await tx.select().from(users).where(eq(users.uid, dep.userId)).limit(1);
+            if (buyerProfile) {
+              await tx
+                .update(users)
+                .set({
+                  personalSales: buyerProfile.personalSales + linkedOrder.subtotal,
+                  walletBalance: buyerProfile.walletBalance + cashbackAmt,
+                  totalEarned: buyerProfile.totalEarned + cashbackAmt,
+                  clinicCashback: buyerProfile.clinicCashback + cashbackAmt,
+                  updatedAt: new Date(),
+                })
+                .where(eq(users.uid, dep.userId));
+            }
+
+            const [buyerNode] = await tx
+              .select()
+              .from(genealogyNodes)
+              .where(eq(genealogyNodes.uid, dep.userId))
+              .limit(1);
+            if (buyerNode) {
+              await tx
+                .update(genealogyNodes)
+                .set({
+                  personalSales: buyerNode.personalSales + linkedOrder.subtotal,
+                  updatedAt: new Date(),
+                })
+                .where(eq(genealogyNodes.uid, dep.userId));
+            }
+
+            if (cashbackAmt > 0) {
+              await tx.insert(commissions).values({
+                id: `com-cb-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+                userId: dep.userId,
+                sourceOrderId: linkedOrder.id,
+                sourceMemberCode: dep.memberCode,
+                type: 'cashback',
+                amount: cashbackAmt,
+                description: `Self cashback (${cashbackPct}%) on UTR ${dep.utrNumber}`.slice(0, 240),
+                status: 'credited',
+                monthKey,
+              });
+            }
+
+            const sponsorUid = buyerProfile?.sponsorUid || buyerNode?.sponsorUid;
+            if (sponsorUid && sponsorUid !== dep.userId && directAmt > 0) {
+              const [spUser] = await tx.select().from(users).where(eq(users.uid, sponsorUid)).limit(1);
+              if (spUser) {
+                await tx
+                  .update(users)
+                  .set({
+                    walletBalance: spUser.walletBalance + directAmt,
+                    totalEarned: spUser.totalEarned + directAmt,
+                    directBonus: spUser.directBonus + directAmt,
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(users.uid, sponsorUid));
+
+                await tx.insert(commissions).values({
+                  id: `com-dir-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+                  userId: sponsorUid,
+                  sourceOrderId: linkedOrder.id,
+                  sourceMemberCode: dep.memberCode,
+                  type: 'direct',
+                  amount: directAmt,
+                  description: `Direct referral commission from ${dep.memberCode} (UTR: ${dep.utrNumber})`.slice(0, 240),
+                  status: 'credited',
+                  monthKey,
+                });
+
+                await tx.insert(notifications).values({
+                  id: `notif-sp-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+                  userId: sponsorUid,
+                  title: 'New Direct Commission',
+                  body: `${dep.memberCode} order (₹${linkedOrder.subtotal}) approved by Admin — +₹${directAmt} credited.`,
+                  category: 'commission',
+                  read: false,
+                });
+              }
+
+              const [spNode] = await tx
+                .select()
+                .from(genealogyNodes)
+                .where(eq(genealogyNodes.uid, sponsorUid))
+                .limit(1);
+              if (spNode) {
+                const isLeft = buyerNode?.leg === 'left';
+                await tx
+                  .update(genealogyNodes)
+                  .set({
+                    leftSales: spNode.leftSales + (isLeft ? linkedOrder.subtotal : 0),
+                    rightSales: spNode.rightSales + (!isLeft ? linkedOrder.subtotal : 0),
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(genealogyNodes.uid, sponsorUid));
+              }
+            }
+
+            const [rep] = await tx
+              .select()
+              .from(monthlyReports)
+              .where(eq(monthlyReports.monthKey, monthKey))
+              .limit(1);
+            const prodAdd = linkedOrder.itemType === 'service' ? 0 : linkedOrder.subtotal;
+            const clinicAdd = linkedOrder.itemType === 'service' ? linkedOrder.subtotal : 0;
+
+            if (rep) {
+              await tx
+                .update(monthlyReports)
+                .set({
+                  productRevenue: rep.productRevenue + prodAdd,
+                  clinicRevenue: rep.clinicRevenue + clinicAdd,
+                  totalCommissionPaid: rep.totalCommissionPaid + cashbackAmt + directAmt,
+                  ordersCount: rep.ordersCount + 1,
+                  updatedAt: new Date(),
+                })
+                .where(eq(monthlyReports.monthKey, monthKey));
+            } else {
+              await tx.insert(monthlyReports).values({
+                monthKey,
+                label: makeServerMonthLabel(),
+                productRevenue: prodAdd,
+                clinicRevenue: clinicAdd,
+                totalCommissionPaid: cashbackAmt + directAmt,
+                newMembers: 0,
+                ordersCount: 1,
+                payoutsApproved: 0,
+              });
+            }
+
+            await tx.insert(notifications).values({
+              id: `notif-deprev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+              userId: dep.userId,
+              title: 'Payment Approved & Order Confirmed',
+              body: `₹${linkedOrder.subtotal} (UTR: ${dep.utrNumber}) verified by Admin. Order confirmed${
+                cashbackAmt > 0 ? ` + ₹${cashbackAmt} cashback added` : ''
+              }.`,
+              category: linkedOrder.itemType === 'service' ? 'clinic' : 'order',
+              read: false,
+            });
+          } else {
+            await tx
+              .update(orders)
+              .set({ paymentStatus: 'failed', status: 'cancelled', updatedAt: new Date() })
+              .where(eq(orders.id, linkedOrder.id));
+
+            await tx.insert(notifications).values({
+              id: `notif-deprev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+              userId: dep.userId,
+              title: 'Order Payment Rejected',
+              body: `₹${linkedOrder.subtotal} order (UTR: ${dep.utrNumber}) rejected by Admin: ${cleanNote}`,
+              category: 'order',
+              read: false,
+            });
+          }
+        } else {
+          if (decision === 'approved') {
+            const [member] = await tx.select().from(users).where(eq(users.uid, dep.userId)).limit(1);
+            if (member) {
+              await tx
+                .update(users)
+                .set({
+                  walletBalance: member.walletBalance + dep.amount,
+                  updatedAt: new Date(),
+                })
+                .where(eq(users.uid, dep.userId));
+            }
+            await tx.insert(commissions).values({
+              id: `com-dep-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+              userId: dep.userId,
+              sourceMemberCode: dep.memberCode,
+              type: 'deposit',
+              amount: dep.amount,
+              description: `Wallet deposit approved (UTR: ${dep.utrNumber})`,
+              status: 'credited',
+              monthKey: makeServerMonthKey(),
+            });
+          }
+
+          await tx.insert(notifications).values({
+            id: `notif-deprev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+            userId: dep.userId,
+            title: decision === 'approved' ? 'Deposit Approved & Credited' : 'Deposit Request Rejected',
+            body:
+              decision === 'approved'
+                ? `₹${dep.amount} (UTR: ${dep.utrNumber}) verified by Admin and added to your wallet.`
+                : `₹${dep.amount} deposit (UTR: ${dep.utrNumber}) rejected: ${cleanNote}`,
+            category: 'commission',
+            read: false,
+          });
+        }
+
+        return { amount: dep.amount, memberCode: dep.memberCode, isOrder: Boolean(linkedOrder) };
+      });
+
+      res.json({ ok: true, ...summary });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to review deposit.';
+      res.status(msg.includes('already') ? 409 : 400).json({ error: msg });
+    }
+  });
+
+  // Withdrawal Review (Super Admin OR Sub-Admin with canApproveWithdrawals)
+  app.post('/api/admin/withdrawals/:id/review', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || (session.role !== 'super_admin' && !session.canApproveWithdrawals)) {
+        res.status(403).json({ error: 'Unlocked Withdrawal approval authorization required.' });
+        return;
+      }
+      const withdrawalId = String(req.params.id || '').slice(0, 80);
+      const body = req.body as { decision?: unknown; settlementRef?: unknown; adminNote?: unknown };
+      const decision = body.decision === 'approved' ? 'approved' : 'rejected';
+
+      const summary = await db.transaction(async (tx) => {
+        const [wd] = await tx
+          .select()
+          .from(withdrawalRequests)
+          .where(eq(withdrawalRequests.id, withdrawalId))
+          .limit(1);
+        if (!wd) throw new Error('Withdrawal request not found.');
+        if (wd.status !== 'pending') throw new Error(`Withdrawal already ${wd.status}.`);
+
+        const cleanRef = typeof body.settlementRef === 'string' ? body.settlementRef.trim().slice(0, 64) : '';
+        const cleanNote =
+          typeof body.adminNote === 'string' && body.adminNote.trim()
+            ? body.adminNote.trim().slice(0, 240)
+            : decision === 'approved'
+              ? cleanRef
+                ? `Paid via Ref: ${cleanRef}`
+                : 'Approved & settled by Admin'
+              : 'Rejected & refunded to wallet';
+
+        await tx
+          .update(withdrawalRequests)
+          .set({
+            status: decision,
+            adminNote: cleanNote,
+            settlementRef: cleanRef || null,
+            reviewedBy: req.user!.uid,
+            updatedAt: new Date(),
+          })
+          .where(eq(withdrawalRequests.id, withdrawalId));
+
+        if (wd.commissionId) {
+          await tx
+            .update(commissions)
+            .set({
+              status: decision === 'approved' ? 'paid_out' : 'rejected',
+              description:
+                decision === 'approved'
+                  ? `Withdrawal Paid (${cleanRef || wd.payoutMethod.toUpperCase()})`
+                  : `Withdrawal Rejected & Refunded: ${cleanNote}`,
+              updatedAt: new Date(),
+            })
+            .where(eq(commissions.id, wd.commissionId));
+        }
+
+        if (decision === 'rejected') {
+          const [member] = await tx.select().from(users).where(eq(users.uid, wd.userId)).limit(1);
+          if (member) {
+            await tx
+              .update(users)
+              .set({
+                walletBalance: member.walletBalance + wd.amount,
+                updatedAt: new Date(),
+              })
+              .where(eq(users.uid, wd.userId));
+          }
+        }
+
+        await tx.insert(notifications).values({
+          id: `notif-wdrev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: wd.userId,
+          title: decision === 'approved' ? 'Withdrawal Approved & Paid' : 'Withdrawal Rejected & Refunded',
+          body:
+            decision === 'approved'
+              ? `₹${wd.amount} sent to your ${wd.payoutMethod.toUpperCase()} account.${
+                  cleanRef ? ` Ref: ${cleanRef}` : ''
+                }`
+              : `₹${wd.amount} withdrawal rejected (${cleanNote}) and refunded to your wallet.`,
+          category: 'commission',
+          read: false,
+        });
+
+        return { amount: wd.amount, memberCode: wd.memberCode };
+      });
+
+      res.json({ ok: true, ...summary });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to review withdrawal.';
+      res.status(msg.includes('already') ? 409 : 400).json({ error: msg });
+    }
+  });
+
+  app.put('/api/admin/system-config', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const cfg = req.body as Record<string, unknown>;
+      const values = {
+        id: 'default',
+        directRatePct: Math.max(0, Math.min(50, Number(cfg.directRatePct ?? 12))),
+        clinicCashbackPct: Math.max(0, Math.min(50, Number(cfg.clinicCashbackPct ?? 5))),
+        minPayoutAmount: Math.max(50, Math.round(Number(cfg.minPayoutAmount ?? 500))),
+        minDepositAmount: Math.max(10, Math.round(Number(cfg.minDepositAmount ?? 100))),
+        companyUpiId: String(cfg.companyUpiId || 'sandhyaherbs@sbi').slice(0, 120),
+        companyBankName: String(cfg.companyBankName || 'State Bank of India').slice(0, 120),
+        companyAccountName: String(cfg.companyAccountName || 'Sandhya Herbs Wellness Centre').slice(0, 140),
+        companyAccountNumber: String(cfg.companyAccountNumber || '').slice(0, 40),
+        companyIfsc: String(cfg.companyIfsc || '').toUpperCase().slice(0, 24),
+        depositQrUrl: String(cfg.depositQrUrl || '').slice(0, 150000),
+        franchisePackageFeeInr: Math.max(10000, Math.round(Number(cfg.franchisePackageFeeInr ?? 500000))),
+        franchiseOutlookImageUrl: String(
+          cfg.franchiseOutlookImageUrl || '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg',
+        ).slice(0, 500),
+        updatedBy: req.user!.uid,
+        updatedAt: new Date(),
+      };
+      await db.insert(systemConfig).values(values).onConflictDoUpdate({ target: systemConfig.id, set: values });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Update system config failed:', err);
+      res.status(500).json({ error: 'Unable to save system configuration.' });
+    }
+  });
+
+  // Sub-Admin Management
+  app.put('/api/admin/subadmins', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Main Admin session required.' });
+        return;
+      }
+      const body = req.body as {
+        uid?: unknown;
+        email?: unknown;
+        displayName?: unknown;
+        memberCode?: unknown;
+        canApprovePayments?: unknown;
+        canApproveWithdrawals?: unknown;
+        active?: unknown;
+        password?: unknown;
+      };
+      const targetUid = typeof body.uid === 'string' ? body.uid.trim().slice(0, 128) : '';
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 200) : '';
+      const displayName =
+        typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 120) : 'Sub-Admin';
+      const memberCode =
+        typeof body.memberCode === 'string' ? body.memberCode.trim().slice(0, 24) : 'KC-SUB';
+      const allowPayments = Boolean(body.canApprovePayments);
+      const allowWithdrawals = Boolean(body.canApproveWithdrawals);
+      const active = Boolean(body.active);
+      const rawPassword = typeof body.password === 'string' ? body.password.trim() : '';
+
+      if (!targetUid || !email) {
+        res.status(400).json({ error: 'Target member UID and email are required.' });
+        return;
+      }
+      if (!allowPayments && !allowWithdrawals) {
+        res.status(400).json({ error: 'Select at least one permission (Approve Payments or Approve Withdrawals).' });
+        return;
+      }
+
+      const [existing] = await db.select().from(subAdmins).where(eq(subAdmins.uid, targetUid)).limit(1);
+      let passwordHash = existing?.passwordHash || '';
+      if (rawPassword) {
+        if (rawPassword.length < 6 || rawPassword.length > 128) {
+          res.status(400).json({ error: 'Sub-Admin password must be between 6 and 128 characters.' });
+          return;
+        }
+        passwordHash = hashPasswordScrypt(rawPassword);
+      }
+      if (!passwordHash) {
+        res.status(400).json({ error: 'Enter a password (minimum 6 characters) for this Sub-Admin.' });
+        return;
+      }
+
+      await db.transaction(async (tx) => {
+        await tx
+          .insert(subAdmins)
+          .values({
+            uid: targetUid,
+            email,
+            displayName,
+            memberCode,
+            canApprovePayments: allowPayments,
+            canApproveWithdrawals: allowWithdrawals,
+            active,
+            passwordHash,
+            grantedBy: req.user!.uid,
+          })
+          .onConflictDoUpdate({
+            target: subAdmins.uid,
+            set: {
+              email,
+              displayName,
+              memberCode,
+              canApprovePayments: allowPayments,
+              canApproveWithdrawals: allowWithdrawals,
+              active,
+              passwordHash,
+              grantedBy: req.user!.uid,
+              updatedAt: new Date(),
+            },
+          });
+
+        const [targetUser] = await tx.select().from(users).where(eq(users.uid, targetUid)).limit(1);
+        if (targetUser && targetUser.role !== 'admin') {
+          await tx
+            .update(users)
+            .set({ role: active ? 'sub_admin' : 'member', updatedAt: new Date() })
+            .where(eq(users.uid, targetUid));
+        }
+      });
+
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Upsert subadmin failed:', err);
+      res.status(500).json({ error: 'Unable to save Sub-Admin.' });
+    }
+  });
+
+  app.patch('/api/admin/subadmins/:uid/active', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Main Admin session required.' });
+        return;
+      }
+      const targetUid = String(req.params.uid || '').slice(0, 128);
+      const active = Boolean((req.body as { active?: unknown }).active);
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(subAdmins)
+          .set({ active, updatedAt: new Date() })
+          .where(eq(subAdmins.uid, targetUid));
+        const [targetUser] = await tx.select().from(users).where(eq(users.uid, targetUid)).limit(1);
+        if (targetUser && targetUser.role !== 'admin') {
+          await tx
+            .update(users)
+            .set({ role: active ? 'sub_admin' : 'member', updatedAt: new Date() })
+            .where(eq(users.uid, targetUid));
+        }
+      });
+
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Toggle subadmin active failed:', err);
+      res.status(500).json({ error: 'Unable to update Sub-Admin status.' });
+    }
+  });
+
+  app.delete('/api/admin/subadmins/:uid', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Main Admin session required.' });
+        return;
+      }
+      const targetUid = String(req.params.uid || '').slice(0, 128);
+      await db.transaction(async (tx) => {
+        await tx.delete(subAdmins).where(eq(subAdmins.uid, targetUid));
+        const [targetUser] = await tx.select().from(users).where(eq(users.uid, targetUid)).limit(1);
+        if (targetUser && targetUser.role === 'sub_admin') {
+          await tx
+            .update(users)
+            .set({ role: 'member', updatedAt: new Date() })
+            .where(eq(users.uid, targetUid));
+        }
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Delete subadmin failed:', err);
+      res.status(500).json({ error: 'Unable to revoke Sub-Admin.' });
+    }
   });
 
   const distDir = path.resolve(__dirname, 'dist');

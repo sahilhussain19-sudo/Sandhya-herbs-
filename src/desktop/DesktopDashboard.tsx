@@ -19,6 +19,7 @@ import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
 import type { DepositPaymentMode } from '../core/types';
 import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
+import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
 
 interface DesktopDashboardProps {
   onOpenMlmPlan?: () => void;
@@ -329,6 +330,8 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
           )}
         </div>
       </div>
+
+      <PartnerRegistrationCard />
 
       {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
       <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />

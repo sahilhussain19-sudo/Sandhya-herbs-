@@ -21,21 +21,25 @@ service cloud.firestore {
     }
 
     function isSignedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function isBootstrapAdmin() {
-      return isSignedIn() && request.auth.token.email == 'sahilhussain19@gmail.com';
+      return isVerifiedEmail() && request.auth.token.email == 'sahilhussain19@gmail.com';
     }
 
     function isAdmin() {
       return isBootstrapAdmin() || (
-        isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        isVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
     function isSubAdmin() {
-      return isSignedIn()
+      return isVerifiedEmail()
         && exists(/databases/$(database)/documents/subAdmins/$(request.auth.uid))
         && get(/databases/$(database)/documents/subAdmins/$(request.auth.uid)).data.active == true;
     }
@@ -281,6 +285,16 @@ service cloud.firestore {
       && data.passwordHash is string && data.passwordHash.size() >= 20 && data.passwordHash.size() <= 220
       && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
       && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidLoginDirectoryRecord(data) {
+      return data.keys().hasAll(['id', 'uid', 'loginEmail', 'updatedAt'])
+      && data.keys().hasOnly(['id', 'uid', 'loginEmail', 'updatedAt'])
+      && isValidId(data.id)
+      && data.id.size() >= 16
+      && isValidId(data.uid)
+      && data.loginEmail is string && data.loginEmail.size() >= 3 && data.loginEmail.size() <= 200
       && data.updatedAt is timestamp;
     }
 
@@ -1023,6 +1037,26 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().status in ['pending', 'approved', 'rejected'];
       allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+
+    // 18. Hashed Phone Login Directory (Exact Hash Get Only; No Listing)
+    match /loginDirectory/{phoneHash} {
+      allow get: if isValidId(phoneHash);
+      allow list: if false;
+      allow create: if isValidId(phoneHash)
+        && isSignedIn()
+        && isValidLoginDirectoryRecord(incoming())
+        && incoming().id == phoneHash
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(phoneHash)
+        && isSignedIn()
+        && isValidLoginDirectoryRecord(incoming())
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && (isOwner(existing().uid) || isAdmin())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(phoneHash) && isAdmin();
     }
   }
 }
