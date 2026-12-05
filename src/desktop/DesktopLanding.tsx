@@ -201,7 +201,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
             className="font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0"
           >
             <span className="text-[#145A1A]">Sandhya</span>{' '}
-            <span className="text-[#4E2A14]">Herbs®</span>
+            <span className="text-[#4E2A14]">Herbs</span>
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#374151]">
@@ -290,7 +290,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
               <div>
                 <p className="font-display text-sm font-bold leading-none">
                   <span className="text-[#145A1A]">Sandhya</span>{' '}
-                  <span className="text-[#4E2A14]">Herbs®</span>
+                  <span className="text-[#4E2A14]">Herbs</span>
                 </p>
                 <p className="mt-0.5 text-[11px] text-[#4B5563]">Ayurveda | Physiotherapy | Wellness</p>
               </div>
@@ -578,39 +578,39 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
             ) : (
               <form onSubmit={handlePortalSubmit} className="flex h-full flex-col justify-between">
                 <div>
-                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#EEF3E8] p-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPortalMode('signup');
-                        setLoginError(null);
-                      }}
-                      className={`rounded-lg py-1.5 text-xs font-bold transition-colors ${
-                        portalMode === 'signup'
-                          ? 'bg-[#145A1A] text-white'
-                          : 'text-[#374151] hover:text-[#111827]'
-                      }`}
-                    >
-                      {t(language, 'signUp')}
-                    </button>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#EEF3E8] p-1">
                     <button
                       type="button"
                       onClick={() => {
                         setPortalMode('signin');
                         setLoginError(null);
                       }}
-                      className={`rounded-lg py-1.5 text-xs font-bold transition-colors ${
+                      className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
                         portalMode === 'signin'
-                          ? 'bg-[#145A1A] text-white'
+                          ? 'bg-[#145A1A] text-white shadow-2xs'
                           : 'text-[#374151] hover:text-[#111827]'
                       }`}
                     >
                       {t(language, 'signIn')}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPortalMode('signup');
+                        setLoginError(null);
+                      }}
+                      className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
+                        portalMode === 'signup'
+                          ? 'bg-[#145A1A] text-white shadow-2xs'
+                          : 'text-[#374151] hover:text-[#111827]'
+                      }`}
+                    >
+                      {t(language, 'signUp')}
+                    </button>
                   </div>
 
                   {portalMode === 'signup' ? (
-                    <div className="mt-3.5 space-y-2">
+                    <div className="mt-3.5 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <h2 className="text-base font-bold tracking-tight text-[#111827]">
                           {t(language, 'createAccount')}
@@ -618,9 +618,9 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                         <button
                           type="button"
                           onClick={() => openAuthModal('signup', sponsorInput)}
-                          className="text-[11px] font-semibold text-[#145A1A] underline underline-offset-2"
+                          className="text-xs font-semibold text-[#145A1A] underline underline-offset-2"
                         >
-                          Register Another
+                          {language === 'hi' ? 'टीम सदस्य जोड़ें' : 'Register Team Member'}
                         </button>
                       </div>
                       {sponsorInput.trim() && (
@@ -630,36 +630,45 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                       )}
 
                       <div>
-                        <label className="block text-[11px] font-semibold text-[#374151]">
+                        <label className="block text-xs font-semibold text-[#374151]">
                           {t(language, 'fullNameLabel')} *
                         </label>
                         <input
                           type="text"
                           required
+                          autoComplete="name"
                           value={fullNameInput}
                           onChange={(e) => setFullNameInput(e.target.value)}
-                          placeholder="Enter full name"
-                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-1.5 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                          placeholder={language === 'hi' ? 'जैसे: रमेश कुमार' : 'Enter full name'}
+                          className="mt-1 h-10 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
                         />
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[11px] font-semibold text-[#374151]">
+                          <label className="block text-xs font-semibold text-[#374151]">
                             {t(language, 'mobileLabel')} *
                           </label>
-                          <input
-                            type="tel"
-                            required
-                            value={phoneInput}
-                            onChange={(e) => setPhoneInput(e.target.value)}
-                            placeholder="10-digit mobile"
-                            className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-2.5 py-1.5 font-mono text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
-                          />
+                          <div className="mt-1 flex">
+                            <span className="inline-flex h-10 items-center rounded-l-xl border border-r-0 border-[#DCE4D5] bg-[#EEF3E8] px-2 font-mono text-[11px] font-semibold text-[#1B4323]">
+                              +91
+                            </span>
+                            <input
+                              type="tel"
+                              inputMode="numeric"
+                              autoComplete="tel-national"
+                              maxLength={12}
+                              required
+                              value={phoneInput}
+                              onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                              placeholder="9876543210"
+                              className="h-10 w-full rounded-r-xl border border-[#DCE4D5] bg-[#FAFBF8] px-2.5 font-mono text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                            />
+                          </div>
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-semibold text-[#374151]">
+                          <label className="block text-xs font-semibold text-[#374151]">
                             {t(language, 'sponsorLabel')}
                           </label>
                           <input
@@ -667,116 +676,103 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                             value={sponsorInput}
                             onChange={(e) => setSponsorInput(e.target.value.toUpperCase())}
                             placeholder={t(language, 'sponsorPlaceholder')}
-                            className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-2.5 py-1.5 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                            className="mt-1 h-10 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-2.5 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold text-[#374151]">
-                          Email <span className="font-normal text-[#6B7280]">(Optional)</span>
-                        </label>
-                        <input
-                          type="email"
-                          value={emailInput}
-                          onChange={(e) => setEmailInput(e.target.value)}
-                          placeholder="Optional — mobile login works either way"
-                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-1.5 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-[#374151]">
-                          Create Password *
+                        <label className="block text-xs font-semibold text-[#374151]">
+                          {language === 'hi' ? 'पासवर्ड बनाएं *' : 'Create Password *'}
                         </label>
                         <div className="relative mt-1">
                           <input
                             type={showPassword ? 'text' : 'password'}
                             required
                             minLength={6}
+                            autoComplete="new-password"
                             value={passwordInput}
                             onChange={(e) => setPasswordInput(e.target.value)}
-                            placeholder="Min 6 characters"
-                            className="w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] pl-3 pr-8 py-1.5 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                            placeholder={language === 'hi' ? 'कम से कम 6 अक्षर' : 'Min 6 characters'}
+                            className="h-10 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] pl-3 pr-10 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
                           />
                           <button
                             type="button"
                             onClick={() => setShowPassword((prev) => !prev)}
-                            className="absolute right-2.5 top-1.5 text-[#5A7261]"
+                            className="absolute right-1 top-0.5 flex h-9 w-9 items-center justify-center text-[#5A7261]"
                             aria-label="Toggle password"
                           >
-                            {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                            {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                           </button>
                         </div>
                       </div>
 
-                      <div className="rounded-xl border border-[#DCE4D5] bg-[#F4F7F0] p-2">
-                        <div className="flex items-center justify-between text-[10px] font-bold text-[#0F2417]">
-                          <span>Joining Packages</span>
-                          <span className="font-mono text-[#145A1A]">₹1,500 Active</span>
-                        </div>
-                        <div className="mt-1 grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
-                          <div className="rounded-md border border-[#145A1A] bg-[#EBF4E4] py-1 font-bold text-[#145A1A]">
-                            ₹1,500
-                          </div>
-                          {[3000, 6000, 12000].map((amt) => (
-                            <div
-                              key={amt}
-                              className="flex items-center justify-center gap-0.5 rounded-md border border-[#DCE4D5] bg-[#EEF2EB] py-1 text-[#6B7280]"
-                            >
-                              <Lock className="h-2.5 w-2.5" />
-                              <span>{amt >= 1000 ? `${amt / 1000}k` : amt}</span>
-                            </div>
-                          ))}
-                        </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#374151]">
+                          Email <span className="font-normal text-[#6B7280]">(Optional)</span>
+                        </label>
+                        <input
+                          type="email"
+                          autoComplete="email"
+                          value={emailInput}
+                          onChange={(e) => setEmailInput(e.target.value)}
+                          placeholder="Optional — mobile login works either way"
+                          className="mt-1 h-10 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                        />
                       </div>
                     </div>
                   ) : (
-                    <div className="mt-3.5 space-y-3">
+                    <div className="mt-4 space-y-3">
                       <div>
-                        <p className="text-xs font-medium text-[#145A1A]">Physiotherapy &amp; Partner Access</p>
+                        <p className="text-xs font-semibold text-[#145A1A]">
+                          {language === 'hi' ? 'पार्टनर और क्लिनिक लॉगिन' : 'Partner & Clinic Access'}
+                        </p>
                         <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[#111827]">
                           {t(language, 'loginTitle')}
                         </h2>
                         <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">
-                          Sign in with your registered Mobile Number or Email &amp; Password.
+                          {language === 'hi'
+                            ? 'अपना मोबाइल नंबर, Partner ID या ईमेल और पासवर्ड डालें।'
+                            : 'Sign in with your Mobile Number, Partner ID, or Email & Password.'}
                         </p>
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold text-[#374151]">
-                          Mobile Number or Email *
+                        <label className="block text-xs font-semibold text-[#374151]">
+                          {language === 'hi' ? 'मोबाइल नंबर, KC-... या ईमेल *' : 'Mobile Number, Partner ID or Email *'}
                         </label>
                         <input
                           type="text"
                           required
+                          autoComplete="username"
                           value={loginIdentifier}
                           onChange={(e) => setLoginIdentifier(e.target.value)}
-                          placeholder="9876543210 or name@email.com"
-                          className="mt-1 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 py-2 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                          placeholder="9876543210 or KC-1001"
+                          className="mt-1 h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold text-[#374151]">
-                          Password *
+                        <label className="block text-xs font-semibold text-[#374151]">
+                          {language === 'hi' ? 'पासवर्ड *' : 'Password *'}
                         </label>
                         <div className="relative mt-1">
                           <input
                             type={showLoginPassword ? 'text' : 'password'}
                             required
+                            autoComplete="current-password"
                             value={loginPassword}
                             onChange={(e) => setLoginPassword(e.target.value)}
                             placeholder="Enter your password"
-                            className="w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] pl-3 pr-9 py-2 text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
+                            className="h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] pl-3 pr-10 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
                           />
                           <button
                             type="button"
                             onClick={() => setShowLoginPassword((prev) => !prev)}
-                            className="absolute right-2.5 top-2 text-[#5A7261]"
+                            className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center text-[#5A7261]"
                             aria-label="Toggle login password"
                           >
-                            {showLoginPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                            {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                           </button>
                         </div>
                       </div>
@@ -784,17 +780,17 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                   )}
 
                   {loginError && (
-                    <p className="mt-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    <p role="alert" className="mt-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                       {loginError}
                     </p>
                   )}
                 </div>
 
-                <div className="mt-3 space-y-2">
+                <div className="mt-3.5 space-y-2">
                   <button
                     type="submit"
                     disabled={signingIn}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0E4413] disabled:opacity-60 transition-colors"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] px-4 text-xs font-bold text-white hover:bg-[#0E4413] disabled:opacity-60 transition-colors"
                   >
                     {portalMode === 'signup' ? (
                       <UserPlus className="h-4 w-4 text-[#FACC15]" />
@@ -804,22 +800,28 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                     {signingIn
                       ? t(language, 'signingIn')
                       : portalMode === 'signup'
-                        ? 'Register with Mobile & Password'
-                        : 'Sign In with Password'}
+                        ? language === 'hi'
+                          ? 'खाता बनाएं (Register)'
+                          : 'Create Account'
+                        : language === 'hi'
+                          ? 'लॉगिन करें (Sign In)'
+                          : 'Sign In'}
                   </button>
                   {portalMode === 'signin' ? (
                     <button
                       type="button"
                       disabled={signingIn}
                       onClick={handleGoogleSignIn}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] px-4 py-2 text-xs font-semibold text-[#0F2417] hover:bg-[#E9F0E4] disabled:opacity-60 transition-colors"
+                      className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] px-4 text-xs font-semibold text-[#0F2417] hover:bg-[#E9F0E4] disabled:opacity-60 transition-colors"
                     >
                       <ShieldCheck className="h-3.5 w-3.5 text-[#145A1A]" />
                       {t(language, 'signInGoogle')}
                     </button>
                   ) : (
                     <p className="text-center text-[11px] text-[#4B5563]">
-                      Register yourself or a partner — login works with Mobile or Email + Password.
+                      {language === 'hi'
+                        ? 'मोबाइल नंबर और पासवर्ड से किसी भी फोन पर लॉगिन करें।'
+                        : 'Log in anytime on any phone with your mobile number & password.'}
                     </p>
                   )}
                 </div>
@@ -929,7 +931,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                 className="h-full w-full object-cover"
               />
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0A3D12]/85 via-[#0A3D12]/35 to-transparent p-4 text-white">
-                <p className="font-display text-lg font-bold text-[#FACC15]">Sandhya Herbs®</p>
+                <p className="font-display text-lg font-bold text-[#FACC15]">Sandhya Herbs</p>
                 <p className="text-xs text-[#ECFDF5]">Ayurveda &amp; Physiotherapy Center</p>
               </div>
             </div>

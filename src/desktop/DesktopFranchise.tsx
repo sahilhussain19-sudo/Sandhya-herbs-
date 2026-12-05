@@ -57,7 +57,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
   const packageFee = systemConfig.franchisePackageFeeInr || 500000;
   const outlookImage =
     systemConfig.franchiseOutlookImageUrl ||
-    '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg';
+    '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg';
 
   const activeLevels = useMemo(() => {
     const list = franchiseLevels.length > 0 ? franchiseLevels : DEFAULT_FRANCHISE_LEVELS;
@@ -188,7 +188,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
               Back to Clinic
             </button>
             <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
-              <span className="text-[#145A1A]">Sandhya Herbs®</span>{' '}
+              <span className="text-[#145A1A]">Sandhya Herbs</span>{' '}
               <span className="text-[#4E2A14]">Franchise Portal</span>
             </span>
           </div>

@@ -303,7 +303,7 @@ export const systemConfig = pgTable('system_config', {
   franchisePackageFeeInr: integer('franchise_package_fee_inr').notNull().default(500000),
   franchiseOutlookImageUrl: text('franchise_outlook_image_url')
     .notNull()
-    .default('/src/assets/images/franchise_clinic_outlook_1796030457695.jpg'),
+    .default('/src/assets/images/tier3_franchise_outlet_1796432317812.jpg'),
   updatedBy: text('updated_by').notNull().default('system'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

@@ -3,18 +3,23 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
   EyeOff,
   GitBranch,
+  HelpCircle,
   KeyRound,
   LogIn,
   Mail,
   Phone,
+  Share2,
   ShieldCheck,
   Store,
   User,
   UserPlus,
+  Users,
 } from 'lucide-react';
 import { type RegisteredPartnerSummary, useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
@@ -38,7 +43,7 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
     showToast,
   } = useApp();
 
-  const [tab, setTab] = useState<'signup' | 'signin'>('signup');
+  const [tab, setTab] = useState<'signin' | 'signup'>(incomingReferralCode ? 'signup' : 'signin');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -47,6 +52,7 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
   const [sponsorCode, setSponsorCode] = useState(incomingReferralCode);
   const [preferredLeg, setPreferredLeg] = useState<'auto' | 'left' | 'right'>('auto');
   const [registerForOther, setRegisterForOther] = useState(false);
+  const [showOptionalFields, setShowOptionalFields] = useState(Boolean(incomingReferralCode));
 
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -64,11 +70,15 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
   useEffect(() => {
     if (incomingReferralCode) {
       setSponsorCode(incomingReferralCode);
+      setShowOptionalFields(true);
       setTab('signup');
     }
   }, [incomingReferralCode]);
 
   const normalizedCode = sponsorCode.trim().toUpperCase();
+  const phoneDigits = phone.replace(/\D/g, '').slice(-10);
+  const isPhoneValid = phoneDigits.length === 10;
+  const isPasswordValid = password.length >= 6;
 
   const matchedSponsor = useMemo(() => {
     if (!normalizedCode) return null;
@@ -80,15 +90,40 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
     );
   }, [genealogyNodes, normalizedCode]);
 
+  const isHi = language === 'hi';
+
+  const handlePhoneChange = (raw: string) => {
+    const digitsOnly = raw.replace(/\D/g, '');
+    if (digitsOnly.length > 10 && digitsOnly.startsWith('91')) {
+      setPhone(digitsOnly.slice(2, 12));
+      return;
+    }
+    setPhone(digitsOnly.slice(0, 10));
+  };
+
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setCreatedOther(null);
+
+    if (fullName.trim().length < 2) {
+      setErrorMsg(isHi ? 'कृपया पूरा नाम लिखें (कम से कम 2 अक्षर)।' : 'Please enter full name (at least 2 characters).');
+      return;
+    }
+    if (!isPhoneValid) {
+      setErrorMsg(isHi ? 'कृपया सही 10 अंकों का मोबाइल नंबर डालें।' : 'Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (!isPasswordValid) {
+      setErrorMsg(isHi ? 'पासवर्ड कम से कम 6 अक्षर का होना चाहिए।' : 'Password must be at least 6 characters.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const summary = await registerWithPassword({
         displayName: fullName,
-        phone,
+        phone: phoneDigits,
         email,
         password,
         sponsorCode: normalizedCode,
@@ -117,7 +152,13 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
     try {
       await loginWithPassword(loginIdentifier, loginPassword);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Invalid mobile number, email, or password.');
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'मोबाइल नंबर, ईमेल या पासवर्ड गलत है।'
+            : 'Invalid mobile number, email, or password.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -135,10 +176,8 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
     }
   };
 
-  const handleCopyOther = async () => {
-    if (!createdOther) return;
-    const { summary, password: pwd } = createdOther;
-    const text = [
+  const buildShareText = (summary: RegisteredPartnerSummary, pwd: string) =>
+    [
       `Sandhya Herbs Partner Account`,
       `Name: ${summary.displayName}`,
       `Partner ID: ${summary.memberCode}`,
@@ -150,40 +189,59 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
     ]
       .filter(Boolean)
       .join('\n');
-    await copyToClipboard(text);
+
+  const handleCopyOther = async () => {
+    if (!createdOther) return;
+    await copyToClipboard(buildShareText(createdOther.summary, createdOther.password));
     setCopiedCreds(true);
-    showToast('Partner login details copied.');
+    showToast(isHi ? 'पार्टनर लॉगिन विवरण कॉपी हो गया।' : 'Partner login details copied.');
     window.setTimeout(() => setCopiedCreds(false), 2000);
   };
 
-  const isHi = language === 'hi';
+  const handleShareOther = async () => {
+    if (!createdOther) return;
+    const text = buildShareText(createdOther.summary, createdOther.password);
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({ title: 'Sandhya Herbs Login Details', text });
+        return;
+      } catch {
+        // Fallback to copy if share sheet dismissed
+      }
+    }
+    await handleCopyOther();
+  };
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#F4F8EF_0%,#E9F0E4_62%,#E1EBD8_100%)] text-[#0F2417]">
-      {/* Clean Brand Header */}
-      <header className="border-b border-[#DCE5D5] bg-[#FCFDFA]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+    <div className="min-h-screen bg-[#F5F7F2] text-[#0F2417]">
+      {/* Clean Sticky Top Header */}
+      <header className="sticky top-0 z-30 border-b border-[#DCE5D5] bg-[#FCFDFA]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5 min-w-0">
-            <SandhyaBrandMark className="h-8 w-8 shrink-0" />
+            <SandhyaBrandMark className="h-9 w-9 shrink-0" />
             <div className="min-w-0">
               <p className="truncate font-display text-base font-bold tracking-tight sm:text-lg">
                 <span className="text-[#145A1A]">Sandhya</span>{' '}
-                <span className="text-[#4E2A14]">Herbs®</span>
+                <span className="text-[#4E2A14]">Herbs</span>
               </p>
-              <p className="truncate text-[10px] font-medium text-[#4B5563]">
-                Ayurveda · Physiotherapy · Partner Dashboard
+              <p className="truncate text-[11px] font-medium text-[#4B5563]">
+                {isHi ? 'आयुर्वेद · फिजियोथेरेपी · पार्टनर पोर्टल' : 'Ayurveda · Physiotherapy · Partner Portal'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="grid grid-cols-2 gap-0.5 rounded-lg bg-[#EEF3E8] p-0.5">
+            <div
+              role="group"
+              aria-label="Language selector"
+              className="grid grid-cols-2 gap-0.5 rounded-xl bg-[#EEF3E8] p-1"
+            >
               {SUPPORTED_LANGUAGES.map((code) => (
                 <button
                   key={code}
                   type="button"
                   onClick={() => setLanguage(code)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold transition-colors ${
                     language === code ? 'bg-[#145A1A] text-white' : 'text-[#374151] hover:text-[#0F2417]'
                   }`}
                 >
@@ -196,9 +254,9 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
               <button
                 type="button"
                 onClick={onBrowseStore}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-[#C7D7C0] bg-[#F7FAF3] px-3 py-1.5 text-xs font-semibold text-[#145A1A] hover:bg-[#E9F0E4]"
+                className="hidden sm:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3.5 text-xs font-semibold text-[#145A1A] hover:bg-[#E9F0E4] transition-colors"
               >
-                <Store className="h-3.5 w-3.5" />
+                <Store className="h-4 w-4" />
                 {isHi ? 'क्लिनिक और स्टोर देखें' : 'Browse Clinic & Store'}
               </button>
             )}
@@ -206,52 +264,581 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
         </div>
       </header>
 
-      {/* Main Entry Section: Sign Up First, Login Option if Already Signed Up */}
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-10">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-          {/* Left Welcome Summary */}
-          <div className="lg:col-span-5 space-y-5">
-            <div className="rounded-3xl border border-[#C7D7C0] bg-[#0B311A] p-6 text-white shadow-xl sm:p-7">
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-[#175732] px-2.5 py-1 text-[11px] font-bold text-[#FACC15]">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {isHi ? 'पार्टनर और क्लिनिक पोर्टल' : 'Sandhya Herbs Member Portal'}
-              </span>
+      {/* Main Content: Mobile puts Form FIRST above the fold; Desktop uses balanced 2-column layout */}
+      <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 lg:py-10">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-8">
+          {/* Form Card: Order 1 on Mobile for instant access, Order 2 on Desktop */}
+          <div className="order-1 lg:order-2 lg:col-span-7">
+            <div className="overflow-hidden rounded-3xl border border-[#D4E0CD] bg-[#FCFDFA] shadow-lg">
+              {/* Friendly Segmented Tab Bar */}
+              <div className="border-b border-[#E6EBE1] bg-[#F7FAF3] p-3 sm:px-6 sm:py-4">
+                <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#E8EFE2] p-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('signin');
+                      setErrorMsg(null);
+                    }}
+                    className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl text-sm font-bold transition-all ${
+                      tab === 'signin'
+                        ? 'bg-[#145A1A] text-white shadow-sm'
+                        : 'text-[#374151] hover:text-[#0F2417]'
+                    }`}
+                  >
+                    <LogIn className="h-4 w-4" />
+                    <span>{isHi ? 'लॉगिन (Login)' : 'Login'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('signup');
+                      setErrorMsg(null);
+                    }}
+                    className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl text-sm font-bold transition-all ${
+                      tab === 'signup'
+                        ? 'bg-[#145A1A] text-white shadow-sm'
+                        : 'text-[#374151] hover:text-[#0F2417]'
+                    }`}
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    <span>{isHi ? 'नया रजिस्टर (Register)' : 'Register'}</span>
+                  </button>
+                </div>
+              </div>
 
-              <h1 className="mt-4 font-display text-2xl font-bold leading-snug text-white sm:text-3xl">
-                {isHi
-                  ? 'मोबाइल नंबर / ईमेल और पासवर्ड से साइन अप या लॉगिन करें'
-                  : 'Register or Sign In with Mobile / Email & Password'}
-              </h1>
+              <div className="p-5 sm:p-7">
+                {tab === 'signin' ? (
+                  <form onSubmit={handlePasswordSignIn} className="space-y-4">
+                    <div>
+                      <h1 style={{ textWrap: 'balance' }} className="font-display text-xl font-bold text-[#0F2417] sm:text-2xl">
+                        {isHi ? 'अपने खाते में लॉगिन करें' : 'Welcome back, Partner'}
+                      </h1>
+                      <p className="mt-1 text-sm text-[#4B5563]">
+                        {isHi
+                          ? 'अपना 10 अंकों का मोबाइल नंबर, Partner ID या ईमेल डालें।'
+                          : 'Sign in with your 10-digit Mobile Number, Partner ID, or Email.'}
+                      </p>
+                    </div>
 
-              <p className="mt-2.5 text-xs leading-relaxed text-[#D0E2CB] sm:text-sm">
-                {isHi
-                  ? 'आप अपने मोबाइल से किसी भी नए सदस्य का रजिस्ट्रेशन कर सकते हैं। बाद में वे अपने मोबाइल पर मोबाइल नंबर या ईमेल और पासवर्ड डालकर लॉगिन कर सकते हैं।'
-                  : 'Register yourself or a new partner right from your phone. They can later sign in from any phone using their mobile number or email and password.'}
+                    <div>
+                      <label htmlFor="auth-login-id" className="block text-sm font-semibold text-[#111827]">
+                        {isHi ? 'मोबाइल नंबर, Partner ID या ईमेल' : 'Mobile Number, Partner ID or Email'}
+                      </label>
+                      <div className="relative mt-1.5">
+                        <Phone className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-[#5A7261]" />
+                        <input
+                          id="auth-login-id"
+                          type="text"
+                          required
+                          autoComplete="username"
+                          value={loginIdentifier}
+                          onChange={(e) => setLoginIdentifier(e.target.value)}
+                          placeholder={isHi ? 'जैसे 9876543210 या KC-1001' : 'e.g. 9876543210 or KC-1001'}
+                          className="h-12 w-full rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] pl-11 pr-4 text-base text-[#111827] placeholder:text-[#7A8C7F] focus:border-[#145A1A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#145A1A]/15 sm:text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="auth-login-pwd" className="block text-sm font-semibold text-[#111827]">
+                        {isHi ? 'पासवर्ड' : 'Password'}
+                      </label>
+                      <div className="relative mt-1.5">
+                        <KeyRound className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-[#5A7261]" />
+                        <input
+                          id="auth-login-pwd"
+                          type={showLoginPassword ? 'text' : 'password'}
+                          required
+                          autoComplete="current-password"
+                          value={loginPassword}
+                          onChange={(e) => setLoginPassword(e.target.value)}
+                          placeholder={isHi ? 'अपना पासवर्ड डालें' : 'Enter your password'}
+                          className="h-12 w-full rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] pl-11 pr-12 text-base text-[#111827] placeholder:text-[#7A8C7F] focus:border-[#145A1A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#145A1A]/15 sm:text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowLoginPassword((prev) => !prev)}
+                          className="absolute right-1 top-1 flex h-10 w-10 items-center justify-center rounded-lg text-[#5A7261] hover:bg-[#EEF3E8] hover:text-[#111827]"
+                          aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showLoginPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {errorMsg && (
+                      <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800">
+                        {errorMsg}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] text-sm font-bold text-white shadow-sm hover:bg-[#0E4413] active:scale-[0.99] disabled:opacity-60 transition-all"
+                    >
+                      <LogIn className="h-4 w-4 text-[#FACC15]" />
+                      <span>
+                        {submitting
+                          ? isHi
+                            ? 'लॉगिन हो रहा है...'
+                            : 'Signing In...'
+                          : isHi
+                            ? 'लॉगिन करें'
+                            : 'Sign In to Dashboard'}
+                      </span>
+                      <ArrowRight className="h-4 w-4 text-[#FACC15]" />
+                    </button>
+
+                    <div className="relative flex items-center py-1">
+                      <div className="grow border-t border-[#E2E9DC]" />
+                      <span className="mx-3 text-xs font-medium text-[#6B7280]">
+                        {isHi ? 'या' : 'or'}
+                      </span>
+                      <div className="grow border-t border-[#E2E9DC]" />
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleGoogleSignIn}
+                      className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] text-sm font-semibold text-[#0F2417] hover:bg-[#EDF3E7] disabled:opacity-60 transition-colors"
+                    >
+                      <ShieldCheck className="h-4 w-4 text-[#145A1A]" />
+                      {isHi ? 'Google से लॉगिन करें' : 'Continue with Google'}
+                    </button>
+
+                    <div className="flex items-start gap-2 rounded-xl bg-[#F4F7F0] px-3.5 py-2.5 text-xs text-[#43594A]">
+                      <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#145A1A]" />
+                      <span>
+                        {isHi
+                          ? 'पासवर्ड भूल गए? कृपया अपने स्पॉन्सर या क्लिनिक सपोर्ट से संपर्क करें।'
+                          : 'Forgot your password? Ask your Sponsor or Clinic Support to reset your access.'}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col items-center justify-between gap-2 border-t border-[#E6EBE1] pt-4 sm:flex-row">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('signup');
+                          setErrorMsg(null);
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-bold text-[#145A1A] hover:underline"
+                      >
+                        <UserPlus className="h-4 w-4" />
+                        {isHi ? 'नए यूज़र हैं? नया खाता बनाएं' : 'New here? Create a free Partner Account'}
+                      </button>
+
+                      {onBrowseStore && (
+                        <button
+                          type="button"
+                          onClick={onBrowseStore}
+                          className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[#4B5563] hover:text-[#145A1A] hover:underline"
+                        >
+                          {isHi ? 'क्लिनिक और स्टोर देखें →' : 'Browse Clinic & Store →'}
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleSignUp} className="space-y-4">
+                    <div>
+                      <h1 style={{ textWrap: 'balance' }} className="font-display text-xl font-bold text-[#0F2417] sm:text-2xl">
+                        {isHi ? 'आसान 1-स्टेप रजिस्ट्रेशन' : 'Create Your Partner Account'}
+                      </h1>
+                      <p className="mt-1 text-sm text-[#4B5563]">
+                        {isHi
+                          ? 'बस नाम, मोबाइल नंबर और पासवर्ड डालें — तुरंत Partner ID पाएं।'
+                          : 'Just enter name, mobile number, and password to get started in seconds.'}
+                      </p>
+                    </div>
+
+                    {/* Simple Who Are You Registering Selector */}
+                    <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#DCE5D5] bg-[#F4F7F0] p-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegisterForOther(false);
+                          setCreatedOther(null);
+                        }}
+                        className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-bold transition-colors sm:text-sm ${
+                          !registerForOther
+                            ? 'bg-white text-[#145A1A] shadow-xs border border-[#C7D7C0]'
+                            : 'text-[#4B5563] hover:text-[#0F2417]'
+                        }`}
+                      >
+                        <User className="h-4 w-4 shrink-0" />
+                        <span>{isHi ? 'खुद के लिए' : 'For Myself'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegisterForOther(true);
+                          setShowOptionalFields(true);
+                        }}
+                        className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-bold transition-colors sm:text-sm ${
+                          registerForOther
+                            ? 'bg-white text-[#145A1A] shadow-xs border border-[#C7D7C0]'
+                            : 'text-[#4B5563] hover:text-[#0F2417]'
+                        }`}
+                      >
+                        <Users className="h-4 w-4 shrink-0" />
+                        <span>{isHi ? 'टीम सदस्य के लिए' : 'For a Team Member'}</span>
+                      </button>
+                    </div>
+
+                    {registerForOther && (
+                      <p className="rounded-xl bg-[#EBF4E4] px-3.5 py-2 text-xs text-[#1B4323]">
+                        {isHi
+                          ? 'रजिस्ट्रेशन के बाद आप इसी स्क्रीन पर रहेंगे और नए सदस्य का लॉगिन विवरण कॉपी/शेयर कर पाएंगे।'
+                          : 'You will stay on this screen after registration with a ready-to-share login card for your new member.'}
+                      </p>
+                    )}
+
+                    {/* Applied Sponsor Banner */}
+                    {normalizedCode && (
+                      <div className="rounded-2xl border border-[#145A1A]/25 bg-[#EBF4E4] px-4 py-3">
+                        <div className="flex items-start gap-2.5">
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#145A1A]" />
+                          <div className="min-w-0 text-xs">
+                            <p className="font-bold text-[#145A1A]">
+                              {isHi ? 'स्पॉन्सर कोड लागू:' : 'Referral Code Applied:'}{' '}
+                              <span className="font-mono text-[#0B311A]">{normalizedCode}</span>
+                            </p>
+                            <p className="mt-0.5 text-[#2E4B38]">
+                              {matchedSponsor
+                                ? isHi
+                                  ? `${matchedSponsor.displayName} (${matchedSponsor.memberCode}) की टीम से जुड़ रहे हैं।`
+                                  : `Joining under ${matchedSponsor.displayName} (${matchedSponsor.memberCode}).`
+                                : isHi
+                                  ? 'नया Partner ID इस रेफरल कोड से जुड़ेगा।'
+                                  : 'New Partner ID will be linked under this referrer.'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Success Card when Registering a Team Member */}
+                    {createdOther && (
+                      <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-xs text-emerald-950">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 text-sm font-bold text-emerald-900">
+                            <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                            {isHi ? 'सदस्य जुड़ गए:' : 'Partner Registered:'}{' '}
+                            <span className="font-mono">{createdOther.summary.memberCode}</span>
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleCopyOther}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-emerald-800 px-3 text-xs font-semibold text-white hover:bg-emerald-900"
+                            >
+                              {copiedCreds ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                              {copiedCreds ? (isHi ? 'कॉपी हुआ' : 'Copied') : isHi ? 'कॉपी करें' : 'Copy'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleShareOther}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-700 bg-white px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+                            >
+                              <Share2 className="h-3.5 w-3.5" />
+                              {isHi ? 'शेयर' : 'Share'}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="mt-2 grid grid-cols-1 gap-1 font-mono text-xs sm:grid-cols-2">
+                          <p>Mobile: {createdOther.summary.phone}</p>
+                          <p>Password: {createdOther.password}</p>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Core 3 Essential Fields */}
+                    <div>
+                      <label htmlFor="auth-signup-name" className="block text-sm font-semibold text-[#111827]">
+                        {isHi ? 'पूरा नाम' : 'Full Name'} <span className="text-rose-600">*</span>
+                      </label>
+                      <div className="relative mt-1.5">
+                        <User className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-[#5A7261]" />
+                        <input
+                          id="auth-signup-name"
+                          type="text"
+                          required
+                          autoComplete="name"
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder={isHi ? 'जैसे: रमेश कुमार' : 'e.g. Ramesh Kumar'}
+                          className="h-12 w-full rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] pl-11 pr-4 text-base text-[#111827] placeholder:text-[#7A8C7F] focus:border-[#145A1A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#145A1A]/15 sm:text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor="auth-signup-phone" className="block text-sm font-semibold text-[#111827]">
+                            {isHi ? 'मोबाइल नंबर' : 'Mobile Number'} <span className="text-rose-600">*</span>
+                          </label>
+                          {isPhoneValid && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#145A1A]">
+                              <Check className="h-3 w-3" /> 10 digits
+                            </span>
+                          )}
+                        </div>
+                        <div className="relative mt-1.5 flex">
+                          <span className="inline-flex h-12 items-center rounded-l-xl border border-r-0 border-[#C7D7C0] bg-[#EEF3E8] px-3 font-mono text-sm font-semibold text-[#1B4323]">
+                            +91
+                          </span>
+                          <input
+                            id="auth-signup-phone"
+                            type="tel"
+                            inputMode="numeric"
+                            autoComplete="tel-national"
+                            required
+                            maxLength={12}
+                            value={phone}
+                            onChange={(e) => handlePhoneChange(e.target.value)}
+                            placeholder="9876543210"
+                            className="h-12 w-full rounded-r-xl border border-[#C7D7C0] bg-[#FAFBF8] px-3.5 font-mono text-base text-[#111827] placeholder:text-[#7A8C7F] focus:border-[#145A1A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#145A1A]/15 sm:text-sm"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor="auth-signup-pwd" className="block text-sm font-semibold text-[#111827]">
+                            {isHi ? 'पासवर्ड बनाएं' : 'Create Password'} <span className="text-rose-600">*</span>
+                          </label>
+                          {password.length > 0 && (
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                isPasswordValid ? 'text-[#145A1A]' : 'text-amber-700'
+                              }`}
+                            >
+                              {isPasswordValid
+                                ? isHi
+                                  ? 'तैयार ✓'
+                                  : 'Ready ✓'
+                                : isHi
+                                  ? `${password.length}/6 अक्षर`
+                                  : `${password.length}/6 chars`}
+                            </span>
+                          )}
+                        </div>
+                        <div className="relative mt-1.5">
+                          <KeyRound className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-[#5A7261]" />
+                          <input
+                            id="auth-signup-pwd"
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            autoComplete="new-password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder={isHi ? 'कम से कम 6 अक्षर' : 'Min 6 characters'}
+                            className="h-12 w-full rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] pl-11 pr-12 text-base text-[#111827] placeholder:text-[#7A8C7F] focus:border-[#145A1A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#145A1A]/15 sm:text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            className="absolute right-1 top-1 flex h-10 w-10 items-center justify-center rounded-lg text-[#5A7261] hover:bg-[#EEF3E8] hover:text-[#111827]"
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          >
+                            {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Optional Details Toggle (Email, Sponsor Code, Team Leg) */}
+                    <div className="rounded-2xl border border-[#DCE5D5] bg-[#F7FAF3]">
+                      <button
+                        type="button"
+                        onClick={() => setShowOptionalFields((prev) => !prev)}
+                        className="flex min-h-[44px] w-full items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-[#1B4323] hover:bg-[#EEF3E8]/60 rounded-2xl transition-colors"
+                      >
+                        <span>
+                          {isHi
+                            ? 'रेफरल कोड, टीम साइड या ईमेल जोड़ें (वैकल्पिक)'
+                            : 'Add Referral Code, Team Side or Email (Optional)'}
+                        </span>
+                        {showOptionalFields ? (
+                          <ChevronUp className="h-4 w-4 shrink-0 text-[#145A1A]" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-[#145A1A]" />
+                        )}
+                      </button>
+
+                      {showOptionalFields && (
+                        <div className="space-y-3.5 border-t border-[#DCE5D5] px-4 py-3.5">
+                          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                            <div>
+                              <label htmlFor="auth-signup-sponsor" className="block text-xs font-semibold text-[#111827]">
+                                {isHi ? 'रेफरल / स्पॉन्सर कोड' : 'Sponsor / Referral Code'}
+                              </label>
+                              <div className="relative mt-1">
+                                <GitBranch className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#5A7261]" />
+                                <input
+                                  id="auth-signup-sponsor"
+                                  type="text"
+                                  value={sponsorCode}
+                                  onChange={(e) => setSponsorCode(e.target.value.toUpperCase())}
+                                  placeholder="e.g. KC-1001"
+                                  className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 font-mono text-sm uppercase text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-[#111827]">
+                                {isHi ? 'टीम साइड (Placement)' : 'Team Placement'}
+                              </label>
+                              <div className="mt-1 grid grid-cols-3 gap-1.5">
+                                {(
+                                  [
+                                    { id: 'auto', label: isHi ? 'ऑटो' : 'Auto' },
+                                    { id: 'left', label: isHi ? 'लेफ्ट' : 'Left' },
+                                    { id: 'right', label: isHi ? 'राइट' : 'Right' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => setPreferredLeg(opt.id)}
+                                    className={`h-11 rounded-xl border text-xs font-semibold transition-colors ${
+                                      preferredLeg === opt.id
+                                        ? 'border-[#145A1A] bg-[#EBF4E4] text-[#145A1A]'
+                                        : 'border-[#DCE5D5] bg-white text-[#4B5563] hover:bg-[#EEF3E8]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label htmlFor="auth-signup-email" className="block text-xs font-semibold text-[#111827]">
+                              {isHi ? 'ईमेल पता (वैकल्पिक)' : 'Email Address (Optional)'}
+                            </label>
+                            <div className="relative mt-1">
+                              <Mail className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#5A7261]" />
+                              <input
+                                id="auth-signup-email"
+                                type="email"
+                                autoComplete="email"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                placeholder={isHi ? 'वैकल्पिक — बिना ईमेल के भी मोबाइल से लॉगिन होगा' : 'Optional — mobile login always works'}
+                                className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {errorMsg && (
+                      <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800">
+                        {errorMsg}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] text-sm font-bold text-white shadow-sm hover:bg-[#0E4413] active:scale-[0.99] disabled:opacity-60 transition-all"
+                    >
+                      <UserPlus className="h-4 w-4 text-[#FACC15]" />
+                      <span>
+                        {submitting
+                          ? isHi
+                            ? 'खाता बन रहा है...'
+                            : 'Creating Account...'
+                          : registerForOther
+                            ? isHi
+                              ? 'नया टीम सदस्य रजिस्टर करें'
+                              : 'Register Team Member'
+                            : isHi
+                              ? 'मेरा खाता बनाएं (Sign Up)'
+                              : 'Create My Account'}
+                      </span>
+                    </button>
+
+                    <div className="flex flex-col items-center justify-between gap-2 border-t border-[#E6EBE1] pt-4 sm:flex-row">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('signin');
+                          setErrorMsg(null);
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-bold text-[#145A1A] hover:underline"
+                      >
+                        <LogIn className="h-4 w-4" />
+                        {isHi ? 'पहले से खाता है? यहाँ लॉगिन करें' : 'Already have an account? Login here'}
+                      </button>
+
+                      {onBrowseStore && (
+                        <button
+                          type="button"
+                          onClick={onBrowseStore}
+                          className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[#4B5563] hover:text-[#145A1A] hover:underline"
+                        >
+                          {isHi ? 'पहले क्लिनिक व स्टोर देखें →' : 'Explore Clinic & Shop first →'}
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Welcome & Key Benefits Panel: Order 2 on Mobile (below form), Order 1 on Desktop */}
+          <div className="order-2 lg:order-1 lg:col-span-5 space-y-4">
+            <div className="rounded-3xl border border-[#C7D7C0] bg-[#0B311A] p-6 text-white shadow-lg sm:p-7">
+              <p className="text-xs font-semibold tracking-wide text-[#FACC15]">
+                {isHi ? 'संध्या हर्ब्स · पार्टनर और क्लिनिक पोर्टल' : 'SANDHYA HERBS · PARTNER & CLINIC PORTAL'}
               </p>
 
-              <div className="mt-5 space-y-2.5 border-t border-white/15 pt-4 text-xs text-[#E4EFE0]">
-                <div className="flex items-center gap-2.5">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#FACC15]" />
+              <h2 style={{ textWrap: 'balance' }} className="mt-2.5 font-display text-2xl font-bold leading-snug text-white sm:text-[26px]">
+                {isHi
+                  ? 'आयुर्वेद, फिजियोथेरेपी और 10-लेवल टीम नेटवर्क — एक जगह'
+                  : 'Wellness Care & 10-Level Partner Network in One Place'}
+              </h2>
+
+              <p className="mt-2.5 text-sm leading-relaxed text-[#D0E2CB]">
+                {isHi
+                  ? 'अपने मोबाइल नंबर और पासवर्ड से कुछ ही सेकंड में जुड़ें, ऑर्डर ट्रैक करें और अपनी टीम बढ़ाएं।'
+                  : 'Sign in quickly with your mobile number, Partner ID, or email to manage your orders, team genealogy, and wallet.'}
+              </p>
+
+              <div className="mt-5 space-y-3 border-t border-white/15 pt-4 text-sm text-[#E8F2E4]">
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#FACC15]" />
                   <span>
                     {isHi
-                      ? '₹1,500 स्टार्टर पैकेज · QR/UPI + UTR द्वारा मैन्युअल सत्यापन'
-                      : '₹1,500 Active Starter Package · QR/UPI + UTR Verification'}
+                      ? 'तुरंत Partner ID (KC-...) और पर्सनल रेफरल लिंक पाएं'
+                      : 'Instant Partner ID (KC-...) & shareable referral link'}
                   </span>
                 </div>
-                <div className="flex items-center gap-2.5">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#FACC15]" />
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#FACC15]" />
                   <span>
                     {isHi
-                      ? 'लाइव 10-लेवल नेटवर्क आय और रेफरल लिंक डैशबोर्ड'
-                      : 'Live Referral Genealogy Tree, Wallet & 10-Level Earnings'}
+                      ? 'बिना लॉग-आउट किए अपने फोन से नए सदस्य जोड़ें'
+                      : 'Register team members right from your phone without signing out'}
                   </span>
                 </div>
-                <div className="flex items-center gap-2.5">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#FACC15]" />
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#FACC15]" />
                   <span>
                     {isHi
-                      ? 'मोबाइल नंबर या ईमेल + पासवर्ड से आसान लॉगिन'
-                      : 'Easy Mobile Number / Email & Password Login on Any Device'}
+                      ? 'मोबाइल नंबर, ईमेल या Partner ID से आसान लॉगिन'
+                      : 'Simple login via Mobile Number, Partner ID, or Email'}
                   </span>
                 </div>
               </div>
@@ -260,423 +847,12 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
                 <button
                   type="button"
                   onClick={onBrowseStore}
-                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/15 sm:hidden"
+                  className="mt-5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/15 sm:hidden"
                 >
-                  <Store className="h-3.5 w-3.5 text-[#FACC15]" />
-                  {isHi ? 'क्लिनिक और स्टोर देखें' : 'Browse Clinic & Store'}
+                  <Store className="h-4 w-4 text-[#FACC15]" />
+                  {isHi ? 'क्लिनिक और स्टोर देखें' : 'Browse Clinic & Store as Guest'}
                 </button>
               )}
-            </div>
-          </div>
-
-          {/* Right Auth Card: Sign Up First + Login Tab */}
-          <div className="lg:col-span-7">
-            <div className="overflow-hidden rounded-3xl border border-[#C7D7C0] bg-[#FCFDFA] shadow-xl">
-              {/* Top Switcher Bar */}
-              <div className="bg-[#0B311A] p-3 sm:px-6 sm:py-4">
-                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#072111] p-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('signup');
-                      setErrorMsg(null);
-                    }}
-                    className={`flex h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors sm:text-sm ${
-                      tab === 'signup'
-                        ? 'bg-[#EAB308] text-[#0B311A]'
-                        : 'text-[#DCEAD8] hover:text-white'
-                    }`}
-                  >
-                    <UserPlus className="h-4 w-4" />
-                    {isHi ? 'नया साइन अप (Sign Up)' : 'Sign Up (New User)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('signin');
-                      setErrorMsg(null);
-                    }}
-                    className={`flex h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors sm:text-sm ${
-                      tab === 'signin'
-                        ? 'bg-[#EAB308] text-[#0B311A]'
-                        : 'text-[#DCEAD8] hover:text-white'
-                    }`}
-                  >
-                    <LogIn className="h-4 w-4" />
-                    {isHi ? 'लॉगिन (Login)' : 'Login (Existing User)'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="p-5 sm:p-6">
-                {tab === 'signup' ? (
-                  <form onSubmit={handleSignUp} className="space-y-4">
-                    {normalizedCode ? (
-                      <div className="rounded-2xl border border-[#145A1A]/30 bg-[#EBF4E4] px-3.5 py-2.5">
-                        <div className="flex items-start gap-2">
-                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#145A1A]" />
-                          <div className="min-w-0 text-xs">
-                            <p className="font-bold text-[#145A1A]">
-                              Referral Code Applied:{' '}
-                              <span className="font-mono text-[#0B311A]">{normalizedCode}</span>
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-[#2E4B38]">
-                              {matchedSponsor
-                                ? `Referred by ${matchedSponsor.displayName} (${matchedSponsor.memberCode}). Placed under their team.`
-                                : 'New Partner ID will be linked under this referrer upon registration.'}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="rounded-2xl border border-[#DCE5D5] bg-[#F4F7F0] px-3.5 py-2.5 text-[11px] text-[#375140]">
-                        {isHi
-                          ? 'यदि किसी ने आपको रेफर किया है तो उनका कोड डालें (या खाली छोड़ें)।'
-                          : 'Enter your referrer’s Sponsor Code below if invited (or leave blank to join under clinic root).'}
-                      </div>
-                    )}
-
-                    {createdOther && (
-                      <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3.5 text-xs text-emerald-950">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-emerald-900">
-                            Partner Registered: {createdOther.summary.memberCode}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={handleCopyOther}
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-white"
-                          >
-                            {copiedCreds ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                            {copiedCreds ? 'Copied' : 'Copy Details'}
-                          </button>
-                        </div>
-                        <p className="mt-1 font-mono text-[11px]">
-                          Mobile: {createdOther.summary.phone} · Password: {createdOther.password}
-                        </p>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                      <div>
-                        <label className="block text-xs font-semibold text-[#111827]">
-                          {isHi ? 'पूरा नाम' : 'Full Name'} <span className="text-rose-600">*</span>
-                        </label>
-                        <div className="relative mt-1">
-                          <User className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A7261]" />
-                          <input
-                            type="text"
-                            required
-                            value={fullName}
-                            onChange={(e) => setFullName(e.target.value)}
-                            placeholder={isHi ? 'पूरा नाम लिखें' : 'Enter full name'}
-                            className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] pl-9 pr-3 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-white focus:outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-[#111827]">
-                          {isHi ? 'मोबाइल / WhatsApp नंबर' : 'Mobile / WhatsApp'}{' '}
-                          <span className="text-rose-600">*</span>
-                        </label>
-                        <div className="relative mt-1">
-                          <Phone className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A7261]" />
-                          <input
-                            type="tel"
-                            required
-                            value={phone}
-                            onChange={(e) => setPhone(e.target.value)}
-                            placeholder="10-digit mobile number"
-                            className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] pl-9 pr-3 font-mono text-sm text-[#111827] focus:border-[#145A1A] focus:bg-white focus:outline-none"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                      <div>
-                        <label className="block text-xs font-semibold text-[#111827]">
-                          {isHi ? 'ईमेल (वैकल्पिक)' : 'Email Address (Optional)'}
-                        </label>
-                        <div className="relative mt-1">
-                          <Mail className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A7261]" />
-                          <input
-                            type="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder={isHi ? 'वैकल्पिक (मोबाइल से भी लॉगिन होगा)' : 'Optional email address'}
-                            className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] pl-9 pr-3 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-white focus:outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-[#111827]">
-                          {isHi ? 'पासवर्ड बनाएं' : 'Create Password'}{' '}
-                          <span className="text-rose-600">*</span>
-                        </label>
-                        <div className="relative mt-1">
-                          <KeyRound className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A7261]" />
-                          <input
-                            type={showPassword ? 'text' : 'password'}
-                            required
-                            minLength={6}
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder={isHi ? 'कम से कम 6 अक्षर' : 'Min 6 characters'}
-                            className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] pl-9 pr-10 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-white focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowPassword((prev) => !prev)}
-                            className="absolute right-3 top-2.5 text-[#5A7261] hover:text-[#111827]"
-                            aria-label="Toggle password visibility"
-                          >
-                            {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                      <div>
-                        <label className="flex items-center justify-between text-xs font-semibold text-[#111827]">
-                          <span>{isHi ? 'रेफरल / स्पॉन्सर कोड' : 'Referrer / Sponsor Code'}</span>
-                          {incomingReferralCode && normalizedCode === incomingReferralCode && (
-                            <span className="font-mono text-[10px] font-bold text-[#145A1A]">
-                              Auto-filled
-                            </span>
-                          )}
-                        </label>
-                        <div className="relative mt-1">
-                          <GitBranch className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A7261]" />
-                          <input
-                            type="text"
-                            value={sponsorCode}
-                            onChange={(e) => setSponsorCode(e.target.value.toUpperCase())}
-                            placeholder="e.g. KC-1001"
-                            className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] pl-9 pr-3 font-mono text-sm uppercase text-[#111827] focus:border-[#145A1A] focus:bg-white focus:outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-[#111827]">
-                          {isHi ? 'टीम प्लेसमेंट' : 'Network Placement Leg'}
-                        </label>
-                        <div className="mt-1 grid grid-cols-3 gap-1.5">
-                          {(
-                            [
-                              { id: 'auto', label: 'Auto' },
-                              { id: 'left', label: 'Left' },
-                              { id: 'right', label: 'Right' },
-                            ] as const
-                          ).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setPreferredLeg(opt.id)}
-                              className={`h-10 rounded-xl border text-xs font-semibold transition-colors ${
-                                preferredLeg === opt.id
-                                  ? 'border-[#145A1A] bg-[#EBF4E4] text-[#145A1A]'
-                                  : 'border-[#DCE5D5] bg-[#F7FAF3] text-[#4B5563] hover:bg-[#EEF3E8]'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <label className="flex items-start gap-2 rounded-xl border border-[#DCE5D5] bg-[#F4F7F0] px-3 py-2 text-[11px] text-[#2E4B38] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={registerForOther}
-                        onChange={(e) => setRegisterForOther(e.target.checked)}
-                        className="mt-0.5 h-3.5 w-3.5 accent-[#145A1A]"
-                      />
-                      <span>
-                        {isHi
-                          ? 'मैं अपने मोबाइल से किसी और व्यक्ति का रजिस्ट्रेशन कर रहा हूँ (रजिस्टर करने के बाद यही स्क्रीन खुली रखें)'
-                          : 'I am registering someone else from my phone (stay on this screen and show their login details)'}
-                      </span>
-                    </label>
-
-                    {errorMsg && (
-                      <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                        {errorMsg}
-                      </p>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] text-sm font-bold text-white hover:bg-[#0E4413] disabled:opacity-60 transition-colors"
-                    >
-                      <UserPlus className="h-4 w-4 text-[#FACC15]" />
-                      {submitting
-                        ? isHi
-                          ? 'खाता बन रहा है...'
-                          : 'Creating Account...'
-                        : registerForOther
-                          ? isHi
-                            ? 'नया पार्टनर रजिस्टर करें'
-                            : 'Register Partner Account'
-                          : isHi
-                            ? 'साइन अप करें (मोबाइल व पासवर्ड से)'
-                            : 'Sign Up with Mobile & Password'}
-                    </button>
-
-                    <div className="flex flex-col items-center justify-between gap-2 border-t border-[#E6EBE1] pt-3 sm:flex-row">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTab('signin');
-                          setErrorMsg(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#145A1A] hover:underline"
-                      >
-                        <LogIn className="h-3.5 w-3.5" />
-                        {isHi
-                          ? 'पहले से साइन अप है? यहाँ से लॉगिन करें'
-                          : 'Already Signed Up? Click here to Login'}
-                      </button>
-
-                      {onBrowseStore && (
-                        <button
-                          type="button"
-                          onClick={onBrowseStore}
-                          className="text-xs font-medium text-[#4B5563] hover:text-[#145A1A] hover:underline"
-                        >
-                          {isHi ? 'पहले क्लिनिक व प्रोडक्ट देखें →' : 'Explore Clinic & Shop first →'}
-                        </button>
-                      )}
-                    </div>
-                  </form>
-                ) : (
-                  <form onSubmit={handlePasswordSignIn} className="space-y-4 py-1">
-                    <div className="rounded-2xl border border-[#DCE5D5] bg-[#F4F7F0] p-4">
-                      <h2 className="text-base font-bold text-[#111827]">
-                        {isHi ? 'पंजीकृत सदस्य लॉगिन' : 'Registered Member Login'}
-                      </h2>
-                      <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">
-                        {isHi
-                          ? 'अपना पंजीकृत मोबाइल नंबर, ईमेल या पार्टनर ID (KC-...) और पासवर्ड डालकर लॉगिन करें।'
-                          : 'Enter your registered 10-digit Mobile Number, Email, or Partner ID and Password to open your Dashboard.'}
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-[#111827]">
-                        {isHi ? 'मोबाइल नंबर, ईमेल या Partner ID' : 'Mobile Number, Email or Partner ID'}{' '}
-                        <span className="text-rose-600">*</span>
-                      </label>
-                      <div className="relative mt-1">
-                        <Phone className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A7261]" />
-                        <input
-                          type="text"
-                          required
-                          value={loginIdentifier}
-                          onChange={(e) => setLoginIdentifier(e.target.value)}
-                          placeholder="e.g. 9876543210, KC-1001 or name@email.com"
-                          className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] pl-9 pr-3 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-white focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-[#111827]">
-                        {isHi ? 'पासवर्ड' : 'Password'} <span className="text-rose-600">*</span>
-                      </label>
-                      <div className="relative mt-1">
-                        <KeyRound className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A7261]" />
-                        <input
-                          type={showLoginPassword ? 'text' : 'password'}
-                          required
-                          value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
-                          placeholder={isHi ? 'अपना पासवर्ड डालें' : 'Enter your password'}
-                          className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] pl-9 pr-10 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-white focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowLoginPassword((prev) => !prev)}
-                          className="absolute right-3 top-2.5 text-[#5A7261] hover:text-[#111827]"
-                          aria-label="Toggle login password visibility"
-                        >
-                          {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    {errorMsg && (
-                      <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                        {errorMsg}
-                      </p>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] text-sm font-bold text-white hover:bg-[#0E4413] disabled:opacity-60 transition-colors"
-                    >
-                      <LogIn className="h-4 w-4 text-[#FACC15]" />
-                      {submitting
-                        ? isHi
-                          ? 'लॉगिन हो रहा है...'
-                          : 'Signing In...'
-                        : isHi
-                          ? 'पासवर्ड से लॉगिन करें'
-                          : 'Login with Password'}
-                      <ArrowRight className="h-4 w-4 text-[#FACC15]" />
-                    </button>
-
-                    <div className="relative flex items-center">
-                      <div className="grow border-t border-[#DCE5D5]" />
-                      <span className="mx-3 text-[10px] font-semibold uppercase text-[#6B7280]">or</span>
-                      <div className="grow border-t border-[#DCE5D5]" />
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handleGoogleSignIn}
-                      className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] text-xs font-semibold text-[#0F2417] hover:bg-[#E9F0E4] disabled:opacity-60 transition-colors"
-                    >
-                      <ShieldCheck className="h-4 w-4 text-[#145A1A]" />
-                      {isHi ? 'Google से लॉगिन करें' : 'Login with Google'}
-                    </button>
-
-                    <div className="flex flex-col items-center justify-between gap-2 border-t border-[#E6EBE1] pt-3 sm:flex-row">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTab('signup');
-                          setErrorMsg(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#145A1A] hover:underline"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        {isHi
-                          ? 'नए यूज़र हैं? नया साइन अप करें'
-                          : 'New user? Create an Account (Sign Up)'}
-                      </button>
-
-                      {onBrowseStore && (
-                        <button
-                          type="button"
-                          onClick={onBrowseStore}
-                          className="text-xs font-medium text-[#4B5563] hover:text-[#145A1A] hover:underline"
-                        >
-                          {isHi ? 'क्लिनिक और स्टोर देखें →' : 'Browse Clinic & Store →'}
-                        </button>
-                      )}
-                    </div>
-                  </form>
-                )}
-              </div>
             </div>
           </div>
         </div>

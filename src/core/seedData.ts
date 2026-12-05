@@ -313,7 +313,7 @@ export const DEFAULT_SYSTEM_CONFIG: Omit<SystemConfig, 'updatedAt'> = {
   companyIfsc: 'SBIN0004128',
   depositQrUrl: '',
   franchisePackageFeeInr: 500000,
-  franchiseOutlookImageUrl: '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg',
+  franchiseOutlookImageUrl: '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
   updatedBy: 'system',
 };
 
@@ -652,7 +652,7 @@ export const PRESET_GALLERY_IMAGES = [
   { label: 'Lumbar Traction Belt', url: '/src/assets/images/product_lumbar_brace_1795497439947.jpg' },
   { label: 'Herbal Recovery Balm', url: '/src/assets/images/product_herbal_balm_1795497440273.jpg' },
   { label: 'Ayurvedic Wellness Banner', url: '/src/assets/images/banner_ayurveda_ref_1795795015892.jpg' },
-  { label: 'Physio Clinic Exterior Outlook', url: '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg' },
+  { label: 'Tier-3 City Franchise Outlet Outlook', url: '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg' },
   { label: 'Clinic Reception Interior', url: '/src/assets/images/clinic_reception_ref_1795795016083.jpg' },
 ];
 

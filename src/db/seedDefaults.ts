@@ -1,4 +1,4 @@
-import { count } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   catalog,
@@ -28,7 +28,7 @@ const SEED_SYSTEM_CONFIG = {
   companyIfsc: 'SBIN0004128',
   depositQrUrl: '',
   franchisePackageFeeInr: 500000,
-  franchiseOutlookImageUrl: '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg',
+  franchiseOutlookImageUrl: '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
   updatedBy: 'system',
 };
 
@@ -332,6 +332,16 @@ async function runSeedOnce() {
   const [{ value: cfgCount }] = await db.select({ value: count() }).from(systemConfig);
   if (cfgCount === 0) {
     await db.insert(systemConfig).values(SEED_SYSTEM_CONFIG).onConflictDoNothing();
+  } else {
+    await db
+      .update(systemConfig)
+      .set({ franchiseOutlookImageUrl: '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg' })
+      .where(
+        eq(
+          systemConfig.franchiseOutlookImageUrl,
+          '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg',
+        ),
+      );
   }
 
   const [{ value: catCount }] = await db.select({ value: count() }).from(catalog);

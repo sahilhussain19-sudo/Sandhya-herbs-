@@ -13,7 +13,6 @@ import {
   KeyRound,
   Layers,
   Leaf,
-  Lock,
   LogOut,
   MapPin,
   Phone,
@@ -426,7 +425,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
               className="h-full w-full object-cover"
             />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0A3D12]/85 via-[#0A3D12]/35 to-transparent px-2 py-1 text-white">
-              <p className="font-display text-[10px] font-bold text-[#FACC15]">Sandhya Herbs®</p>
+              <p className="font-display text-[10px] font-bold text-[#FACC15]">Sandhya Herbs</p>
               <p className="text-[8px] text-[#ECFDF5]">Ayurveda &amp; Physiotherapy Center</p>
             </div>
           </div>
@@ -547,148 +546,145 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
             </button>
           </div>
         ) : (
-          <form onSubmit={handleLogin} className="space-y-2.5">
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#E9EFE2] p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setPortalMode('signup');
-                  setLoginError(null);
-                }}
-                className={`h-8 rounded-lg text-xs font-bold transition-colors ${
-                  portalMode === 'signup' ? 'bg-[#145A1A] text-white' : 'text-[#374151]'
-                }`}
-              >
-                {t(language, 'signUp')}
-              </button>
+          <form onSubmit={handleLogin} className="space-y-3">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#E9EFE2] p-1">
               <button
                 type="button"
                 onClick={() => {
                   setPortalMode('signin');
                   setLoginError(null);
                 }}
-                className={`h-8 rounded-lg text-xs font-bold transition-colors ${
+                className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors ${
                   portalMode === 'signin' ? 'bg-[#145A1A] text-white' : 'text-[#374151]'
                 }`}
               >
                 {t(language, 'signIn')}
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalMode('signup');
+                  setLoginError(null);
+                }}
+                className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors ${
+                  portalMode === 'signup' ? 'bg-[#145A1A] text-white' : 'text-[#374151]'
+                }`}
+              >
+                {t(language, 'signUp')}
+              </button>
             </div>
 
             {portalMode === 'signup' ? (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-[#111827]">{t(language, 'createAccount')}</h2>
                   <button
                     type="button"
                     onClick={() => openAuthModal('signup', sponsorInput)}
-                    className="text-[11px] font-semibold text-[#145A1A] underline underline-offset-2"
+                    className="min-h-[36px] text-xs font-semibold text-[#145A1A] underline underline-offset-2"
                   >
-                    Register Another / Full Form
+                    {language === 'hi' ? 'किसी और को जोड़ें' : 'Register Team Member'}
                   </button>
                 </div>
                 {sponsorInput.trim() && (
-                  <p className="rounded-lg border border-[#145A1A]/25 bg-[#EBF4E4] px-2.5 py-1 text-[11px] font-semibold text-[#145A1A]">
+                  <p className="rounded-lg border border-[#145A1A]/25 bg-[#EBF4E4] px-2.5 py-1.5 text-[11px] font-semibold text-[#145A1A]">
                     Referral Code Applied: <span className="font-mono">{sponsorInput.trim().toUpperCase()}</span>
                   </p>
                 )}
                 <input
                   type="text"
                   required
+                  autoComplete="name"
                   value={fullNameInput}
                   onChange={(e) => setFullNameInput(e.target.value)}
                   placeholder={`${t(language, 'fullNameLabel')} *`}
-                  className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FCFDFA] px-3.5 text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
                 />
-                <input
-                  type="tel"
-                  required
-                  value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
-                  placeholder={`${t(language, 'mobileLabel')} *`}
-                  className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 font-mono text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
-                />
-                <input
-                  type="email"
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="Email Address (Optional)"
-                  className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
-                />
+                <div className="flex">
+                  <span className="inline-flex h-11 items-center rounded-l-xl border border-r-0 border-[#DCE4D5] bg-[#EEF3E8] px-2.5 font-mono text-xs font-semibold text-[#1B4323]">
+                    +91
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    maxLength={12}
+                    required
+                    value={phoneInput}
+                    onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder={`${t(language, 'mobileLabel')} *`}
+                    className="h-11 w-full rounded-r-xl border border-[#DCE4D5] bg-[#FCFDFA] px-3 font-mono text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                  />
+                </div>
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
                     minLength={6}
+                    autoComplete="new-password"
                     value={passwordInput}
                     onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="Create Password (min 6 chars) *"
-                    className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] pl-3 pr-9 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                    placeholder={language === 'hi' ? 'पासवर्ड बनाएं (कम से कम 6 अक्षर) *' : 'Create Password (min 6 chars) *'}
+                    className="h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FCFDFA] pl-3.5 pr-11 text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-2.5 top-2.5 text-[#5A7261]"
+                    className="absolute right-1 top-0.5 flex h-10 w-10 items-center justify-center text-[#5A7261]"
                     aria-label="Toggle password"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
-                <input
-                  type="text"
-                  value={sponsorInput}
-                  onChange={(e) => setSponsorInput(e.target.value.toUpperCase())}
-                  placeholder={`${t(language, 'sponsorLabel')} (${t(language, 'sponsorPlaceholder')})`}
-                  className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:outline-none"
-                />
-                <div className="rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] p-2">
-                  <div className="flex items-center justify-between text-[10px] font-bold text-[#0F2417]">
-                    <span>Joining Packages</span>
-                    <span className="font-mono text-[#145A1A]">Only ₹1,500 Active</span>
-                  </div>
-                  <div className="mt-1 grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
-                    <div className="rounded-md border border-[#145A1A] bg-[#EBF4E4] py-1 font-bold text-[#145A1A]">
-                      ₹1,500
-                    </div>
-                    {[3000, 6000, 12000].map((amt) => (
-                      <div
-                        key={amt}
-                        className="flex items-center justify-center gap-0.5 rounded-md border border-[#DCE4D5] bg-[#EEF2EB] py-1 text-[#6B7280]"
-                      >
-                        <Lock className="h-2.5 w-2.5" />
-                        <span>{amt / 1000}k</span>
-                      </div>
-                    ))}
-                  </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={sponsorInput}
+                    onChange={(e) => setSponsorInput(e.target.value.toUpperCase())}
+                    placeholder={`${t(language, 'sponsorLabel')}`}
+                    className="h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FCFDFA] px-3.5 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                  />
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder={language === 'hi' ? 'ईमेल (वैकल्पिक)' : 'Email (Optional)'}
+                    className="h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FCFDFA] px-3.5 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                  />
                 </div>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <h2 className="text-sm font-bold text-[#111827]">{t(language, 'loginTitle')}</h2>
-                <p className="text-[11px] text-[#4B5563]">
-                  Enter registered 10-digit Mobile Number or Email &amp; Password.
+                <p className="text-xs text-[#4B5563]">
+                  {language === 'hi'
+                    ? 'मोबाइल नंबर, Partner ID या ईमेल और पासवर्ड डालें।'
+                    : 'Enter registered Mobile Number, Partner ID, or Email & Password.'}
                 </p>
                 <input
                   type="text"
                   required
+                  autoComplete="username"
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
-                  placeholder="Mobile Number or Email *"
-                  className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                  placeholder={language === 'hi' ? 'मोबाइल नंबर, KC-... या ईमेल *' : 'Mobile, KC-... or Email *'}
+                  className="h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FCFDFA] px-3.5 text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
                 />
                 <div className="relative">
                   <input
                     type={showLoginPassword ? 'text' : 'password'}
                     required
+                    autoComplete="current-password"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Password *"
-                    className="h-10 w-full rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] pl-3 pr-9 text-xs text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                    placeholder={language === 'hi' ? 'पासवर्ड *' : 'Password *'}
+                    className="h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FCFDFA] pl-3.5 pr-11 text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setShowLoginPassword((prev) => !prev)}
-                    className="absolute right-2.5 top-2.5 text-[#5A7261]"
+                    className="absolute right-1 top-0.5 flex h-10 w-10 items-center justify-center text-[#5A7261]"
                     aria-label="Toggle login password"
                   >
                     {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -698,13 +694,15 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
             )}
 
             {loginError && (
-              <p className="rounded-lg bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700">{loginError}</p>
+              <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {loginError}
+              </p>
             )}
 
             <button
               type="submit"
               disabled={signingIn}
-              className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#145A1A] text-xs font-semibold text-white active:scale-[0.98] disabled:opacity-60"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#145A1A] text-sm font-bold text-white active:scale-[0.98] disabled:opacity-60"
             >
               {portalMode === 'signup' ? (
                 <UserPlus className="h-4 w-4 text-[#FACC15]" />
@@ -714,8 +712,12 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
               {signingIn
                 ? t(language, 'signingIn')
                 : portalMode === 'signup'
-                  ? 'Register with Mobile & Password'
-                  : 'Sign In with Password'}
+                  ? language === 'hi'
+                    ? 'खाता बनाएं (Register)'
+                    : 'Create Account'
+                  : language === 'hi'
+                    ? 'लॉगिन करें (Sign In)'
+                    : 'Sign In'}
             </button>
 
             {portalMode === 'signin' && (
@@ -723,9 +725,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                 type="button"
                 disabled={signingIn}
                 onClick={handleGoogleSignIn}
-                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] text-[11px] font-semibold text-[#0F2417] disabled:opacity-60"
+                className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] text-xs font-semibold text-[#0F2417] disabled:opacity-60"
               >
-                <ShieldCheck className="h-3.5 w-3.5 text-[#145A1A]" />
+                <ShieldCheck className="h-4 w-4 text-[#145A1A]" />
                 {t(language, 'signInGoogle')}
               </button>
             )}

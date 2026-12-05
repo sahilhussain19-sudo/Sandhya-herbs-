@@ -93,7 +93,6 @@ export const MobileAppShell: React.FC = () => {
                   <p className="truncate font-display text-[15px] font-bold tracking-tight">
                     <span className="text-[#145A1A]">Sandhya</span>{' '}
                     <span className="text-[#4E2A14]">Herbs</span>
-                    <sup className="ml-0.5 text-[9px] text-[#4E2A14]">®</sup>
                   </p>
                   <p className="mt-0.5 truncate text-[9px] font-medium text-[#4B5563]">
                     Ayurveda | Physiotherapy | Wellness

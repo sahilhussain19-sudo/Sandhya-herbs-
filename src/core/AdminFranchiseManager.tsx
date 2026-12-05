@@ -46,7 +46,7 @@ export const AdminFranchiseManager: React.FC = () => {
   const [packageFee, setPackageFee] = useState(String(systemConfig.franchisePackageFeeInr || 500000));
   const [outlookUrl, setOutlookUrl] = useState(
     systemConfig.franchiseOutlookImageUrl ||
-      '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg',
+      '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
   );
   const [savingPkg, setSavingPkg] = useState(false);
 

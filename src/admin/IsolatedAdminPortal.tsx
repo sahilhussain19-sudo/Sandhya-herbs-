@@ -143,7 +143,7 @@ export const IsolatedAdminPortal: React.FC = () => {
           <div className="flex items-center gap-3">
             <SandhyaBrandMark className="h-10 w-10 shrink-0" />
             <div>
-              <p className="font-display text-lg font-bold text-[#FACC15]">Sandhya Herbs®</p>
+              <p className="font-display text-lg font-bold text-[#FACC15]">Sandhya Herbs</p>
               <p className="text-xs text-[#C4DAC0]">
                 Isolated Admin Portal · <span className="font-mono">{PRIMARY_DOMAIN}/admin</span>
               </p>
