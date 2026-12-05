@@ -20,7 +20,6 @@ import { type RegisteredPartnerSummary, useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
 import { LANGUAGE_LABELS, SUPPORTED_LANGUAGES } from '../core/i18n';
 import { DEMO_GENEALOGY_SEED } from '../core/seedData';
-import { JoiningPackagesGrid } from './JoiningPackagesGrid';
 import { SandhyaBrandMark } from './SandhyaLogo';
 
 interface UserAuthGateProps {
@@ -47,7 +46,6 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
   const [showPassword, setShowPassword] = useState(false);
   const [sponsorCode, setSponsorCode] = useState(incomingReferralCode);
   const [preferredLeg, setPreferredLeg] = useState<'auto' | 'left' | 'right'>('auto');
-  const [includeStarterPackage, setIncludeStarterPackage] = useState(true);
   const [registerForOther, setRegisterForOther] = useState(false);
 
   const [loginIdentifier, setLoginIdentifier] = useState('');
@@ -95,7 +93,7 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
         password,
         sponsorCode: normalizedCode,
         preferredLeg,
-        includeStarterPackage,
+        includeStarterPackage: false,
         staySignedOut: registerForOther,
       });
       if (registerForOther) {
@@ -505,14 +503,6 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
                           : 'I am registering someone else from my phone (stay on this screen and show their login details)'}
                       </span>
                     </label>
-
-                    {!registerForOther && (
-                      <JoiningPackagesGrid
-                        variant="compact"
-                        autoAddStarter={includeStarterPackage}
-                        onToggleAutoAddStarter={setIncludeStarterPackage}
-                      />
-                    )}
 
                     {errorMsg && (
                       <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">

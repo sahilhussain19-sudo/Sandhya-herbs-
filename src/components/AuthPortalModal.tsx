@@ -18,7 +18,6 @@ import {
 import { type RegisteredPartnerSummary, useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
 import { DEMO_GENEALOGY_SEED } from '../core/seedData';
-import { JoiningPackagesGrid } from './JoiningPackagesGrid';
 import { SandhyaBrandMark } from './SandhyaLogo';
 
 export const AuthPortalModal: React.FC = () => {
@@ -44,7 +43,6 @@ export const AuthPortalModal: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [sponsorCode, setSponsorCode] = useState(authModalPrefillSponsor || incomingReferralCode);
   const [preferredLeg, setPreferredLeg] = useState<'auto' | 'left' | 'right'>('auto');
-  const [includeStarterPackage, setIncludeStarterPackage] = useState(true);
   const [registerForOther, setRegisterForOther] = useState(false);
 
   const [loginIdentifier, setLoginIdentifier] = useState('');
@@ -99,7 +97,7 @@ export const AuthPortalModal: React.FC = () => {
         password,
         sponsorCode: normalizedCode,
         preferredLeg,
-        includeStarterPackage,
+        includeStarterPackage: false,
         staySignedOut: registerForOther,
       });
       if (registerForOther) {
@@ -413,14 +411,6 @@ export const AuthPortalModal: React.FC = () => {
                   I am registering someone else from my mobile (stay on this screen and show their login details)
                 </span>
               </label>
-
-              {!registerForOther && (
-                <JoiningPackagesGrid
-                  variant="compact"
-                  autoAddStarter={includeStarterPackage}
-                  onToggleAutoAddStarter={setIncludeStarterPackage}
-                />
-              )}
 
               {errorMsg && (
                 <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">

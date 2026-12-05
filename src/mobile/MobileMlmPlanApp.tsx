@@ -13,14 +13,13 @@ import { useApp } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { DEMO_REFERRAL_EXAMPLES } from '../core/seedData';
-import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 
 interface MobileMlmPlanAppProps {
   onBackToAccount: () => void;
   onOpenCart?: () => void;
 }
 
-export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAccount, onOpenCart }) => {
+export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAccount }) => {
   const {
     authUser,
     profile,
@@ -181,9 +180,6 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
           </p>
         </div>
       </div>
-
-      {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
-      <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
 
       {/* 10-Level Income Chart with Simulator */}
       <section className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">

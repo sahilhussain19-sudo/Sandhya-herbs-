@@ -20,7 +20,6 @@ import { formatINR, t } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
 import type { DepositPaymentMode } from '../core/types';
-import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
 
 const ProgressRing: React.FC<{ value: number; max: number; label: string }> = ({
@@ -75,7 +74,6 @@ interface MobileDashboardAppProps {
 export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
   onOpenMlmPlan,
   onOpenTree,
-  onOpenCart,
 }) => {
   const {
     authUser,
@@ -288,9 +286,6 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
           label={t(language, 'rightTeamSales')}
         />
       </div>
-
-      {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
-      <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
 
       {/* Live Deposit & Withdrawal Request Status */}
       {(depositRequests.length > 0 || withdrawalRequests.length > 0) && (

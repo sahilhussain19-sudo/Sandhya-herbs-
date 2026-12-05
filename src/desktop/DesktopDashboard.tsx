@@ -18,7 +18,6 @@ import { formatINR, t } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
 import type { DepositPaymentMode } from '../core/types';
-import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
 
 interface DesktopDashboardProps {
@@ -26,7 +25,7 @@ interface DesktopDashboardProps {
   onOpenCart?: () => void;
 }
 
-export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPlan, onOpenCart }) => {
+export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPlan }) => {
   const {
     authUser,
     profile,
@@ -332,9 +331,6 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
       </div>
 
       <PartnerRegistrationCard />
-
-      {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
-      <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
 
       {/* Wallet Deposit (UTR) + Income Withdrawal & Request Tracker */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

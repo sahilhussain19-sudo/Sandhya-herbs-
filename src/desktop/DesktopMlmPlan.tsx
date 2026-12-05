@@ -14,14 +14,13 @@ import { useApp } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { DEMO_REFERRAL_EXAMPLES } from '../core/seedData';
-import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 
 interface DesktopMlmPlanProps {
   onBackToAccount: () => void;
   onOpenCart?: () => void;
 }
 
-export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount, onOpenCart }) => {
+export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount }) => {
   const {
     authUser,
     profile,
@@ -200,9 +199,6 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount,
           </div>
         </div>
       </section>
-
-      {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
-      <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
 
       {/* How the Sandhya Herbs Direct Rupee MLM Works */}
       <section className="grid grid-cols-1 gap-4 md:grid-cols-4">

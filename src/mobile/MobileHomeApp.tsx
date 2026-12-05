@@ -33,7 +33,6 @@ import {
   REFERENCE_WHY_CHOOSE,
 } from '../core/referenceSections';
 import { HERO_SLIDES } from '../core/seedData';
-import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 import { ResilientImage } from '../components/ResilientImage';
 
 export type MobileTab = 'home' | 'services' | 'shop' | 'tree' | 'wallet' | 'plan' | 'franchise';
@@ -481,11 +480,6 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
           })}
         </div>
       </section>
-
-      {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
-      <div className="mx-2 mt-3">
-        <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
-      </div>
 
       {/* Member & Partner Login Portal (below reference sections for instant member access) */}
       <section className="mx-2 mt-3 rounded-xl border border-[#DCE4D5] bg-[#F7F9F4] p-3.5">

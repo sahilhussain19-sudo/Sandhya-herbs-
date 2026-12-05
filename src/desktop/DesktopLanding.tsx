@@ -40,7 +40,6 @@ import {
   REFERENCE_WHY_CHOOSE,
 } from '../core/referenceSections';
 import { HERO_SLIDES } from '../core/seedData';
-import { JoiningPackagesGrid } from '../components/JoiningPackagesGrid';
 import { ResilientImage } from '../components/ResilientImage';
 import { SandhyaBrandMark } from '../components/SandhyaLogo';
 
@@ -982,9 +981,6 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
             })}
           </div>
         </section>
-
-        {/* Concept Joining Packages (₹1,500 Active + 3 Locked Tiers) */}
-        <JoiningPackagesGrid variant="full" onActivateStarter={onOpenCart} />
 
         {/* Interactive Clinic Sessions & Herbal Products Storefront */}
         <section id="catalog-section" className="pt-2">
