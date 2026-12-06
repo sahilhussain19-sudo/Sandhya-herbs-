@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
-  Building2,
   GitBranch,
   Home,
   LayoutGrid,
@@ -12,7 +11,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { SandhyaBrandMark } from '../components/SandhyaLogo';
+import { SandhyaBrandLockup, SandhyaBrandMark } from '../components/SandhyaLogo';
 import { useApp } from '../core/AppContext';
 import { LANGUAGE_LABELS, SUPPORTED_LANGUAGES, t } from '../core/i18n';
 import { MobileDashboardApp } from './MobileDashboardApp';
@@ -58,7 +57,7 @@ export const MobileAppShell: React.FC = () => {
   const tabTitle: Record<MobileTab, string> = {
     home: t(language, 'brand'),
     services: 'Physiotherapy Services',
-    shop: 'Ayurvedic Shop',
+    shop: 'Wellness Store',
     tree: t(language, 'navNetwork'),
     wallet: 'Member Account',
     plan: t(language, 'navMlmPlan'),
@@ -84,41 +83,20 @@ export const MobileAppShell: React.FC = () => {
             onClick={() => setTab('home')}
             className="flex items-center gap-1.5 min-w-0 text-left"
           >
-            <SandhyaBrandMark className="h-7 w-7 shrink-0" />
-            <div className="min-w-0 leading-none">
-              {tab === 'home' ? (
-                <>
-                  <p className="truncate font-display text-[15px] font-bold tracking-tight">
-                    <span className="text-[#145A1A]">Sandhya</span>{' '}
-                    <span className="text-[#4E2A14]">Herbs</span>
-                  </p>
-                  <p className="mt-0.5 truncate text-[9px] font-medium text-[#4B5563]">
-                    Ayurveda | Physiotherapy | Wellness
-                  </p>
-                </>
-              ) : (
-                <p className="truncate font-display text-sm font-bold text-[#145A1A]">
+            {tab === 'home' ? (
+              <SandhyaBrandLockup compact />
+            ) : (
+              <>
+                <SandhyaBrandMark className="h-7 w-7 shrink-0" />
+                <p className="truncate font-display text-sm font-bold text-[#11581E]">
                   {tabTitle[tab]}
                 </p>
-              )}
-            </div>
+              </>
+            )}
           </button>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setTab('franchise')}
-            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-bold transition-colors whitespace-nowrap shrink-0 ${
-              tab === 'franchise'
-                ? 'border-[#145A1A] bg-[#145A1A] text-[#FACC15]'
-                : 'border-[#EAB308]/80 bg-[#FEF9C3] text-[#713F12]'
-            }`}
-          >
-            <Building2 className="h-3 w-3 shrink-0" />
-            <span>{t(language, 'navFranchise')}</span>
-          </button>
-
           <button
             type="button"
             onClick={openSearch}
@@ -262,10 +240,7 @@ export const MobileAppShell: React.FC = () => {
           <div className="flex h-full w-72 flex-col justify-between border-r border-[#DCE5D5] bg-[#FCFDFA] p-5">
             <div>
               <div className="flex items-center justify-between border-b border-[#E6EBE1] pb-4">
-                <div className="flex items-center gap-2">
-                  <SandhyaBrandMark className="h-7 w-7" />
-                  <span className="font-display text-base font-bold text-[#145A1A]">Sandhya Herbs</span>
-                </div>
+                <SandhyaBrandLockup compact />
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
@@ -314,7 +289,7 @@ export const MobileAppShell: React.FC = () => {
                     { id: 'home', label: 'Home' },
                     { id: 'franchise', label: `⭐ ${t(language, 'navFranchise')} (6-Level & Map)` },
                     { id: 'services', label: 'Physiotherapy Services' },
-                    { id: 'shop', label: 'Ayurvedic Shop' },
+                    { id: 'shop', label: 'Wellness Store' },
                     { id: 'tree', label: t(language, 'navNetwork') },
                     { id: 'wallet', label: 'Member Account & Wallet' },
                     { id: 'plan', label: t(language, 'openMlmPlan') },

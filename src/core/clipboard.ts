@@ -25,5 +25,5 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 export function buildReferralInviteText(memberCode: string, referralUrl: string): string {
-  return `Sandhya Herbs Physiotherapy & Ayurvedic Wellness Centre ke saath judhein! Apne dard ka natural ilaj karwayein aur har physiotherapy session aur herbal product order par seedha Rupee (₹) commission kamayein. Mere referral code ${memberCode} ke saath join karne ke liye link kholein: ${referralUrl}`;
+  return `Join Sandhya Herbs Health & Wellness Centre! Experience natural physiotherapy and Ayurvedic care while earning direct Rupee (₹) rewards on therapy sessions and herbal products. Use my referral code ${memberCode} to sign up: ${referralUrl}`;
 }

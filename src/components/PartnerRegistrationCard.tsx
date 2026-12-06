@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { type RegisteredPartnerSummary, useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
+import { SignupReviewBox } from './SignupCredentialsCard';
 
 export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { profile, registerWithPassword, showToast } = useApp();
@@ -22,7 +23,8 @@ export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compa
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(true);
+  const [reviewingDraft, setReviewingDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdPartner, setCreatedPartner] = useState<{
@@ -33,8 +35,25 @@ export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compa
 
   if (!profile) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
+    if (displayName.trim().length < 2) {
+      setErrorMsg('Please enter full name (at least 2 characters).');
+      return;
+    }
+    if (phone.replace(/\D/g, '').length < 10) {
+      setErrorMsg('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (password.length < 6) {
+      setErrorMsg('Password must be at least 6 characters.');
+      return;
+    }
+    setReviewingDraft(true);
+  };
+
+  const handleConfirmSave = async () => {
     setErrorMsg(null);
     setSubmitting(true);
     try {
@@ -48,6 +67,7 @@ export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compa
         staySignedOut: true,
       });
       setCreatedPartner({ summary, password });
+      setReviewingDraft(false);
       setDisplayName('');
       setPhone('');
       setEmail('');
@@ -157,7 +177,29 @@ export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compa
         </div>
       )}
 
-      {open && (
+      {open &&
+        (reviewingDraft ? (
+          <div className="mt-4 border-t border-[#DCE6D6] pt-4">
+            <SignupReviewBox
+              draft={{
+                displayName,
+                phone,
+                email,
+                password,
+                sponsorCode: profile.memberCode,
+              }}
+              submitting={submitting}
+              errorMsg={errorMsg}
+              forTeamMember
+              compact={compact}
+              onEdit={() => {
+                setReviewingDraft(false);
+                setErrorMsg(null);
+              }}
+              onConfirmSave={() => void handleConfirmSave()}
+            />
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-[#DCE6D6] pt-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -248,7 +290,7 @@ export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compa
               className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#145A1A] px-4 text-xs font-bold text-white hover:bg-[#0E4413] disabled:opacity-60 transition-colors"
             >
               <UserPlus className="h-3.5 w-3.5 text-[#FACC15]" />
-              {submitting ? 'Registering...' : 'Register Partner'}
+              {submitting ? 'Registering...' : 'Review & Save Partner'}
             </button>
           </div>
 
@@ -258,7 +300,7 @@ export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compa
             </p>
           )}
         </form>
-      )}
+        ))}
     </section>
   );
 };

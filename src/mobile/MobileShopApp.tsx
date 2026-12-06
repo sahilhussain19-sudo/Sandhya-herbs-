@@ -91,12 +91,18 @@ export const MobileShopApp: React.FC<{
                   : 'border-[#D4DED0] bg-[#EEF2EB] opacity-80'
               }`}
             >
-              <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl">
+              <div
+                className={`relative h-24 w-24 shrink-0 overflow-hidden rounded-xl ${
+                  item.imageUrl.includes('complete_joint_care_kit') ? 'bg-[#FAF6EA]' : 'bg-[#E6EDE0]'
+                }`}
+              >
                 <ResilientImage
                   src={item.imageUrl}
                   alt={title}
                   fallbackTitle={title}
-                  className={`h-full w-full object-cover ${isAvailable ? '' : 'grayscale-[45%]'}`}
+                  className={`h-full w-full ${
+                    item.imageUrl.includes('complete_joint_care_kit') ? 'object-contain p-1' : 'object-cover'
+                  } ${isAvailable ? '' : 'grayscale-[45%]'}`}
                 />
                 {item.type === 'product' && (
                   <span

@@ -159,6 +159,12 @@ interface AppContextValue {
     includeStarterPackage?: boolean;
     staySignedOut?: boolean;
   }) => Promise<RegisteredPartnerSummary>;
+  signupReceipt: {
+    summary: RegisteredPartnerSummary;
+    password: string;
+    forTeamMember?: boolean;
+  } | null;
+  clearSignupReceipt: () => void;
   loginWithPassword: (identifier: string, password: string) => Promise<void>;
   loginWithGooglePortal: (sponsorCode?: string) => Promise<void>;
   loginAdminDirect: (email: string, password: string) => Promise<void>;
@@ -167,6 +173,13 @@ interface AppContextValue {
   activateStarterPackage: () => void;
   selectJointCarePackageForCheckout: (pkg: JointCarePlanPackage) => void;
   buyJointCarePackageWithWallet: (pkg: JointCarePlanPackage) => Promise<OrderRecord>;
+  submitJointCarePackageUtr: (params: {
+    pkg: JointCarePlanPackage;
+    paymentMode: DepositPaymentMode;
+    utrNumber: string;
+    senderNote?: string;
+    proofImageUrl?: string;
+  }) => Promise<OrderRecord>;
   updateCartQuantity: (itemId: string, delta: number) => void;
   clearCart: () => void;
   checkoutCart: (params: {
@@ -390,6 +403,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [depositModalContextLabel, setDepositModalContextLabel] = useState<string>(
     '₹1,500 Starter Wellness Package',
   );
+  const [signupReceipt, setSignupReceipt] = useState<{
+    summary: RegisteredPartnerSummary;
+    password: string;
+    forTeamMember?: boolean;
+  } | null>(null);
 
   // Store bearer tokens exclusively in React memory (never localStorage)
   const bearerTokenRef = useRef<string | null>(null);
@@ -400,6 +418,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
+  }, []);
+
+  const clearSignupReceipt = useCallback(() => {
+    setSignupReceipt(null);
   }, []);
 
   const clearToast = useCallback(() => {
@@ -902,7 +924,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       email,
       password,
       sponsorCode,
-      includeStarterPackage = true,
+      includeStarterPackage: _includeStarterPackage = false,
       staySignedOut = false,
     }: {
       displayName: string;
@@ -974,28 +996,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         await refreshMemberState();
         setAuthModalOpen(false);
-        if (includeStarterPackage) {
-          setCart((prev) =>
-            prev.some((c) => c.item.id === STARTER_PACKAGE_CATALOG_ITEM.id)
-              ? prev
-              : [...prev, { item: STARTER_PACKAGE_CATALOG_ITEM, quantity: 1 }],
-          );
-          setDepositModalAmount(1500);
-          setDepositModalInitialTab('deposit');
-          setDepositModalContextLabel('₹1,500 Starter Wellness Package');
-          setDepositModalOpen(true);
-          showToast(
-            `Account registered! Partner ID ${summary.memberCode} linked under ${summary.sponsorCode}. Complete ₹1,500 deposit & UTR below.`,
-          );
-        } else {
-          showToast(`Account registered! Partner ID ${summary.memberCode} linked under ${summary.sponsorCode}.`);
-        }
+        setSignupReceipt({
+          summary,
+          password,
+          forTeamMember: false,
+        });
+        showToast(`Account saved permanently! Partner ID ${summary.memberCode}.`);
       } else {
         if (authUser) {
           await refreshMemberState();
         }
+        setSignupReceipt({
+          summary,
+          password,
+          forTeamMember: true,
+        });
         showToast(
-          `Partner ${summary.displayName} (${summary.memberCode}) registered under ${summary.sponsorCode}. Share their login details!`,
+          `Partner ${summary.displayName} (${summary.memberCode}) saved permanently under ${summary.sponsorCode}.`,
         );
       }
 
@@ -1107,6 +1124,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAllWithdrawals([]);
     setFranchiseInquiries([]);
     setAllFranchiseInquiries([]);
+    setSignupReceipt(null);
     seenNotifIdsRef.current.clear();
     try {
       await signOutUser();
@@ -1260,6 +1278,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       apiFetch,
       authUser,
       getValidBearerToken,
+      profile,
+      refreshMemberState,
+      refreshPublicBootstrap,
+      showToast,
+      systemConfig.directRatePct,
+    ],
+  );
+
+  const submitJointCarePackageUtr = useCallback(
+    async ({
+      pkg,
+      paymentMode,
+      utrNumber,
+      senderNote,
+      proofImageUrl,
+    }: {
+      pkg: JointCarePlanPackage;
+      paymentMode: DepositPaymentMode;
+      utrNumber: string;
+      senderNote?: string;
+      proofImageUrl?: string;
+    }): Promise<OrderRecord> => {
+      if (!authUser || !profile) {
+        throw new Error('Please sign in first to submit package deposit UTR.');
+      }
+      const catItem = toJointCareCatalogItem(pkg, systemConfig.directRatePct);
+      const res = await apiFetch<{ order: OrderRecord }>('/api/orders/manual-utr', {
+        method: 'POST',
+        body: {
+          items: [
+            {
+              id: catItem.id,
+              title: catItem.title,
+              price: catItem.price,
+              directCommission: catItem.directCommission,
+              quantity: 1,
+              type: catItem.type,
+            },
+          ],
+          paymentMode,
+          utrNumber,
+          senderNote: senderNote || `${pkg.name} Package Activation`,
+          proofImageUrl,
+        },
+      });
+      await Promise.all([refreshMemberState(), refreshPublicBootstrap()]);
+      showToast(
+        `${pkg.name} order & UTR sent to Admin. Once approved, your Partner ID & package become Active!`,
+      );
+      return res.order;
+    },
+    [
+      apiFetch,
+      authUser,
       profile,
       refreshMemberState,
       refreshPublicBootstrap,
@@ -1799,6 +1871,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     closePackageDepositModal,
     registerWithPortal,
     registerWithPassword,
+    signupReceipt,
+    clearSignupReceipt,
     loginWithPassword,
     loginWithGooglePortal,
     loginAdminDirect,
@@ -1807,6 +1881,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activateStarterPackage,
     selectJointCarePackageForCheckout,
     buyJointCarePackageWithWallet,
+    submitJointCarePackageUtr,
     updateCartQuantity,
     clearCart,
     checkoutCart,

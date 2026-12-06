@@ -227,6 +227,9 @@ const FALLBACK_PRICES: Record<string, { price: number; directCommission: number;
   'svc-spine-decompression': { price: 1800, directCommission: 220, type: 'service' },
   'svc-sports-rehab': { price: 1400, directCommission: 150, type: 'service' },
   'svc-laser-electro': { price: 1200, directCommission: 120, type: 'service' },
+  'prd-complete-joint-care-kit': { price: 1499, directCommission: 180, type: 'product' },
+  'prd-joint-relief-oil': { price: 799, directCommission: 96, type: 'product' },
+  'prd-gond-siyaah-row': { price: 899, directCommission: 108, type: 'product' },
   'prd-tens-ems-pro': { price: 4200, directCommission: 630, type: 'product' },
   'prd-lumbar-traction': { price: 2950, directCommission: 420, type: 'product' },
   'prd-herbal-recovery': { price: 890, directCommission: 110, type: 'product' },
@@ -3327,13 +3330,14 @@ async function startServer() {
               });
             }
 
+            const wasPending = buyerProfile?.status === 'pending' || buyerNode?.status === 'pending';
             await tx.insert(notifications).values({
               id: `notif-deprev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
               userId: dep.userId,
-              title: 'Payment Approved & Order Confirmed',
-              body: `₹${linkedOrder.subtotal} (UTR: ${dep.utrNumber}) verified by Admin. Order confirmed${
-                cashbackAmt > 0 ? ` + ₹${cashbackAmt} cashback added` : ''
-              }.`,
+              title: wasPending ? 'Partner ID Activated & Order Confirmed' : 'Payment Approved & Order Confirmed',
+              body: `₹${linkedOrder.subtotal} (UTR: ${dep.utrNumber}) verified by Admin. ${
+                wasPending ? 'Your Partner ID is now ACTIVE and order is confirmed' : 'Order confirmed'
+              }${cashbackAmt > 0 ? ` + ₹${cashbackAmt} cashback added` : ''}.`,
               category: linkedOrder.itemType === 'service' ? 'clinic' : 'order',
               read: false,
             });
@@ -3353,24 +3357,55 @@ async function startServer() {
             });
           }
         } else {
+          let activatedStandaloneId = false;
           if (decision === 'approved') {
+            const [cfg] = await tx.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+            const minActivationThreshold = Math.min(1499, Math.max(100, Math.round(cfg?.idActivationFeeInr ?? 1500)));
+            const isPackageOrActivationNote = /package|joint\s*care|activat|starter/i.test(dep.senderNote || '');
+
             const [member] = await tx.select().from(users).where(eq(users.uid, dep.userId)).limit(1);
+            const shouldActivatePending =
+              Boolean(member && member.status === 'pending') &&
+              (dep.amount >= minActivationThreshold || isPackageOrActivationNote);
+
             if (member) {
+              if (shouldActivatePending) activatedStandaloneId = true;
               await tx
                 .update(users)
                 .set({
                   walletBalance: member.walletBalance + dep.amount,
+                  status: shouldActivatePending ? 'active' : member.status,
                   updatedAt: new Date(),
                 })
                 .where(eq(users.uid, dep.userId));
             }
+
+            if (shouldActivatePending) {
+              const [memberNode] = await tx
+                .select()
+                .from(genealogyNodes)
+                .where(eq(genealogyNodes.uid, dep.userId))
+                .limit(1);
+              if (memberNode && memberNode.status === 'pending') {
+                await tx
+                  .update(genealogyNodes)
+                  .set({
+                    status: 'active',
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(genealogyNodes.uid, dep.userId));
+              }
+            }
+
             await tx.insert(commissions).values({
               id: `com-dep-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
               userId: dep.userId,
               sourceMemberCode: dep.memberCode,
               type: 'deposit',
               amount: dep.amount,
-              description: `Wallet deposit approved (UTR: ${dep.utrNumber})`,
+              description: activatedStandaloneId
+                ? `Wallet deposit approved & Partner ID activated (UTR: ${dep.utrNumber})`
+                : `Wallet deposit approved (UTR: ${dep.utrNumber})`,
               status: 'credited',
               monthKey: makeServerMonthKey(),
             });
@@ -3379,10 +3414,17 @@ async function startServer() {
           await tx.insert(notifications).values({
             id: `notif-deprev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
             userId: dep.userId,
-            title: decision === 'approved' ? 'Deposit Approved & Credited' : 'Deposit Request Rejected',
+            title:
+              decision === 'approved'
+                ? activatedStandaloneId
+                  ? 'Deposit Approved & Partner ID Active'
+                  : 'Deposit Approved & Credited'
+                : 'Deposit Request Rejected',
             body:
               decision === 'approved'
-                ? `₹${dep.amount} (UTR: ${dep.utrNumber}) verified by Admin and added to your wallet.`
+                ? activatedStandaloneId
+                  ? `₹${dep.amount} (UTR: ${dep.utrNumber}) verified by Admin. Wallet credited and your Partner ID is now ACTIVE.`
+                  : `₹${dep.amount} (UTR: ${dep.utrNumber}) verified by Admin and added to your wallet.`
                 : `₹${dep.amount} deposit (UTR: ${dep.utrNumber}) rejected: ${cleanNote}`,
             category: 'commission',
             read: false,

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
-  Building2,
   Calendar,
   CalendarCheck,
   CheckCircle2,
@@ -21,7 +20,6 @@ import {
   LogOut,
   MapPin,
   Pause,
-  Phone,
   Play,
   ShieldCheck,
   ShoppingBag,
@@ -41,8 +39,10 @@ import {
 } from '../core/referenceSections';
 import { HERO_SLIDES } from '../core/seedData';
 import { ResilientImage } from '../components/ResilientImage';
-import { SandhyaBrandMark } from '../components/SandhyaLogo';
+import { SandhyaBrandLockup } from '../components/SandhyaLogo';
 import { JointCarePackagesBoard } from '../components/JointCarePackagesBoard';
+import { SignupReviewBox } from '../components/SignupCredentialsCard';
+import { FranchiseBadgeSection } from '../components/FranchiseBadgeSection';
 
 export type DesktopRoute = 'landing' | 'dashboard' | 'genealogy' | 'plan' | 'franchise';
 
@@ -81,8 +81,9 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
   const [phoneInput, setPhoneInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(true);
   const [sponsorInput, setSponsorInput] = useState(incomingReferralCode);
+  const [signupReviewMode, setSignupReviewMode] = useState(false);
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -130,21 +131,54 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
   const handlePortalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
+
+    if (portalMode === 'signup') {
+      if (fullNameInput.trim().length < 2) {
+        setLoginError(language === 'hi' ? 'कृपया पूरा नाम लिखें (कम से कम 2 अक्षर)।' : 'Please enter full name (at least 2 characters).');
+        return;
+      }
+      if (phoneInput.replace(/\D/g, '').length < 10) {
+        setLoginError(language === 'hi' ? 'कृपया सही 10 अंकों का मोबाइल नंबर डालें।' : 'Please enter a valid 10-digit mobile number.');
+        return;
+      }
+      if (passwordInput.length < 6) {
+        setLoginError(language === 'hi' ? 'पासवर्ड कम से कम 6 अक्षर का होना चाहिए।' : 'Password must be at least 6 characters.');
+        return;
+      }
+      const cleanEmail = emailInput.trim().toLowerCase();
+      if (cleanEmail && !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
+        setLoginError(language === 'hi' ? 'कृपया सही ईमेल पता डालें या खाली छोड़ दें।' : 'Please enter a valid email address or leave blank.');
+        return;
+      }
+      setSignupReviewMode(true);
+      return;
+    }
+
     setSigningIn(true);
     try {
-      if (portalMode === 'signup') {
-        await registerWithPassword({
-          displayName: fullNameInput,
-          phone: phoneInput,
-          email: emailInput,
-          password: passwordInput,
-          sponsorCode: sponsorInput,
-        });
-      } else {
-        await loginWithPassword(loginIdentifier, loginPassword);
-      }
+      await loginWithPassword(loginIdentifier, loginPassword);
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Unable to authenticate.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleConfirmDesktopSignup = async () => {
+    setLoginError(null);
+    setSigningIn(true);
+    try {
+      await registerWithPassword({
+        displayName: fullNameInput,
+        phone: phoneInput,
+        email: emailInput,
+        password: passwordInput,
+        sponsorCode: sponsorInput,
+        includeStarterPackage: false,
+      });
+      setSignupReviewMode(false);
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Unable to create account.');
     } finally {
       setSigningIn(false);
     }
@@ -199,10 +233,9 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-6 py-3.5">
           <a
             href="#top"
-            className="font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0"
+            className="font-display text-lg font-extrabold tracking-tight text-[#11581E] whitespace-nowrap shrink-0"
           >
-            <span className="text-[#145A1A]">Sandhya</span>{' '}
-            <span className="text-[#4E2A14]">Herbs</span>
+            SANDHYAHERBS
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#374151]">
@@ -241,14 +274,6 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
             >
               {t(language, 'navDashboard')}
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('franchise')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAB308]/75 bg-[#FEF9C3] px-3 py-1.5 text-xs font-bold text-[#713F12] shadow-2xs hover:bg-[#FEF08A] transition-colors whitespace-nowrap shrink-0"
-            >
-              <Building2 className="h-3.5 w-3.5 text-[#A16207]" />
-              {t(language, 'navFranchise')}
-            </button>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -286,29 +311,9 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
       <div className="border-b border-[#E6EBE1] bg-[#FAFBF8]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-2.5">
           <div className="flex flex-wrap items-center gap-6">
-            <div className="flex items-center gap-2.5">
-              <SandhyaBrandMark className="h-8 w-8 shrink-0" />
-              <div>
-                <p className="font-display text-sm font-bold leading-none">
-                  <span className="text-[#145A1A]">Sandhya</span>{' '}
-                  <span className="text-[#4E2A14]">Herbs</span>
-                </p>
-                <p className="mt-0.5 text-[11px] text-[#4B5563]">Ayurveda | Physiotherapy | Wellness</p>
-              </div>
-            </div>
+            <SandhyaBrandLockup />
 
             <div className="hidden h-7 w-px bg-[#DCE4D5] sm:block" />
-
-            <a
-              href="tel:+919876543210"
-              className="flex items-center gap-2 text-xs text-[#111827] hover:text-[#145A1A]"
-            >
-              <Phone className="h-4 w-4 text-[#145A1A]" />
-              <span>
-                <strong className="font-mono">+91 98765 43210</strong>{' '}
-                <span className="text-[#4B5563]">· Call / WhatsApp</span>
-              </span>
-            </a>
 
             <div className="hidden items-center gap-2 text-xs text-[#111827] lg:flex">
               <MapPin className="h-4 w-4 text-[#145A1A]" />
@@ -584,6 +589,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                       type="button"
                       onClick={() => {
                         setPortalMode('signin');
+                        setSignupReviewMode(false);
                         setLoginError(null);
                       }}
                       className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
@@ -598,6 +604,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                       type="button"
                       onClick={() => {
                         setPortalMode('signup');
+                        setSignupReviewMode(false);
                         setLoginError(null);
                       }}
                       className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
@@ -611,6 +618,27 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                   </div>
 
                   {portalMode === 'signup' ? (
+                    signupReviewMode ? (
+                      <div className="mt-3.5">
+                        <SignupReviewBox
+                          compact
+                          draft={{
+                            displayName: fullNameInput,
+                            phone: phoneInput,
+                            email: emailInput,
+                            password: passwordInput,
+                            sponsorCode: sponsorInput,
+                          }}
+                          submitting={signingIn}
+                          errorMsg={loginError}
+                          onEdit={() => {
+                            setSignupReviewMode(false);
+                            setLoginError(null);
+                          }}
+                          onConfirmSave={() => void handleConfirmDesktopSignup()}
+                        />
+                      </div>
+                    ) : (
                     <div className="mt-3.5 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <h2 className="text-base font-bold tracking-tight text-[#111827]">
@@ -722,6 +750,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                         />
                       </div>
                     </div>
+                    )
                   ) : (
                     <div className="mt-4 space-y-3">
                       <div>
@@ -780,13 +809,14 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                     </div>
                   )}
 
-                  {loginError && (
+                  {!(portalMode === 'signup' && signupReviewMode) && loginError && (
                     <p role="alert" className="mt-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                       {loginError}
                     </p>
                   )}
                 </div>
 
+                {!(portalMode === 'signup' && signupReviewMode) && (
                 <div className="mt-3.5 space-y-2">
                   <button
                     type="submit"
@@ -802,8 +832,8 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                       ? t(language, 'signingIn')
                       : portalMode === 'signup'
                         ? language === 'hi'
-                          ? 'खाता बनाएं (Register)'
-                          : 'Create Account'
+                          ? 'विवरण जांचें और सेव करें'
+                          : 'Review Details & Save'
                         : language === 'hi'
                           ? 'लॉगिन करें (Sign In)'
                           : 'Sign In'}
@@ -826,6 +856,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                     </p>
                   )}
                 </div>
+                )}
               </form>
             )}
           </div>
@@ -931,9 +962,13 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                 fallbackTitle="Sandhya Herbs Clinic"
                 className="h-full w-full object-cover"
               />
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0A3D12]/85 via-[#0A3D12]/35 to-transparent p-4 text-white">
-                <p className="font-display text-lg font-bold text-[#FACC15]">Sandhya Herbs</p>
-                <p className="text-xs text-[#ECFDF5]">Ayurveda &amp; Physiotherapy Center</p>
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0A3D12]/90 via-[#0A3D12]/45 to-transparent p-4 text-white">
+                <p className="font-display text-lg font-extrabold tracking-tight text-[#FACC15]">
+                  SANDHYAHERBS
+                </p>
+                <p className="text-xs text-[#ECFDF5]">
+                  Health &amp; Wellness Centre · Healthy Body, Happy Life – Your Health, Our Priority!
+                </p>
               </div>
             </div>
 
@@ -990,6 +1025,9 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
           onOpenCart={onOpenCart}
           onOpenDeposit={() => onNavigate('dashboard')}
         />
+
+        {/* Authorized Wellness Outlet Franchise Badge & Showcase */}
+        <FranchiseBadgeSection onOpenFranchise={() => onNavigate('franchise')} />
 
         {/* Interactive Clinic Sessions & Herbal Products Storefront */}
         <section id="catalog-section" className="pt-2">
@@ -1053,12 +1091,18 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                       : 'border-[#DCE4D5] bg-[#F2F5EE] opacity-80'
                   }`}
                 >
-                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#E6EDE0]">
+                  <div
+                    className={`relative aspect-[4/3] w-full overflow-hidden ${
+                      item.imageUrl.includes('complete_joint_care_kit') ? 'bg-[#FAF6EA]' : 'bg-[#E6EDE0]'
+                    }`}
+                  >
                     <ResilientImage
                       src={item.imageUrl}
                       alt={title}
                       fallbackTitle={title}
-                      className={`h-full w-full object-cover ${isAvailable ? '' : 'grayscale-[45%]'}`}
+                      className={`h-full w-full ${
+                        item.imageUrl.includes('complete_joint_care_kit') ? 'object-contain p-2' : 'object-cover'
+                      } ${isAvailable ? '' : 'grayscale-[45%]'}`}
                     />
                     {item.type === 'product' && (
                       <span
@@ -1123,12 +1167,14 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
       </main>
 
       {/* Deep Forest Footer with Language Switcher */}
-      <footer className="mt-12 border-t border-[#145A1A] bg-[#0A3D12] text-white">
+      <footer className="mt-12 border-t-2 border-[#D4A926] bg-[#11581E] text-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-display text-base font-bold text-[#FACC15]">{t(language, 'brand')}</p>
-            <p className="mt-1 text-xs text-[#ECFDF5]/85">
-              Ayurveda &amp; Physiotherapy Wellness Clinic · Dhanbad, Jharkhand · Mon–Sat 10:00 AM – 7:00 PM
+            <p className="font-display text-base font-extrabold tracking-tight text-[#FACC15]">
+              SANDHYAHERBS · Health &amp; Wellness Centre
+            </p>
+            <p className="mt-1 text-xs text-[#ECFDF5]/90">
+              Healthy Body, Happy Life – Your Health, Our Priority! · Mon–Sat 10:00 AM – 7:00 PM
             </p>
           </div>
 

@@ -65,9 +65,9 @@ export const DesktopApp: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setRoute('landing')}
-                className="font-display text-lg font-bold tracking-tight text-[#FACC15]"
+                className="font-display text-lg font-extrabold tracking-tight text-[#FACC15]"
               >
-                {t(language, 'brand')}
+                SANDHYAHERBS
               </button>
               <p className="mt-1 text-xs text-[#C6DBC0]">
                 {profile ? `${profile.displayName} · ${profile.memberCode}` : 'Partner Workspace'}
@@ -163,7 +163,8 @@ export const DesktopApp: React.FC = () => {
           <div className="flex-1 min-w-0">
             <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#C7D7C0] bg-[#F3F7EE]/92 px-8 py-4 backdrop-blur-sm">
               <p className="text-sm font-medium text-[#43594A]">
-                Sandhya Herbs <span className="mx-1.5 text-[#9BB493]">/</span>{' '}
+                <span className="font-display font-extrabold text-[#11581E]">SANDHYAHERBS</span>{' '}
+                <span className="mx-1.5 text-[#9BB493]">/</span>{' '}
                 <span className="font-semibold text-[#0F2417] capitalize">{route}</span>
               </p>
 

@@ -29,7 +29,7 @@ export const HERO_SLIDES: HeroSlide[] = [
     descHi:
       'दर्द से राहत, बेहतर गतिशीलता और स्वस्थ जीवन के लिए प्रमाणित फिजियोथेरेपी और प्रामाणिक आयुर्वेदिक देखभाल।',
     descHg:
-      'Dard se rahat, behtar mobility aur swasth jeevan ke liye expert physiotherapy aur authentic Ayurveda care.',
+      'Expert Physiotherapy Care with Authentic Ayurveda for Pain Relief, Better Mobility and a Healthier Life.',
     ctaEn: 'Book Physiotherapy Session',
     ctaHi: 'फिजियोथेरेपी सेशन बुक करें',
     ctaHg: 'Book Physiotherapy Session',
@@ -42,19 +42,19 @@ export const HERO_SLIDES: HeroSlide[] = [
     imageUrl: '/src/assets/images/hero_knee_pain_rehab_1795938257631.jpg',
     tagEn: 'Knee Pain & Arthritis Rehab',
     tagHi: 'घुटने का दर्द व गठिया उपचार',
-    tagHg: 'Ghutna Dard & Joint Rehab',
+    tagHg: 'Knee Pain & Arthritis Rehab',
     titleEn: 'Lasting Relief from Knee Pain & Stiffness',
     titleHi: 'घुटनों के दर्द और जकड़न से प्राकृतिक राहत',
-    titleHg: 'Ghutna Dard aur Joint Stiffness se Mukti',
+    titleHg: 'Lasting Relief from Knee Pain & Stiffness',
     descEn:
       'Targeted knee joint mobilization, herbal anti-inflammatory oil therapy, and muscle strengthening without surgery.',
     descHi:
       'बिना ऑपरेशन घुटनों के दर्द, सूजन और चलने में परेशानी का प्रमाणित फिजियोथेरेपी व आयुर्वेदिक इलाज।',
     descHg:
-      'Bina surgery ghutno ke dard, sujan aur chalne ki takleef ka expert physiotherapy aur herbal tail upchar.',
+      'Targeted knee joint mobilization, herbal anti-inflammatory oil therapy, and muscle strengthening without surgery.',
     ctaEn: 'Book Knee Rehab Session',
     ctaHi: 'घुटने के दर्द का सेशन बुक करें',
-    ctaHg: 'Knee Care Book Karein',
+    ctaHg: 'Book Knee Rehab Session',
     filterTarget: 'service',
   },
   {
@@ -64,19 +64,19 @@ export const HERO_SLIDES: HeroSlide[] = [
     imageUrl: '/src/assets/images/hero_back_pain_therapy_1795938258843.jpg',
     tagEn: 'Back Pain & Sciatica Care',
     tagHi: 'कमर दर्द और साइटिका उपचार',
-    tagHg: 'Back Pain & Slip Disc Care',
+    tagHg: 'Back Pain & Sciatica Care',
     titleEn: 'Spine Alignment & Lower Back Pain Recovery',
     titleHi: 'कमर दर्द, स्लिप डिस्क और रीढ़ की हड्डी का संपूर्ण इलाज',
-    titleHg: 'Kamar Dard, Slip Disc & Sciatica se Aaram',
+    titleHg: 'Spine Alignment & Lower Back Pain Recovery',
     descEn:
       'Clinical lumbar decompression, posture correction, and deep botanical recovery balm for chronic back & nerve pain.',
     descHi:
       'लम्बर डीकम्प्रेशन, पोस्चर सुधार और हर्बल रिकवरी बाम से कमर दर्द व साइटिका से आराम।',
     descHg:
-      'Lumbar decompression, posture correction aur herbal recovery balm se purane kamar dard mein turant rahat.',
+      'Clinical lumbar decompression, posture correction, and deep botanical recovery balm for chronic back & nerve pain.',
     ctaEn: 'Book Spine & Back Session',
     ctaHi: 'कमर दर्द सेशन बुक करें',
-    ctaHg: 'Back Pain Session Book Karein',
+    ctaHg: 'Book Spine & Back Session',
     filterTarget: 'service',
   },
   {
@@ -86,19 +86,19 @@ export const HERO_SLIDES: HeroSlide[] = [
     imageUrl: '/src/assets/images/hero_joint_shoulder_care_1795938258358.jpg',
     tagEn: 'Neck, Shoulder & Potli Therapy',
     tagHi: 'गर्दन, कंधे और पोटली थेरेपी',
-    tagHg: 'Neck, Shoulder & Frozen Shoulder',
+    tagHg: 'Neck, Shoulder & Potli Therapy',
     titleEn: 'Cervical, Frozen Shoulder & Muscle Relief',
     titleHi: 'सर्वाइकल, फ्रोजन शोल्डर और मांसपेशियों के दर्द में राहत',
-    titleHg: 'Cervical, Shoulder & Gardan Dard ka Upchar',
+    titleHg: 'Cervical, Frozen Shoulder & Muscle Relief',
     descEn:
       'Warm Ayurvedic herbal potli massage paired with precision physiotherapy to restore pain-free neck & shoulder movement.',
     descHi:
       'आयुर्वेदिक हर्बल पोटली मसाज और विशेषज्ञ फिजियोथेरेपी द्वारा गर्दन व कंधे की जकड़न से छुटकारा।',
     descHg:
-      'Garam herbal potli massage aur physiotherapy ke saath gardan aur kandhe ki jakdan se mukti.',
+      'Warm Ayurvedic herbal potli massage paired with precision physiotherapy to restore pain-free neck & shoulder movement.',
     ctaEn: 'Explore Pain Relief Care',
     ctaHi: 'थेरेपी सेवाएं देखें',
-    ctaHg: 'Therapy Dekhein',
+    ctaHg: 'Explore Pain Relief Care',
     filterTarget: 'service',
   },
   {
@@ -108,19 +108,19 @@ export const HERO_SLIDES: HeroSlide[] = [
     imageUrl: '/src/assets/images/hero_therapy_devices_1795497438826.jpg',
     tagEn: 'Therapeutic Devices & Formulations',
     tagHi: 'थेरेप्यूटिक उपकरण एवं हर्बल उत्पाद',
-    tagHg: 'Therapy Devices & Herbal Care',
+    tagHg: 'Therapeutic Devices & Formulations',
     titleEn: 'Home Electrotherapy & Ayurvedic Pain Relief',
     titleHi: 'होम इलेक्ट्रोथेरेपी और आयुर्वेदिक दर्द निवारण',
-    titleHg: 'Ghar Baithe Electrotherapy aur Joint Care',
+    titleHg: 'Home Electrotherapy & Ayurvedic Pain Relief',
     descEn:
       'Medical-grade TENS/EMS units, lumbar decompression belts, and botanical recovery balms with direct Rupee commission on every order.',
     descHi:
       'मेडिकल-ग्रेड TENS/EMS यूनिट, लम्बर सपोर्ट बेल्ट और आयुर्वेदिक रिकवरी बाम हर ऑर्डर पर सीधे ₹ कमीशन के साथ।',
     descHg:
-      'Medical-grade TENS/EMS machine, lumbar belt aur herbal recovery balm har order par seedhe ₹ commission ke saath.',
+      'Medical-grade TENS/EMS units, lumbar decompression belts, and botanical recovery balms with direct Rupee commission on every order.',
     ctaEn: 'Explore Products',
     ctaHi: 'उत्पाद देखें',
-    ctaHg: 'Products Dekhein',
+    ctaHg: 'Explore Products',
     filterTarget: 'product',
   },
   {
@@ -130,24 +130,72 @@ export const HERO_SLIDES: HeroSlide[] = [
     imageUrl: '/src/assets/images/hero_wellness_network_1795497439863.jpg',
     tagEn: 'Wellness Partner Network',
     tagHi: 'वेलनेस पार्टनर नेटवर्क',
-    tagHg: 'Wellness Partner MLM Network',
+    tagHg: 'Wellness Partner Network',
     titleEn: 'Build Your Physiotherapy & Wellness Organization',
     titleHi: 'अपना फिजियोथेरेपी और वेलनेस नेटवर्क बनाएं',
-    titleHg: 'Apna Physiotherapy & Product MLM Network Banayein',
+    titleHg: 'Build Your Physiotherapy & Wellness Organization',
     descEn:
       'Real-time referral genealogy tree, direct Rupee commissions, clinic cashback, and monthly payout settlements.',
     descHi:
       'रियल-टाइम रेफरल जीनियोलॉजी ट्री, सीधा ₹ कमीशन, क्लिनिक कैशबैक और मासिक पेआउट ट्रैकिंग।',
     descHg:
-      'Real-time referral genealogy tree, seedha ₹ commission, clinic cashback aur instant wallet payout tracking.',
+      'Real-time referral genealogy tree, direct Rupee commissions, clinic cashback, and monthly payout settlements.',
     ctaEn: 'Open Member Tree',
     ctaHi: 'मेंबर ट्री खोलें',
-    ctaHg: 'Genealogy Tree Dekhein',
+    ctaHg: 'Open Member Tree',
     filterTarget: 'tree',
   },
 ];
 
 export const DEFAULT_CATALOG: CatalogItem[] = [
+  {
+    id: 'prd-complete-joint-care-kit',
+    type: 'product',
+    title: 'SANDHYAHERBS Complete Joint Care Kit',
+    titleHi: 'संध्याहर्ब्स कम्प्लीट जॉइंट केयर किट',
+    subtitle:
+      '2-in-1 kit: Joint Relief Oil (16 herbs) + Pure Gond Siyaah Row (100g) for inside-out joint relief and daily strength.',
+    subtitleHi:
+      '2-इन-1 किट: जॉइंट रिलीफ ऑयल (16 जड़ी-बूटियाँ) + शुद्ध गोंद सियाह (100g) जोड़ों के दर्द और अंदरूनी मजबूती के लिए।',
+    category: 'Joint Care Kit',
+    price: 1499,
+    directCommission: 180,
+    stock: 250,
+    imageUrl: '/assets/products/complete_joint_care_kit.png',
+    inStock: true,
+  },
+  {
+    id: 'prd-joint-relief-oil',
+    type: 'product',
+    title: 'SANDHYAHERBS Joint Relief Oil (50ml · 16 Herbs)',
+    titleHi: 'संध्याहर्ब्स जॉइंट रिलीफ ऑयल (50ml · 16 जड़ी-बूटियाँ)',
+    subtitle:
+      'Fast-absorbing herbal massage oil with Neelgiri, Ashwagandha, Devdaru, Jatamansi & Sesame Oil for knee, back and shoulder comfort.',
+    subtitleHi:
+      'नीलगिरी, अश्वगंधा, देवदारू, जटामांसी व तिल के तेल से बना मसाज ऑयल, घुटने, कमर और कंधे के दर्द में तुरंत आराम के लिए।',
+    category: 'Joint Relief Oil',
+    price: 799,
+    directCommission: 96,
+    stock: 200,
+    imageUrl: '/assets/products/joint_relief_oil.jpg',
+    inStock: true,
+  },
+  {
+    id: 'prd-gond-siyaah-row',
+    type: 'product',
+    title: 'SANDHYAHERBS Gond Siyaah Row (100g Pure Kala Gond)',
+    titleHi: 'संध्याहर्ब्स गोंद सियाह रो (100g शुद्ध काला गोंद)',
+    subtitle:
+      'Traditional Ayurvedic internal strength supplement (Pure Kala Gond) for long-term bone nourishment and joint flexibility.',
+    subtitleHi:
+      'हड्डियों के पोषण और जोड़ों के लचीलेपन के लिए शुद्ध आयुर्वेदिक काला गोंद (गोंद सियाह) 100g पैक।',
+    category: 'Herbal Supplement',
+    price: 899,
+    directCommission: 108,
+    stock: 200,
+    imageUrl: '/assets/products/pure_kala_gond_powder.jpg',
+    inStock: true,
+  },
   {
     id: 'svc-spine-decompression',
     type: 'service',
@@ -653,12 +701,15 @@ export const DEFAULT_RANK_REWARDS: RankReward[] = [
 
 export const PRESET_GALLERY_IMAGES = [
   { label: 'Hero Physiotherapy & Ayurveda', url: '/src/assets/images/hero_ref_clone_1795795014928.jpg' },
-  { label: 'Hero Knee Pain Rehab (Ghutna Dard)', url: '/src/assets/images/hero_knee_pain_rehab_1795938257631.jpg' },
+  { label: 'Hero Knee Pain Rehab', url: '/src/assets/images/hero_knee_pain_rehab_1795938257631.jpg' },
   { label: 'Hero Back Pain & Spine Therapy', url: '/src/assets/images/hero_back_pain_therapy_1795938258843.jpg' },
   { label: 'Hero Neck, Shoulder & Joint Care', url: '/src/assets/images/hero_joint_shoulder_care_1795938258358.jpg' },
   { label: 'Therapy Devices Banner', url: '/src/assets/images/hero_therapy_devices_1795497438826.jpg' },
   { label: 'Wellness Network Team', url: '/src/assets/images/hero_wellness_network_1795497439863.jpg' },
   { label: 'Physio Clinic Treatment', url: '/src/assets/images/hero_physio_clinic_1795497438438.jpg' },
+  { label: 'Complete Joint Care Kit (sandhyaherbs.com)', url: '/assets/products/complete_joint_care_kit.png' },
+  { label: 'Joint Relief Oil 50ml (sandhyaherbs.com)', url: '/assets/products/joint_relief_oil.jpg' },
+  { label: 'Gond Siyaah Row 100g (sandhyaherbs.com)', url: '/assets/products/pure_kala_gond_powder.jpg' },
   { label: 'TENS / EMS Pro Unit', url: '/src/assets/images/product_tens_unit_1795497439720.jpg' },
   { label: 'Lumbar Traction Belt', url: '/src/assets/images/product_lumbar_brace_1795497439947.jpg' },
   { label: 'Herbal Recovery Balm', url: '/src/assets/images/product_herbal_balm_1795497440273.jpg' },

@@ -8,6 +8,7 @@ import { ShieldCheck } from 'lucide-react';
 import { AuthPortalModal } from './components/AuthPortalModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PackageDepositModal } from './components/PackageDepositModal';
+import { SignupReceiptModal } from './components/SignupCredentialsCard';
 import { AppProvider, useApp } from './core/AppContext';
 import { useViewport } from './core/useViewport';
 import { IsolatedAdminPortal } from './admin/IsolatedAdminPortal';
@@ -37,6 +38,7 @@ const AppRouter: React.FC = () => {
 
       {!adminPortalOpen && <AuthPortalModal />}
       {!adminPortalOpen && <PackageDepositModal />}
+      {!adminPortalOpen && <SignupReceiptModal />}
 
       {toastMessage && (
         <div

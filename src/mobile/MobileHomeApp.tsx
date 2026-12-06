@@ -15,7 +15,6 @@ import {
   Leaf,
   LogOut,
   MapPin,
-  Phone,
   ShieldCheck,
   ShoppingCart,
   Smile,
@@ -34,6 +33,8 @@ import {
 import { HERO_SLIDES } from '../core/seedData';
 import { ResilientImage } from '../components/ResilientImage';
 import { JointCarePackagesBoard } from '../components/JointCarePackagesBoard';
+import { SignupReviewBox } from '../components/SignupCredentialsCard';
+import { FranchiseBadgeSection } from '../components/FranchiseBadgeSection';
 
 export type MobileTab = 'home' | 'services' | 'shop' | 'tree' | 'wallet' | 'plan' | 'franchise';
 
@@ -67,8 +68,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
   const [phoneInput, setPhoneInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(true);
   const [sponsorInput, setSponsorInput] = useState(incomingReferralCode);
+  const [signupReviewMode, setSignupReviewMode] = useState(false);
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -113,21 +115,54 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
+
+    if (portalMode === 'signup') {
+      if (fullNameInput.trim().length < 2) {
+        setLoginError(language === 'hi' ? 'कृपया पूरा नाम लिखें (कम से कम 2 अक्षर)।' : 'Please enter full name (at least 2 characters).');
+        return;
+      }
+      if (phoneInput.replace(/\D/g, '').length < 10) {
+        setLoginError(language === 'hi' ? 'कृपया सही 10 अंकों का मोबाइल नंबर डालें।' : 'Please enter a valid 10-digit mobile number.');
+        return;
+      }
+      if (passwordInput.length < 6) {
+        setLoginError(language === 'hi' ? 'पासवर्ड कम से कम 6 अक्षर का होना चाहिए।' : 'Password must be at least 6 characters.');
+        return;
+      }
+      const cleanEmail = emailInput.trim().toLowerCase();
+      if (cleanEmail && !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
+        setLoginError(language === 'hi' ? 'कृपया सही ईमेल पता डालें या खाली छोड़ दें।' : 'Please enter a valid email address or leave blank.');
+        return;
+      }
+      setSignupReviewMode(true);
+      return;
+    }
+
     setSigningIn(true);
     try {
-      if (portalMode === 'signup') {
-        await registerWithPassword({
-          displayName: fullNameInput,
-          phone: phoneInput,
-          email: emailInput,
-          password: passwordInput,
-          sponsorCode: sponsorInput,
-        });
-      } else {
-        await loginWithPassword(loginIdentifier, loginPassword);
-      }
+      await loginWithPassword(loginIdentifier, loginPassword);
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Unable to authenticate.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleConfirmMobileSignup = async () => {
+    setLoginError(null);
+    setSigningIn(true);
+    try {
+      await registerWithPassword({
+        displayName: fullNameInput,
+        phone: phoneInput,
+        email: emailInput,
+        password: passwordInput,
+        sponsorCode: sponsorInput,
+        includeStarterPackage: false,
+      });
+      setSignupReviewMode(false);
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Unable to create account.');
     } finally {
       setSigningIn(false);
     }
@@ -160,19 +195,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
 
   return (
     <div className="bg-[#FAFBF8] pb-6">
-      {/* Row 2: Contact & Appointment Bar matching Reference */}
+      {/* Appointment & Center Bar */}
       <section className="border-b border-[#E6EBE1] bg-[#FAFBF8] px-3 py-2">
         <div className="flex items-center justify-between gap-2">
-          <a href="tel:+919876543210" className="flex items-center gap-1.5 min-w-0 text-left">
-            <Phone className="h-4 w-4 shrink-0 text-[#145A1A]" />
-            <div className="min-w-0">
-              <p className="truncate font-mono text-[11px] font-bold text-[#111827]">+91 98765 43210</p>
-              <p className="truncate text-[9.5px] text-[#4B5563]">Call / WhatsApp</p>
-            </div>
-          </a>
-
-          <div className="h-6 w-px bg-[#DCE5D5] shrink-0" />
-
           <div className="flex items-center gap-1.5 min-w-0">
             <MapPin className="h-4 w-4 shrink-0 text-[#145A1A]" />
             <div className="min-w-0">
@@ -425,9 +450,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
               fallbackTitle="Sandhya Herbs Center"
               className="h-full w-full object-cover"
             />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0A3D12]/85 via-[#0A3D12]/35 to-transparent px-2 py-1 text-white">
-              <p className="font-display text-[10px] font-bold text-[#FACC15]">Sandhya Herbs</p>
-              <p className="text-[8px] text-[#ECFDF5]">Ayurveda &amp; Physiotherapy Center</p>
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0A3D12]/90 via-[#0A3D12]/40 to-transparent px-2 py-1 text-white">
+              <p className="font-display text-[10px] font-extrabold text-[#FACC15]">SANDHYAHERBS</p>
+              <p className="text-[8px] text-[#ECFDF5]">Health &amp; Wellness Centre</p>
             </div>
           </div>
 
@@ -489,6 +514,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
           onOpenDeposit={() => onSelectTab('wallet')}
         />
       </div>
+
+      {/* Authorized Wellness Outlet Franchise Badge & Showcase */}
+      <FranchiseBadgeSection compact onOpenFranchise={() => onSelectTab('franchise')} />
 
       {/* Member & Partner Login Portal (below reference sections for instant member access) */}
       <section className="mx-2 mt-3 rounded-xl border border-[#DCE4D5] bg-[#F7F9F4] p-3.5">
@@ -562,6 +590,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                 type="button"
                 onClick={() => {
                   setPortalMode('signin');
+                  setSignupReviewMode(false);
                   setLoginError(null);
                 }}
                 className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors ${
@@ -574,6 +603,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                 type="button"
                 onClick={() => {
                   setPortalMode('signup');
+                  setSignupReviewMode(false);
                   setLoginError(null);
                 }}
                 className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors ${
@@ -585,6 +615,25 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
             </div>
 
             {portalMode === 'signup' ? (
+              signupReviewMode ? (
+                <SignupReviewBox
+                  compact
+                  draft={{
+                    displayName: fullNameInput,
+                    phone: phoneInput,
+                    email: emailInput,
+                    password: passwordInput,
+                    sponsorCode: sponsorInput,
+                  }}
+                  submitting={signingIn}
+                  errorMsg={loginError}
+                  onEdit={() => {
+                    setSignupReviewMode(false);
+                    setLoginError(null);
+                  }}
+                  onConfirmSave={() => void handleConfirmMobileSignup()}
+                />
+              ) : (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-[#111827]">{t(language, 'createAccount')}</h2>
@@ -664,6 +713,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                   />
                 </div>
               </div>
+              )
             ) : (
               <div className="space-y-2.5">
                 <h2 className="text-sm font-bold text-[#111827]">{t(language, 'loginTitle')}</h2>
@@ -703,12 +753,13 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
               </div>
             )}
 
-            {loginError && (
+            {!(portalMode === 'signup' && signupReviewMode) && loginError && (
               <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
                 {loginError}
               </p>
             )}
 
+            {!(portalMode === 'signup' && signupReviewMode) && (
             <button
               type="submit"
               disabled={signingIn}
@@ -723,12 +774,13 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                 ? t(language, 'signingIn')
                 : portalMode === 'signup'
                   ? language === 'hi'
-                    ? 'खाता बनाएं (Register)'
-                    : 'Create Account'
+                    ? 'विवरण जांचें और सेव करें'
+                    : 'Review Details & Save'
                   : language === 'hi'
                     ? 'लॉगिन करें (Sign In)'
                     : 'Sign In'}
             </button>
+            )}
 
             {portalMode === 'signin' && (
               <button

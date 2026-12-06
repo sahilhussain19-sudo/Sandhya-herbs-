@@ -25,6 +25,7 @@ import { type RegisteredPartnerSummary, useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
 import { DEMO_GENEALOGY_SEED } from '../core/seedData';
 import { SandhyaBrandMark } from './SandhyaLogo';
+import { SignupReviewBox } from './SignupCredentialsCard';
 
 export const AuthPortalModal: React.FC = () => {
   const {
@@ -47,12 +48,13 @@ export const AuthPortalModal: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(true);
   const [sponsorCode, setSponsorCode] = useState(authModalPrefillSponsor || incomingReferralCode);
   const [registerForOther, setRegisterForOther] = useState(false);
   const [showOptionalFields, setShowOptionalFields] = useState(
     Boolean(authModalPrefillSponsor || incomingReferralCode),
   );
+  const [reviewingDraft, setReviewingDraft] = useState(false);
 
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -77,6 +79,7 @@ export const AuthPortalModal: React.FC = () => {
       }
       setErrorMsg(null);
       setCreatedOther(null);
+      setReviewingDraft(false);
     }
   }, [authModalOpen, authModalMode, authModalPrefillSponsor, incomingReferralCode]);
 
@@ -107,7 +110,7 @@ export const AuthPortalModal: React.FC = () => {
     setPhone(digitsOnly.slice(0, 10));
   };
 
-  const handleSignUp = async (e: React.FormEvent) => {
+  const handleSignUp = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setCreatedOther(null);
@@ -124,7 +127,18 @@ export const AuthPortalModal: React.FC = () => {
       setErrorMsg(isHi ? 'पासवर्ड कम से कम 6 अक्षर का होना चाहिए।' : 'Password must be at least 6 characters.');
       return;
     }
+    const cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail && !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
+      setErrorMsg(isHi ? 'कृपया सही ईमेल पता डालें या खाली छोड़ दें।' : 'Please enter a valid email address or leave blank.');
+      return;
+    }
 
+    setReviewingDraft(true);
+  };
+
+  const handleConfirmSaveAccount = async () => {
+    setErrorMsg(null);
+    setCreatedOther(null);
     setSubmitting(true);
     try {
       const summary = await registerWithPassword({
@@ -136,6 +150,7 @@ export const AuthPortalModal: React.FC = () => {
         includeStarterPackage: false,
         staySignedOut: registerForOther,
       });
+      setReviewingDraft(false);
       if (registerForOther) {
         setCreatedOther({ summary, password });
         setFullName('');
@@ -231,11 +246,11 @@ export const AuthPortalModal: React.FC = () => {
             <div className="flex items-center gap-2.5 min-w-0">
               <SandhyaBrandMark className="h-8 w-8 shrink-0" />
               <div className="min-w-0">
-                <h2 id="auth-portal-title" className="truncate font-display text-base font-bold text-white">
-                  Sandhya Herbs
+                <h2 id="auth-portal-title" className="truncate font-display text-base font-extrabold tracking-tight text-white">
+                  SANDHYAHERBS
                 </h2>
-                <p className="truncate text-[11px] text-[#C6DBC0]">
-                  {isHi ? 'पार्टनर और क्लिनिक पोर्टल' : 'Partner & Wellness Portal'}
+                <p className="truncate text-[11px] text-[#E3F1DF]">
+                  {isHi ? 'हेल्थ एंड वेलनेस सेंटर' : 'Health & Wellness Centre'}
                 </p>
               </div>
             </div>
@@ -286,6 +301,27 @@ export const AuthPortalModal: React.FC = () => {
 
         <div className="max-h-[78vh] overflow-y-auto p-5 sm:p-6">
           {tab === 'signup' ? (
+            reviewingDraft ? (
+              <div className="space-y-3">
+                <SignupReviewBox
+                  draft={{
+                    displayName: fullName,
+                    phone,
+                    email,
+                    password,
+                    sponsorCode: normalizedCode,
+                  }}
+                  submitting={submitting}
+                  errorMsg={errorMsg}
+                  forTeamMember={registerForOther}
+                  onEdit={() => {
+                    setReviewingDraft(false);
+                    setErrorMsg(null);
+                  }}
+                  onConfirmSave={() => void handleConfirmSaveAccount()}
+                />
+              </div>
+            ) : (
             <form onSubmit={handleSignUp} className="space-y-3.5">
               {/* Self vs Team Member Switcher */}
               <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#DCE5D5] bg-[#F4F7F0] p-1">
@@ -551,6 +587,7 @@ export const AuthPortalModal: React.FC = () => {
                 </button>
               </div>
             </form>
+            )
           ) : (
             <form onSubmit={handlePasswordSignIn} className="space-y-4">
               <div>
