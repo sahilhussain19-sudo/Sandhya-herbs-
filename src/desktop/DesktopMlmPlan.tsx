@@ -13,6 +13,11 @@ import {
 import { useApp } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
+import {
+  countMemberDirects,
+  getOpenLevelsSummary,
+  isLevelUnlockedForDirects,
+} from '../core/mlmUnlockRules';
 import { DEMO_REFERRAL_EXAMPLES } from '../core/seedData';
 
 interface DesktopMlmPlanProps {
@@ -26,6 +31,7 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
     profile,
     systemConfig,
     mlmLevels,
+    genealogyNodes,
     rankRewards,
     language,
     getReferralLink,
@@ -39,6 +45,14 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
 
   const referralCode = profile?.memberCode || 'KC-1001';
   const referralUrl = getReferralLink(referralCode);
+  const myDirectCount = useMemo(
+    () => countMemberDirects(profile?.uid, genealogyNodes),
+    [genealogyNodes, profile?.uid],
+  );
+  const openSummary = useMemo(
+    () => getOpenLevelsSummary(mlmLevels, myDirectCount),
+    [mlmLevels, myDirectCount],
+  );
 
   const calculatedLevels = useMemo(() => {
     return mlmLevels.map((tier) => {
@@ -110,7 +124,7 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
             {t(language, 'tenLevelChartTitle')}
           </h1>
           <p className="mt-1 text-sm text-[#43594A]">
-            Transparent direct Rupee (₹) commission plan across 10 referral levels for physiotherapy sessions and Ayurvedic wellness products.
+            100% Unilevel plan with unlimited direct referrals — earn transparent Rupee (₹) commissions across 10 levels on physiotherapy sessions and Ayurvedic wellness products.
           </p>
         </div>
 
@@ -282,6 +296,25 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
           </div>
         </div>
 
+        {authUser && profile && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C7D7C0] bg-[#EBF4E4] px-4 py-2.5 text-xs">
+            <span className="font-semibold text-[#0F2417]">
+              {language === 'hi'
+                ? `आपके कुल Direct: ${myDirectCount} · खुले हुए लेवल: ${openSummary.openCount}/${mlmLevels.length}`
+                : `Your Direct Referrals: ${myDirectCount} · Levels Open: ${openSummary.openCount}/${mlmLevels.length}`}
+            </span>
+            <span className="text-[#145A1A] font-medium">
+              {openSummary.nextRequiredDirects !== null
+                ? language === 'hi'
+                  ? `अगले लेवल के लिए कुल ${openSummary.nextRequiredDirects} Direct पूरे करें`
+                  : `Reach ${openSummary.nextRequiredDirects} total Directs to unlock next level`
+                : language === 'hi'
+                  ? 'आपके सभी 10 लेवल खुले हैं!'
+                  : 'All 10 levels unlocked!'}
+            </span>
+          </div>
+        )}
+
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
@@ -292,35 +325,50 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
                 <th className="py-2.5 text-right font-medium">Per Order (₹)</th>
                 <th className="py-2.5 text-right font-medium">Team ({teamMultiplier}×)</th>
                 <th className="py-2.5 text-right font-medium">Level Income (₹)</th>
-                <th className="py-2.5 pl-6 font-medium">Unlock Criteria</th>
+                <th className="py-2.5 pl-6 font-medium">Directs Needed &amp; Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#DCE6D6]">
-              {calculatedLevels.map((row) => (
-                <tr key={row.level} className="hover:bg-[#E9F0E4]">
-                  <td className="py-3 font-mono text-xs font-bold text-[#145A1A] tabular-nums">
-                    Level {row.level}
-                  </td>
-                  <td className="py-3 text-xs font-medium text-[#0F2417]">
-                    {language === 'hi' ? row.tierLabelHi : row.tierLabel}
-                  </td>
-                  <td className="py-3 text-right font-mono text-xs text-[#2E4B38] tabular-nums">
-                    {row.commissionRatePct}%
-                  </td>
-                  <td className="py-3 text-right font-mono text-xs font-semibold text-[#0F2417] tabular-nums">
-                    {formatINR(row.perOrderRupees)}
-                  </td>
-                  <td className="py-3 text-right font-mono text-xs text-[#43594A] tabular-nums">
-                    {row.teamCount.toLocaleString('en-IN')}
-                  </td>
-                  <td className="py-3 text-right font-mono text-xs font-bold text-[#166534] tabular-nums">
-                    {formatINR(row.projectedIncome)}
-                  </td>
-                  <td className="py-3 pl-6 text-xs text-[#43594A]">
-                    {language === 'hi' ? row.unlockRequirementHi : row.unlockRequirement}
-                  </td>
-                </tr>
-              ))}
+              {calculatedLevels.map((row) => {
+                const reqDirects = Math.max(0, Number(row.requiredDirects ?? 0));
+                const isOpen = authUser ? isLevelUnlockedForDirects(row, myDirectCount) : reqDirects === 0;
+                return (
+                  <tr key={row.level} className="hover:bg-[#E9F0E4]">
+                    <td className="py-3 font-mono text-xs font-bold text-[#145A1A] tabular-nums">
+                      Level {row.level}
+                    </td>
+                    <td className="py-3 text-xs font-medium text-[#0F2417]">
+                      {language === 'hi' ? row.tierLabelHi : row.tierLabel}
+                    </td>
+                    <td className="py-3 text-right font-mono text-xs text-[#2E4B38] tabular-nums">
+                      {row.commissionRatePct}%
+                    </td>
+                    <td className="py-3 text-right font-mono text-xs font-semibold text-[#0F2417] tabular-nums">
+                      {formatINR(row.perOrderRupees)}
+                    </td>
+                    <td className="py-3 text-right font-mono text-xs text-[#43594A] tabular-nums">
+                      {row.teamCount.toLocaleString('en-IN')}
+                    </td>
+                    <td className="py-3 text-right font-mono text-xs font-bold text-[#166534] tabular-nums">
+                      {formatINR(row.projectedIncome)}
+                    </td>
+                    <td className="py-3 pl-6 text-xs text-[#43594A]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{language === 'hi' ? row.unlockRequirementHi : row.unlockRequirement}</span>
+                        {authUser && (
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                              isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {isOpen ? 'OPEN' : `Need ${Math.max(0, reqDirects - myDirectCount)} more`}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-[#C7D7C0] bg-[#E9F0E4]/75 font-semibold">

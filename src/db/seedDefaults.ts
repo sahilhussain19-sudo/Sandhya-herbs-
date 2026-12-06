@@ -1,4 +1,4 @@
-import { count, eq } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   catalog,
@@ -27,6 +27,7 @@ const SEED_SYSTEM_CONFIG = {
   companyAccountNumber: '394810294810',
   companyIfsc: 'SBIN0004128',
   depositQrUrl: '',
+  idActivationFeeInr: 1500,
   franchisePackageFeeInr: 500000,
   franchiseOutlookImageUrl: '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
   updatedBy: 'system',
@@ -258,16 +259,16 @@ const SEED_HERO_SLIDES = [
 ];
 
 const SEED_MLM_LEVELS = [
-  { id: 'level-1', level: 1, tierLabel: 'Direct Sponsor Level', tierLabelHi: 'लेवल 1 (सीधा रेफरल)', commissionRatePct: 12, unlockRequirement: 'Active Partner (Free Registration)', unlockRequirementHi: 'सक्रिय पार्टनर (निःशुल्क पंजीकरण)' },
-  { id: 'level-2', level: 2, tierLabel: 'Partner Network Level 2', tierLabelHi: 'लेवल 2 (टीम पार्टनर)', commissionRatePct: 6, unlockRequirement: '1 Direct Active Referral', unlockRequirementHi: '1 डायरेक्ट सक्रिय रेफरल' },
-  { id: 'level-3', level: 3, tierLabel: 'Team Builder Level 3', tierLabelHi: 'लेवल 3 (टीम बिल्डर)', commissionRatePct: 4, unlockRequirement: '2 Direct Active Referrals', unlockRequirementHi: '2 डायरेक्ट सक्रिय रेफरल' },
-  { id: 'level-4', level: 4, tierLabel: 'Silver Wellness Level 4', tierLabelHi: 'लेवल 4 (सिल्वर वेलनेस)', commissionRatePct: 3, unlockRequirement: '3 Direct Referrals · ₹15,000 Team Sales', unlockRequirementHi: '3 डायरेक्ट रेफरल · ₹15,000 टीम बिक्री' },
-  { id: 'level-5', level: 5, tierLabel: 'Senior Advisor Level 5', tierLabelHi: 'लेवल 5 (सीनियर एडवाइजर)', commissionRatePct: 2.5, unlockRequirement: '4 Direct Referrals · ₹30,000 Team Sales', unlockRequirementHi: '4 डायरेक्ट रेफरल · ₹30,000 टीम बिक्री' },
-  { id: 'level-6', level: 6, tierLabel: 'Gold Clinic Leader Level 6', tierLabelHi: 'लेवल 6 (गोल्ड क्लिनिक लीडर)', commissionRatePct: 2, unlockRequirement: '5 Direct Referrals · ₹60,000 Team Sales', unlockRequirementHi: '5 डायरेक्ट रेफरल · ₹60,000 टीम बिक्री' },
-  { id: 'level-7', level: 7, tierLabel: 'Regional Mentor Level 7', tierLabelHi: 'लेवल 7 (रीजनल मेंटर)', commissionRatePct: 1.75, unlockRequirement: '6 Direct Referrals · ₹1,20,000 Team Sales', unlockRequirementHi: '6 डायरेक्ट रेफरल · ₹1,20,000 टीम बिक्री' },
-  { id: 'level-8', level: 8, tierLabel: 'Platinum Director Level 8', tierLabelHi: 'लेवल 8 (प्लैटिनम डायरेक्टर)', commissionRatePct: 1.5, unlockRequirement: '7 Direct Referrals · ₹2,50,000 Team Sales', unlockRequirementHi: '7 डायरेक्ट रेफरल · ₹2,50,000 टीम बिक्री' },
-  { id: 'level-9', level: 9, tierLabel: 'Emerald Ambassador Level 9', tierLabelHi: 'लेवल 9 (एमरल्ड एंबेसडर)', commissionRatePct: 1.25, unlockRequirement: '8 Direct Referrals · ₹5,00,000 Team Sales', unlockRequirementHi: '8 डायरेक्ट रेफरल · ₹5,00,000 टीम बिक्री' },
-  { id: 'level-10', level: 10, tierLabel: 'Diamond Crown Level 10', tierLabelHi: 'लेवल 10 (डायमंड क्राउन)', commissionRatePct: 1, unlockRequirement: '10 Direct Referrals · ₹10,00,000 Team Sales', unlockRequirementHi: '10 डायरेक्ट रेफरल · ₹10,00,000 टीम बिक्री' },
+  { id: 'level-1', level: 1, tierLabel: 'Direct Sponsor Level', tierLabelHi: 'लेवल 1 (सीधा रेफरल)', commissionRatePct: 12, requiredDirects: 0, unlockRequirement: '0 Directs Required (Open)', unlockRequirementHi: '0 डायरेक्ट जरूरी (तुरंत खुला)' },
+  { id: 'level-2', level: 2, tierLabel: 'Partner Network Level 2', tierLabelHi: 'लेवल 2 (टीम पार्टनर)', commissionRatePct: 6, requiredDirects: 1, unlockRequirement: '1 Direct Referral', unlockRequirementHi: '1 डायरेक्ट रेफरल' },
+  { id: 'level-3', level: 3, tierLabel: 'Team Builder Level 3', tierLabelHi: 'लेवल 3 (टीम बिल्डर)', commissionRatePct: 4, requiredDirects: 2, unlockRequirement: '2 Direct Referrals', unlockRequirementHi: '2 डायरेक्ट रेफरल' },
+  { id: 'level-4', level: 4, tierLabel: 'Silver Wellness Level 4', tierLabelHi: 'लेवल 4 (सिल्वर वेलनेस)', commissionRatePct: 3, requiredDirects: 3, unlockRequirement: '3 Direct Referrals', unlockRequirementHi: '3 डायरेक्ट रेफरल' },
+  { id: 'level-5', level: 5, tierLabel: 'Senior Advisor Level 5', tierLabelHi: 'लेवल 5 (सीनियर एडवाइजर)', commissionRatePct: 2.5, requiredDirects: 4, unlockRequirement: '4 Direct Referrals', unlockRequirementHi: '4 डायरेक्ट रेफरल' },
+  { id: 'level-6', level: 6, tierLabel: 'Gold Clinic Leader Level 6', tierLabelHi: 'लेवल 6 (गोल्ड क्लिनिक लीडर)', commissionRatePct: 2, requiredDirects: 5, unlockRequirement: '5 Direct Referrals', unlockRequirementHi: '5 डायरेक्ट रेफरल' },
+  { id: 'level-7', level: 7, tierLabel: 'Regional Mentor Level 7', tierLabelHi: 'लेवल 7 (रीजनल मेंटर)', commissionRatePct: 1.75, requiredDirects: 6, unlockRequirement: '6 Direct Referrals', unlockRequirementHi: '6 डायरेक्ट रेफरल' },
+  { id: 'level-8', level: 8, tierLabel: 'Platinum Director Level 8', tierLabelHi: 'लेवल 8 (प्लैटिनम डायरेक्टर)', commissionRatePct: 1.5, requiredDirects: 7, unlockRequirement: '7 Direct Referrals', unlockRequirementHi: '7 डायरेक्ट रेफरल' },
+  { id: 'level-9', level: 9, tierLabel: 'Emerald Ambassador Level 9', tierLabelHi: 'लेवल 9 (एमरल्ड एंबेसडर)', commissionRatePct: 1.25, requiredDirects: 8, unlockRequirement: '8 Direct Referrals', unlockRequirementHi: '8 डायरेक्ट रेफरल' },
+  { id: 'level-10', level: 10, tierLabel: 'Diamond Crown Level 10', tierLabelHi: 'लेवल 10 (डायमंड क्राउन)', commissionRatePct: 1, requiredDirects: 10, unlockRequirement: '10 Direct Referrals', unlockRequirementHi: '10 डायरेक्ट रेफरल' },
 ];
 
 const SEED_RANK_REWARDS = [
@@ -329,6 +330,21 @@ export const SEED_FRANCHISE_DISTRICTS = [
 ];
 
 async function runSeedOnce() {
+  try {
+    const colActivation = await db.execute(sql`
+      SELECT 1 FROM information_schema.columns
+      WHERE table_name = 'system_config' AND column_name = 'id_activation_fee_inr'
+      LIMIT 1
+    `);
+    if (colActivation.rows.length === 0) {
+      await db.execute(
+        sql`ALTER TABLE system_config ADD COLUMN IF NOT EXISTS id_activation_fee_inr integer NOT NULL DEFAULT 1500`,
+      );
+    }
+  } catch (migrationErr) {
+    console.warn('Skipping runtime ALTER TABLE system_config (run drizzle-kit push as owner):', migrationErr);
+  }
+
   const [{ value: cfgCount }] = await db.select({ value: count() }).from(systemConfig);
   if (cfgCount === 0) {
     await db.insert(systemConfig).values(SEED_SYSTEM_CONFIG).onConflictDoNothing();
@@ -354,9 +370,52 @@ async function runSeedOnce() {
     await db.insert(heroSlides).values(SEED_HERO_SLIDES).onConflictDoNothing();
   }
 
-  const [{ value: lvlCount }] = await db.select({ value: count() }).from(mlmLevels);
-  if (lvlCount === 0) {
-    await db.insert(mlmLevels).values(SEED_MLM_LEVELS).onConflictDoNothing();
+  let hasRequiredDirectsCol = false;
+  try {
+    const colCheck = await db.execute(sql`
+      SELECT 1 FROM information_schema.columns
+      WHERE table_name = 'mlm_levels' AND column_name = 'required_directs'
+      LIMIT 1
+    `);
+    hasRequiredDirectsCol = colCheck.rows.length > 0;
+  } catch {
+    hasRequiredDirectsCol = false;
+  }
+
+  if (!hasRequiredDirectsCol) {
+    try {
+      await db.execute(
+        sql`ALTER TABLE mlm_levels ADD COLUMN IF NOT EXISTS required_directs integer NOT NULL DEFAULT 0`,
+      );
+      hasRequiredDirectsCol = true;
+    } catch (migrationErr) {
+      console.warn('Skipping runtime ALTER TABLE mlm_levels (run drizzle-kit push or ALTER TABLE as table owner):', migrationErr);
+    }
+  }
+
+  if (hasRequiredDirectsCol) {
+    const [{ value: lvlCount }] = await db.select({ value: count() }).from(mlmLevels);
+    if (lvlCount === 0) {
+      await db.insert(mlmLevels).values(SEED_MLM_LEVELS).onConflictDoNothing();
+    } else {
+      const existingLevels = await db.select().from(mlmLevels);
+      const needsInitialDirectBackfill =
+        existingLevels.length > 0 &&
+        existingLevels.every((r) => Number(r.requiredDirects || 0) === 0) &&
+        existingLevels.some((r) => /\b[1-9]\d*\s+Direct/i.test(r.unlockRequirement || ''));
+      if (needsInitialDirectBackfill) {
+        for (const seedLvl of SEED_MLM_LEVELS) {
+          await db
+            .update(mlmLevels)
+            .set({
+              requiredDirects: seedLvl.requiredDirects,
+              unlockRequirement: seedLvl.unlockRequirement,
+              unlockRequirementHi: seedLvl.unlockRequirementHi,
+            })
+            .where(eq(mlmLevels.level, seedLvl.level));
+        }
+      }
+    }
   }
 
   const [{ value: rankCount }] = await db.select({ value: count() }).from(rankRewards);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -54,6 +54,17 @@ export const DesktopCheckoutDrawer: React.FC<DesktopCheckoutDrawerProps> = ({ op
   const [submittedOrder, setSubmittedOrder] = useState<OrderRecord | null>(null);
   const [copiedType, setCopiedType] = useState<'upi' | 'bank' | 'ifsc' | null>(null);
 
+  const walletBal = profile?.walletBalance ?? 0;
+  const canUseWallet = walletBal >= cartSubtotal;
+
+  useEffect(() => {
+    if (open && cartSubtotal > 0 && walletBal >= cartSubtotal) {
+      setPayTab('wallet');
+    } else if (open && walletBal < cartSubtotal) {
+      setPayTab('manual');
+    }
+  }, [open, cartSubtotal, walletBal]);
+
   if (!open) return null;
 
   const hasClinicService = cart.some((c) => c.item.type === 'service');
@@ -62,8 +73,6 @@ export const DesktopCheckoutDrawer: React.FC<DesktopCheckoutDrawerProps> = ({ op
   const companyAccountName = systemConfig.companyAccountName || 'Sandhya Herbs Wellness Centre';
   const companyAccountNumber = systemConfig.companyAccountNumber || '394810294810';
   const companyIfsc = systemConfig.companyIfsc || 'SBIN0004128';
-  const walletBal = profile?.walletBalance ?? 0;
-  const canUseWallet = walletBal >= cartSubtotal;
 
   const handleCopy = async (text: string, type: 'upi' | 'bank' | 'ifsc', msg: string) => {
     const ok = await copyToClipboard(text);

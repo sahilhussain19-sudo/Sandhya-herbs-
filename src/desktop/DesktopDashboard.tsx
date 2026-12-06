@@ -5,27 +5,38 @@ import {
   ArrowUpRight,
   Building2,
   Check,
+  CheckCircle2,
   Copy,
   Layers,
   MessageSquareShare,
   QrCode,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
   Upload,
+  UserCheck,
   Wallet,
 } from 'lucide-react';
-import { useApp } from '../core/AppContext';
+import { useApp, type WalletPartnerLookup } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
+import { countMemberDirects, getOpenLevelsSummary } from '../core/mlmUnlockRules';
 import type { DepositPaymentMode } from '../core/types';
 import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
 
 interface DesktopDashboardProps {
   onOpenMlmPlan?: () => void;
   onOpenCart?: () => void;
+  onOpenStore?: () => void;
 }
 
-export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPlan }) => {
+export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
+  onOpenMlmPlan,
+  onOpenCart,
+  onOpenStore,
+}) => {
   const {
     authUser,
     profile,
@@ -34,16 +45,28 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
     commissions,
     depositRequests,
     withdrawalRequests,
+    mlmLevels,
     systemConfig,
+    cartCount,
     language,
     requestDeposit,
     requestWithdrawal,
+    lookupPartnerForActivation,
+    activateIdWithWallet,
     openAuthModal,
     getReferralLink,
     showToast,
   } = useApp();
 
-  const [walletActionTab, setWalletActionTab] = useState<'withdraw' | 'deposit'>('withdraw');
+  const [walletActionTab, setWalletActionTab] = useState<'activate' | 'withdraw' | 'deposit'>(() =>
+    profile?.status === 'pending' ? 'activate' : 'activate',
+  );
+  const [lookupInput, setLookupInput] = useState('');
+  const [lookedUpPartner, setLookedUpPartner] = useState<WalletPartnerLookup | null>(null);
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [actSubmitting, setActSubmitting] = useState(false);
+  const [actError, setActError] = useState<string | null>(null);
+  const [actSuccessMsg, setActSuccessMsg] = useState<string | null>(null);
 
   // Withdrawal form state
   const [withdrawAmount, setWithdrawAmount] = useState(String(systemConfig.minPayoutAmount || 500));
@@ -100,6 +123,56 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
   const companyAccountNumber = systemConfig.companyAccountNumber || '394810294810';
   const companyIfsc = systemConfig.companyIfsc || 'SBIN0004128';
   const minDeposit = systemConfig.minDepositAmount ?? 100;
+  const activationFee = systemConfig.idActivationFeeInr ?? 1500;
+  const pendingTeamNodes = genealogyNodes.filter((n) => n.status === 'pending' && n.uid !== profile.uid);
+
+  const handleBuyWithWallet = () => {
+    if (cartCount > 0 && onOpenCart) {
+      onOpenCart();
+    } else if (onOpenStore) {
+      onOpenStore();
+    } else if (onOpenCart) {
+      onOpenCart();
+    }
+  };
+
+  const handleLookupPartner = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setActError(null);
+    setActSuccessMsg(null);
+    if (!lookupInput.trim()) {
+      setActError('Enter Partner Code (e.g. KC-2045) or 10-digit mobile number.');
+      return;
+    }
+    setLookupBusy(true);
+    try {
+      const partner = await lookupPartnerForActivation(lookupInput);
+      setLookedUpPartner(partner);
+    } catch (err) {
+      setLookedUpPartner(null);
+      setActError(err instanceof Error ? err.message : 'Unable to find Partner ID.');
+    } finally {
+      setLookupBusy(false);
+    }
+  };
+
+  const handleActivateId = async (target: { partnerCode?: string; targetUid?: string }) => {
+    setActError(null);
+    setActSuccessMsg(null);
+    setActSubmitting(true);
+    try {
+      const res = await activateIdWithWallet(target);
+      setActSuccessMsg(
+        `${res.activatedName} (${res.activatedMemberCode}) ID Activated · ${formatINR(res.amount)} debited · Ref ${res.gatewayRef}`,
+      );
+      setLookedUpPartner(null);
+      setLookupInput('');
+    } catch (err) {
+      setActError(err instanceof Error ? err.message : 'Unable to activate Partner ID.');
+    } finally {
+      setActSubmitting(false);
+    }
+  };
 
   const handleWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,15 +250,61 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
 
   return (
     <div className="space-y-6">
+      {/* Pending Activation Alert Banner */}
+      {profile.status === 'pending' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-[#FFFBEB] px-5 py-3.5 text-xs">
+          <div className="flex items-center gap-2.5 text-amber-950">
+            <ShieldCheck className="h-5 w-5 shrink-0 text-amber-700" />
+            <div>
+              <p className="font-semibold">
+                Partner ID {profile.memberCode} — Pending Activation
+              </p>
+              <p className="text-[11px] text-amber-900">
+                Activate your ID from your Wallet Balance ({formatINR(activationFee)}) or by purchasing a product/service.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setWalletActionTab('activate')}
+              className="rounded-lg bg-[#14532D] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F3F22]"
+            >
+              Activate ID ({formatINR(activationFee)})
+            </button>
+            {profile.walletBalance < activationFee && (
+              <button
+                type="button"
+                onClick={() => setWalletActionTab('deposit')}
+                className="rounded-lg border border-amber-400 bg-white px-3 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+              >
+                Deposit ₹
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* KPI Row */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-5">
-          <p className="text-xs text-[#43594A]">{t(language, 'walletBalance')}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-[#43594A]">{t(language, 'walletBalance')}</p>
+            <span
+              className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                profile.status === 'active'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              ID: {profile.status}
+            </span>
+          </div>
           <p className="mt-1.5 font-mono text-2xl font-semibold text-[#0F2417] tabular-nums">
             {formatINR(profile.walletBalance)}
           </p>
           <p className="mt-1 text-xs text-[#166534]">
-            Min payout: {formatINR(systemConfig.minPayoutAmount)} · Min deposit: {formatINR(minDeposit)}
+            ID Active · Withdraw · Product Buy
           </p>
         </div>
 
@@ -211,14 +330,13 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
         </div>
 
         <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-5">
-          <p className="text-xs text-[#43594A]">
-            {t(language, 'leftTeamSales')} / {t(language, 'rightTeamSales')}
-          </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold text-[#0F2417] tabular-nums">
-            {formatINR(profile.leftSales)} / {formatINR(profile.rightSales)}
+          <p className="text-xs text-[#43594A]">Unilevel Team Sales</p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold text-[#0F2417] tabular-nums">
+            {formatINR(profile.leftSales + profile.rightSales)}
           </p>
           <p className="mt-1 text-xs text-[#43594A]">
-            {t(language, 'directBonus')}: {formatINR(profile.directBonus)}
+            Directs: {countMemberDirects(profile.uid, genealogyNodes)} <span aria-hidden="true">·</span>{' '}
+            Unlimited Directs
           </p>
         </div>
       </div>
@@ -292,7 +410,11 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
         <div className="mt-4 border-t border-[#DCE6D6] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <p className="font-semibold text-[#0F2417]">
-              Members Registered Under You ({genealogyNodes.filter((n) => n.sponsorUid === profile.uid).length})
+              Members Registered Under You ({countMemberDirects(profile.uid, genealogyNodes)}) ·{' '}
+              <span className="text-[#145A1A]">
+                Levels Open: {getOpenLevelsSummary(mlmLevels, countMemberDirects(profile.uid, genealogyNodes)).openCount}/
+                {mlmLevels.length}
+              </span>
             </p>
             <p className="text-[#43594A]">
               Your Sponsor:{' '}
@@ -317,7 +439,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-[#0F2417]">{refMember.displayName}</p>
                       <p className="font-mono text-[11px] text-[#14532D]">
-                        {refMember.memberCode} · {refMember.leg.toUpperCase()} leg
+                        {refMember.memberCode} · Direct Partner
                       </p>
                     </div>
                     <span className="font-mono text-[11px] font-semibold text-[#375140] shrink-0">
@@ -332,37 +454,204 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
 
       <PartnerRegistrationCard />
 
-      {/* Wallet Deposit (UTR) + Income Withdrawal & Request Tracker */}
+      {/* Wallet Use Hub: ID Active, Withdrawal, Product Buying + Deposit (UTR) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-5 rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[#0F2417]">
               <Wallet className="h-4 w-4 text-[#14532D]" />
-              <h3 className="text-base font-semibold">Wallet Deposit &amp; Withdrawal</h3>
+              <h3 className="text-base font-semibold">Wallet Use Center</h3>
             </div>
-            <div className="flex rounded-lg bg-[#DCE7D6] p-1">
-              <button
-                type="button"
-                onClick={() => setWalletActionTab('withdraw')}
-                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                  walletActionTab === 'withdraw' ? 'bg-[#14532D] text-white' : 'text-[#2E4B38]'
-                }`}
-              >
-                Withdraw ₹
-              </button>
-              <button
-                type="button"
-                onClick={() => setWalletActionTab('deposit')}
-                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                  walletActionTab === 'deposit' ? 'bg-[#14532D] text-white' : 'text-[#2E4B38]'
-                }`}
-              >
-                Deposit (UTR)
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleBuyWithWallet}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#14532D]/30 bg-[#ECF2E8] px-2.5 py-1.5 text-xs font-semibold text-[#14532D] hover:bg-[#DCE7D6] transition-colors"
+            >
+              <ShoppingBag className="h-3.5 w-3.5" />
+              {cartCount > 0 ? `Pay Bag (${cartCount}) via Wallet` : 'Buy Products with Wallet'}
+            </button>
           </div>
 
-          {walletActionTab === 'withdraw' ? (
+          <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-[#DCE7D6] p-1">
+            <button
+              type="button"
+              onClick={() => setWalletActionTab('activate')}
+              className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
+                walletActionTab === 'activate' ? 'bg-[#14532D] text-white' : 'text-[#2E4B38]'
+              }`}
+            >
+              ID Active
+            </button>
+            <button
+              type="button"
+              onClick={() => setWalletActionTab('withdraw')}
+              className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
+                walletActionTab === 'withdraw' ? 'bg-[#14532D] text-white' : 'text-[#2E4B38]'
+              }`}
+            >
+              Withdraw ₹
+            </button>
+            <button
+              type="button"
+              onClick={() => setWalletActionTab('deposit')}
+              className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
+                walletActionTab === 'deposit' ? 'bg-[#14532D] text-white' : 'text-[#2E4B38]'
+              }`}
+            >
+              Deposit UTR
+            </button>
+          </div>
+
+          {walletActionTab === 'activate' ? (
+            <div className="mt-4 space-y-3">
+              <div className="rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] p-3 text-xs space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#2E4B38]">Available Wallet</span>
+                  <span className="font-mono font-bold text-[#0F2417]">{formatINR(profile.walletBalance)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#2E4B38]">ID Activation Fee</span>
+                  <span className="font-mono font-bold text-[#14532D]">{formatINR(activationFee)}</span>
+                </div>
+              </div>
+
+              {profile.status === 'pending' && (
+                <div className="rounded-xl border border-amber-300 bg-[#FFFBEB] p-3 text-xs space-y-2">
+                  <p className="font-semibold text-amber-950">
+                    Your Own ID ({profile.memberCode}) is Pending Activation
+                  </p>
+                  <button
+                    type="button"
+                    disabled={actSubmitting || profile.walletBalance < activationFee}
+                    onClick={() => void handleActivateId({ partnerCode: profile.memberCode })}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#14532D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
+                  >
+                    <UserCheck className="h-3.5 w-3.5 text-[#FACC15]" />
+                    {actSubmitting
+                      ? 'Activating...'
+                      : `Activate My ID (${profile.memberCode}) · ${formatINR(activationFee)}`}
+                  </button>
+                </div>
+              )}
+
+              <form onSubmit={handleLookupPartner} className="space-y-2">
+                <label className="block text-xs font-medium text-[#2E4B38]">
+                  Activate Any Partner ID (Partner Code or 10-Digit Mobile)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={lookupInput}
+                    onChange={(e) => setLookupInput(e.target.value.toUpperCase())}
+                    placeholder="e.g. KC-2045 or 9876543210"
+                    className="flex-1 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2 font-mono text-xs uppercase text-[#0F2417] focus:border-[#14532D] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={lookupBusy}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#14532D] bg-[#ECF2E8] px-3 py-2 text-xs font-semibold text-[#14532D] hover:bg-[#DCE7D6] disabled:opacity-50"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    {lookupBusy ? '...' : 'Find'}
+                  </button>
+                </div>
+              </form>
+
+              {lookedUpPartner && (
+                <div className="rounded-xl border border-[#14532D]/30 bg-[#FCFDFA] p-3 text-xs space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-[#0F2417]">{lookedUpPartner.displayName}</p>
+                      <p className="font-mono text-[11px] text-[#14532D]">
+                        {lookedUpPartner.memberCode} · Sponsor {lookedUpPartner.sponsorCode}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        lookedUpPartner.status === 'active'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {lookedUpPartner.status}
+                    </span>
+                  </div>
+                  {lookedUpPartner.status === 'pending' ? (
+                    <button
+                      type="button"
+                      disabled={actSubmitting || profile.walletBalance < activationFee}
+                      onClick={() => void handleActivateId({ targetUid: lookedUpPartner.uid })}
+                      className="w-full rounded-lg bg-[#14532D] py-2 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
+                    >
+                      {actSubmitting
+                        ? 'Activating...'
+                        : `Pay ${formatINR(activationFee)} from Wallet & Activate`}
+                    </button>
+                  ) : (
+                    <p className="text-[11px] text-[#166534]">
+                      This Partner ID is already {lookedUpPartner.status}.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {pendingTeamNodes.length > 0 && (
+                <div className="space-y-1.5 border-t border-[#DCE6D6] pt-2.5">
+                  <p className="text-[11px] font-semibold text-[#2E4B38]">
+                    Pending Team IDs ({pendingTeamNodes.length})
+                  </p>
+                  <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                    {pendingTeamNodes.slice(0, 6).map((node) => (
+                      <div
+                        key={node.uid}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[#DCE6D6] bg-[#FCFDFA] px-2.5 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#0F2417]">{node.displayName}</p>
+                          <p className="font-mono text-[10.5px] text-[#43594A]">{node.memberCode} · Pending</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={actSubmitting || profile.walletBalance < activationFee}
+                          onClick={() => void handleActivateId({ targetUid: node.uid })}
+                          className="shrink-0 rounded-lg bg-[#14532D] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
+                        >
+                          Activate {formatINR(activationFee)}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {profile.walletBalance < activationFee && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                  <span>
+                    Need {formatINR(activationFee - profile.walletBalance)} more in wallet to activate an ID.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setWalletActionTab('deposit')}
+                    className="font-bold text-[#14532D] underline underline-offset-2"
+                  >
+                    Deposit via UTR
+                  </button>
+                </div>
+              )}
+
+              {actSuccessMsg && (
+                <p className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>{actSuccessMsg}</span>
+                </p>
+              )}
+              {actError && (
+                <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  {actError}
+                </p>
+              )}
+            </div>
+          ) : walletActionTab === 'withdraw' ? (
             <form onSubmit={handleWithdraw} className="mt-4 space-y-3">
               <p className="text-xs text-[#43594A]">
                 Withdraw available wallet income ({formatINR(profile.walletBalance)}) to your UPI or Bank Account. Admin verifies &amp; pays.
@@ -837,7 +1126,16 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
               </thead>
               <tbody className="divide-y divide-[#DCE6D6]">
                 {commissions.map((entry) => {
-                  const isDebit = entry.type === 'withdrawal';
+                  const isDebit =
+                    entry.type === 'withdrawal' ||
+                    entry.type === 'wallet_order' ||
+                    entry.type === 'id_activation';
+                  const typeLabel =
+                    entry.type === 'wallet_order'
+                      ? 'Product Buy'
+                      : entry.type === 'id_activation'
+                        ? 'ID Active'
+                        : entry.type;
                   return (
                     <tr key={entry.id} className="hover:bg-[#E9F0E4]">
                       <td className="py-2.5 text-xs font-medium capitalize text-[#0F2417]">
@@ -847,7 +1145,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({ onOpenMlmPla
                           ) : (
                             <ArrowDownLeft className="h-3.5 w-3.5 text-[#166534]" />
                           )}
-                          {entry.type}
+                          {typeLabel}
                         </span>
                       </td>
                       <td className="py-2.5 text-xs text-[#43594A]">{entry.description}</td>

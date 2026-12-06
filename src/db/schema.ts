@@ -98,6 +98,7 @@ export const mlmLevels = pgTable('mlm_levels', {
   tierLabel: text('tier_label').notNull(),
   tierLabelHi: text('tier_label_hi').notNull(),
   commissionRatePct: real('commission_rate_pct').notNull(),
+  requiredDirects: integer('required_directs').notNull().default(0),
   unlockRequirement: text('unlock_requirement').notNull(),
   unlockRequirementHi: text('unlock_requirement_hi').notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -300,6 +301,7 @@ export const systemConfig = pgTable('system_config', {
   companyAccountNumber: text('company_account_number').notNull().default('394810294810'),
   companyIfsc: text('company_ifsc').notNull().default('SBIN0004128'),
   depositQrUrl: text('deposit_qr_url').notNull().default(''),
+  idActivationFeeInr: integer('id_activation_fee_inr').notNull().default(1500),
   franchisePackageFeeInr: integer('franchise_package_fee_inr').notNull().default(500000),
   franchiseOutlookImageUrl: text('franchise_outlook_image_url')
     .notNull()

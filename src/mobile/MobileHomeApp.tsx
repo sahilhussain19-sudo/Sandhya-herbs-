@@ -33,6 +33,7 @@ import {
 } from '../core/referenceSections';
 import { HERO_SLIDES } from '../core/seedData';
 import { ResilientImage } from '../components/ResilientImage';
+import { JointCarePackagesBoard } from '../components/JointCarePackagesBoard';
 
 export type MobileTab = 'home' | 'services' | 'shop' | 'tree' | 'wallet' | 'plan' | 'franchise';
 
@@ -479,6 +480,15 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
           })}
         </div>
       </section>
+
+      {/* Joint Care Packages Plan System (Home Page Working Model) */}
+      <div className="mx-2 mt-3.5">
+        <JointCarePackagesBoard
+          compact
+          onOpenCart={onOpenCart}
+          onOpenDeposit={() => onSelectTab('wallet')}
+        />
+      </div>
 
       {/* Member & Partner Login Portal (below reference sections for instant member access) */}
       <section className="mx-2 mt-3 rounded-xl border border-[#DCE4D5] bg-[#F7F9F4] p-3.5">

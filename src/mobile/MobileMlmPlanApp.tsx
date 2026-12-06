@@ -12,6 +12,11 @@ import {
 import { useApp } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
+import {
+  countMemberDirects,
+  getOpenLevelsSummary,
+  isLevelUnlockedForDirects,
+} from '../core/mlmUnlockRules';
 import { DEMO_REFERRAL_EXAMPLES } from '../core/seedData';
 
 interface MobileMlmPlanAppProps {
@@ -25,6 +30,7 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
     profile,
     systemConfig,
     mlmLevels,
+    genealogyNodes,
     rankRewards,
     language,
     getReferralLink,
@@ -38,6 +44,14 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
 
   const referralCode = profile?.memberCode || 'KC-1001';
   const referralUrl = getReferralLink(referralCode);
+  const myDirectCount = useMemo(
+    () => countMemberDirects(profile?.uid, genealogyNodes),
+    [genealogyNodes, profile?.uid],
+  );
+  const openSummary = useMemo(
+    () => getOpenLevelsSummary(mlmLevels, myDirectCount),
+    [mlmLevels, myDirectCount],
+  );
 
   const calculatedLevels = useMemo(() => {
     return mlmLevels.map((tier) => {
@@ -188,7 +202,7 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
           <h2 className="text-sm font-bold text-[#0F2417]">{t(language, 'tenLevelChartTitle')}</h2>
         </div>
         <p className="mt-1 text-[11px] text-[#43594A]">
-          All payouts calculated in direct ₹ amounts based on verified orders across Levels 1 to 10.
+          Unilevel plan (add unlimited direct referrals — no Left/Right matching). Payouts credited in direct ₹ across Levels 1 to 10.
         </p>
 
         {/* Interactive Controls */}
@@ -224,6 +238,23 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
           </div>
         </div>
 
+        {authUser && profile && (
+          <div className="mt-3 rounded-2xl border border-[#C7D7C0] bg-[#EBF4E4] px-3 py-2 text-[11px]">
+            <p className="font-bold text-[#0F2417]">
+              {language === 'hi'
+                ? `आपके Direct: ${myDirectCount} · खुले लेवल: ${openSummary.openCount}/${mlmLevels.length}`
+                : `Your Directs: ${myDirectCount} · Levels Open: ${openSummary.openCount}/${mlmLevels.length}`}
+            </p>
+            {openSummary.nextRequiredDirects !== null && (
+              <p className="mt-0.5 text-[#145A1A]">
+                {language === 'hi'
+                  ? `अगले लेवल के लिए ${openSummary.nextRequiredDirects} Direct पूरे करें`
+                  : `Need ${openSummary.nextRequiredDirects} total Directs for next level`}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Total Projection Summary */}
         <div className="mt-3 flex items-center justify-between rounded-2xl bg-[#E9F0E4] px-3.5 py-2.5">
           <span className="text-xs font-semibold text-[#0F2417]">10-Level Total ({teamMultiplier}×)</span>
@@ -234,26 +265,41 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
 
         {/* 10 Levels Tap List */}
         <div className="mt-2 divide-y divide-[#DCE6D6]">
-          {calculatedLevels.map((row) => (
-            <div key={row.level} className="flex items-center justify-between py-3">
-              <div className="min-w-0 pr-2">
-                <p className="text-xs font-bold text-[#0F2417]">
-                  Level {row.level} · {row.commissionRatePct}% ({formatINR(row.perOrderRupees)}/ord)
-                </p>
-                <p className="mt-0.5 truncate text-[11px] text-[#43594A]">
-                  {language === 'hi' ? row.tierLabelHi : row.tierLabel} · {row.teamCount.toLocaleString('en-IN')} members
-                </p>
-                <p className="mt-0.5 truncate text-[10px] text-[#2E4B38]">
-                  {language === 'hi' ? row.unlockRequirementHi : row.unlockRequirement}
-                </p>
+          {calculatedLevels.map((row) => {
+            const reqDirects = Math.max(0, Number(row.requiredDirects ?? 0));
+            const isOpen = authUser ? isLevelUnlockedForDirects(row, myDirectCount) : reqDirects === 0;
+            return (
+              <div key={row.level} className="flex items-center justify-between py-3">
+                <div className="min-w-0 pr-2">
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-xs font-bold text-[#0F2417]">
+                      Level {row.level} · {row.commissionRatePct}% ({formatINR(row.perOrderRupees)}/ord)
+                    </p>
+                    {authUser && (
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
+                          isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {isOpen ? 'OPEN' : 'LOCKED'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] text-[#43594A]">
+                    {language === 'hi' ? row.tierLabelHi : row.tierLabel} · {row.teamCount.toLocaleString('en-IN')} members
+                  </p>
+                  <p className="mt-0.5 truncate text-[10px] text-[#2E4B38]">
+                    {language === 'hi' ? row.unlockRequirementHi : row.unlockRequirement}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <span className="font-mono text-xs font-bold text-[#166534] tabular-nums">
+                    {formatINR(row.projectedIncome)}
+                  </span>
+                </div>
               </div>
-              <div className="shrink-0 text-right">
-                <span className="font-mono text-xs font-bold text-[#166534] tabular-nums">
-                  {formatINR(row.projectedIncome)}
-                </span>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

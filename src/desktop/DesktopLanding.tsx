@@ -42,6 +42,7 @@ import {
 import { HERO_SLIDES } from '../core/seedData';
 import { ResilientImage } from '../components/ResilientImage';
 import { SandhyaBrandMark } from '../components/SandhyaLogo';
+import { JointCarePackagesBoard } from '../components/JointCarePackagesBoard';
 
 export type DesktopRoute = 'landing' | 'dashboard' | 'genealogy' | 'plan' | 'franchise';
 
@@ -983,6 +984,12 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
             })}
           </div>
         </section>
+
+        {/* Interactive Joint Care Packages Plan System (Home Page Working Model) */}
+        <JointCarePackagesBoard
+          onOpenCart={onOpenCart}
+          onOpenDeposit={() => onNavigate('dashboard')}
+        />
 
         {/* Interactive Clinic Sessions & Herbal Products Storefront */}
         <section id="catalog-section" className="pt-2">

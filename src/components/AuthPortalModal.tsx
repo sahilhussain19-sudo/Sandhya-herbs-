@@ -49,7 +49,6 @@ export const AuthPortalModal: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [sponsorCode, setSponsorCode] = useState(authModalPrefillSponsor || incomingReferralCode);
-  const [preferredLeg, setPreferredLeg] = useState<'auto' | 'left' | 'right'>('auto');
   const [registerForOther, setRegisterForOther] = useState(false);
   const [showOptionalFields, setShowOptionalFields] = useState(
     Boolean(authModalPrefillSponsor || incomingReferralCode),
@@ -134,7 +133,6 @@ export const AuthPortalModal: React.FC = () => {
         email,
         password,
         sponsorCode: normalizedCode,
-        preferredLeg,
         includeStarterPackage: false,
         staySignedOut: registerForOther,
       });
@@ -491,34 +489,6 @@ export const AuthPortalModal: React.FC = () => {
                           placeholder="e.g. KC-1001"
                           className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 font-mono text-sm uppercase text-[#111827] focus:border-[#145A1A] focus:outline-none"
                         />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-[#111827]">
-                        {isHi ? 'टीम साइड (Placement)' : 'Team Placement'}
-                      </label>
-                      <div className="mt-1 grid grid-cols-3 gap-1.5">
-                        {(
-                          [
-                            { id: 'auto', label: isHi ? 'ऑटो' : 'Auto' },
-                            { id: 'left', label: isHi ? 'लेफ्ट' : 'Left' },
-                            { id: 'right', label: isHi ? 'राइट' : 'Right' },
-                          ] as const
-                        ).map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setPreferredLeg(opt.id)}
-                            className={`h-10 rounded-xl border text-xs font-semibold transition-colors ${
-                              preferredLeg === opt.id
-                                ? 'border-[#145A1A] bg-[#EBF4E4] text-[#145A1A]'
-                                : 'border-[#DCE5D5] bg-white text-[#4B5563] hover:bg-[#EEF3E8]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
                       </div>
                     </div>
 

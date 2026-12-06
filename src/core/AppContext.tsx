@@ -21,6 +21,11 @@ import {
   requestBrowserPushPermission,
 } from './notifications';
 import { createPaymentIntent } from './paymentClient';
+import {
+  JOINT_CARE_PACKAGE_IDS,
+  toJointCareCatalogItem,
+  type JointCarePlanPackage,
+} from './jointCarePackages';
 import type {
   CartItem,
   CatalogItem,
@@ -63,7 +68,16 @@ export interface RegisteredPartnerSummary {
   loginEmail: string;
   hasCustomEmail: boolean;
   sponsorCode: string;
-  leg: 'left' | 'right';
+  leg: string;
+}
+
+export interface WalletPartnerLookup {
+  uid: string;
+  memberCode: string;
+  displayName: string;
+  status: 'active' | 'pending' | 'suspended';
+  rank: string;
+  sponsorCode: string;
 }
 
 interface AppContextValue {
@@ -134,7 +148,6 @@ interface AppContextValue {
     displayName: string;
     phone?: string;
     sponsorCode?: string;
-    preferredLeg?: 'auto' | 'left' | 'right';
     includeStarterPackage?: boolean;
   }) => Promise<void>;
   registerWithPassword: (params: {
@@ -143,7 +156,6 @@ interface AppContextValue {
     email?: string;
     password: string;
     sponsorCode?: string;
-    preferredLeg?: 'auto' | 'left' | 'right';
     includeStarterPackage?: boolean;
     staySignedOut?: boolean;
   }) => Promise<RegisteredPartnerSummary>;
@@ -153,6 +165,8 @@ interface AppContextValue {
   logout: () => Promise<void>;
   addToCart: (item: CatalogItem, appointmentDate?: string) => void;
   activateStarterPackage: () => void;
+  selectJointCarePackageForCheckout: (pkg: JointCarePlanPackage) => void;
+  buyJointCarePackageWithWallet: (pkg: JointCarePlanPackage) => Promise<OrderRecord>;
   updateCartQuantity: (itemId: string, delta: number) => void;
   clearCart: () => void;
   checkoutCart: (params: {
@@ -183,10 +197,19 @@ interface AppContextValue {
     accountNumber?: string;
     ifscCode?: string;
   }) => Promise<void>;
+  lookupPartnerForActivation: (query: string) => Promise<WalletPartnerLookup>;
+  activateIdWithWallet: (params?: {
+    partnerCode?: string;
+    targetUid?: string;
+  }) => Promise<{
+    activatedMemberCode: string;
+    activatedName: string;
+    amount: number;
+    gatewayRef: string;
+  }>;
   placeDownlineMember: (params: {
     displayName: string;
     parentNodeId: string;
-    leg: 'left' | 'right';
   }) => Promise<void>;
   submitFranchiseInquiry: (params: {
     applicantName: string;
@@ -305,7 +328,6 @@ interface PendingGoogleDraft {
   displayName?: string;
   phone?: string;
   sponsorCode?: string;
-  preferredLeg?: 'auto' | 'left' | 'right';
   includeStarterPackage?: boolean;
 }
 
@@ -609,7 +631,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               displayName: draft?.displayName || fbUser.displayName || undefined,
               phone: draft?.phone,
               sponsorCode: draft?.sponsorCode || incomingReferralCode || undefined,
-              preferredLeg: draft?.preferredLeg || 'auto',
               language,
             }),
           });
@@ -846,13 +867,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       displayName,
       phone,
       sponsorCode,
-      preferredLeg = 'auto',
       includeStarterPackage = true,
     }: {
       displayName: string;
       phone?: string;
       sponsorCode?: string;
-      preferredLeg?: 'auto' | 'left' | 'right';
       includeStarterPackage?: boolean;
     }) => {
       const cleanName = displayName.trim();
@@ -869,7 +888,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         displayName: cleanName,
         phone: cleanPhone,
         sponsorCode: cleanSponsor,
-        preferredLeg,
         includeStarterPackage,
       };
       await signInWithGoogle();
@@ -884,7 +902,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       email,
       password,
       sponsorCode,
-      preferredLeg = 'auto',
       includeStarterPackage = true,
       staySignedOut = false,
     }: {
@@ -893,7 +910,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       email?: string;
       password: string;
       sponsorCode?: string;
-      preferredLeg?: 'auto' | 'left' | 'right';
       includeStarterPackage?: boolean;
       staySignedOut?: boolean;
     }): Promise<RegisteredPartnerSummary> => {
@@ -930,7 +946,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           email: cleanEmail,
           password,
           sponsorCode: cleanSponsor,
-          preferredLeg,
           language,
         },
       });
@@ -943,7 +958,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginEmail: data.loginEmail,
         hasCustomEmail: Boolean(data.hasCustomEmail),
         sponsorCode: data.sponsorCode || cleanSponsor || 'KC-1001',
-        leg: data.leg === 'right' ? 'right' : 'left',
+        leg: data.leg || 'direct',
       };
 
       await refreshPublicBootstrap();
@@ -1205,6 +1220,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [apiFetch, authUser, cart, cartSubtotal, getValidBearerToken, profile, refreshMemberState, showToast],
   );
 
+  const selectJointCarePackageForCheckout = useCallback(
+    (pkg: JointCarePlanPackage) => {
+      const catItem = toJointCareCatalogItem(pkg, systemConfig.directRatePct);
+      setCart((prev) => {
+        const withoutJointPkgs = prev.filter((c) => !JOINT_CARE_PACKAGE_IDS.has(c.item.id));
+        return [...withoutJointPkgs, { item: catItem, quantity: 1 }];
+      });
+      showToast(`${pkg.name} (₹${pkg.priceInr.toLocaleString('en-IN')}) ready in checkout.`);
+    },
+    [showToast, systemConfig.directRatePct],
+  );
+
+  const buyJointCarePackageWithWallet = useCallback(
+    async (pkg: JointCarePlanPackage): Promise<OrderRecord> => {
+      if (!authUser || !profile) {
+        throw new Error('Please sign in first to purchase this package.');
+      }
+      if (profile.walletBalance < pkg.priceInr) {
+        throw new Error(
+          `Insufficient wallet balance (Available: ₹${profile.walletBalance.toLocaleString('en-IN')}, Package: ₹${pkg.priceInr.toLocaleString('en-IN')}).`,
+        );
+      }
+      const catItem = toJointCareCatalogItem(pkg, systemConfig.directRatePct);
+      const token = await getValidBearerToken();
+      const intent = await createPaymentIntent(authUser.uid, [{ item: catItem, quantity: 1 }], token);
+      const res = await apiFetch<{ order: OrderRecord }>('/api/orders/wallet-checkout', {
+        method: 'POST',
+        body: {
+          intentId: intent.intentId,
+          intentToken: intent.intentToken,
+        },
+      });
+      await Promise.all([refreshMemberState(), refreshPublicBootstrap()]);
+      showToast(`${pkg.name} (${pkg.includes}) activated via Wallet · ${res.order.gatewayRef}`);
+      return res.order;
+    },
+    [
+      apiFetch,
+      authUser,
+      getValidBearerToken,
+      profile,
+      refreshMemberState,
+      refreshPublicBootstrap,
+      showToast,
+      systemConfig.directRatePct,
+    ],
+  );
+
   const submitManualOrder = useCallback(
     async ({
       paymentMode,
@@ -1283,15 +1346,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [apiFetch, authUser, profile, refreshMemberState, showToast],
   );
 
+  const lookupPartnerForActivation = useCallback(
+    async (query: string): Promise<WalletPartnerLookup> => {
+      if (!authUser) throw new Error('Sign in required.');
+      const res = await apiFetch<{ partner: WalletPartnerLookup }>(
+        `/api/wallet/lookup-partner?q=${encodeURIComponent(query.trim())}`,
+      );
+      return res.partner;
+    },
+    [apiFetch, authUser],
+  );
+
+  const activateIdWithWallet = useCallback(
+    async (params?: { partnerCode?: string; targetUid?: string }) => {
+      if (!authUser || !profile) throw new Error('Sign in required.');
+      const res = await apiFetch<{
+        ok: boolean;
+        activatedUid: string;
+        activatedMemberCode: string;
+        activatedName: string;
+        amount: number;
+        gatewayRef: string;
+      }>('/api/wallet/activate-id', {
+        method: 'POST',
+        body: params || {},
+      });
+      await Promise.all([refreshMemberState(), refreshPublicBootstrap()]);
+      showToast(
+        `${res.activatedName} (${res.activatedMemberCode}) ID Activated via Wallet · ₹${res.amount}`,
+      );
+      return res;
+    },
+    [apiFetch, authUser, profile, refreshMemberState, refreshPublicBootstrap, showToast],
+  );
+
   const placeDownlineMember = useCallback(
-    async (params: { displayName: string; parentNodeId: string; leg: 'left' | 'right' }) => {
+    async (params: { displayName: string; parentNodeId: string }) => {
       if (!authUser || !profile) throw new Error('Sign in required.');
       const res = await apiFetch<{ memberCode: string; displayName: string }>('/api/genealogy/place', {
         method: 'POST',
         body: params,
       });
       await Promise.all([refreshMemberState(), refreshPublicBootstrap()]);
-      showToast(`${res.displayName} (${res.memberCode}) placed in tree.`);
+      showToast(`${res.displayName} (${res.memberCode}) added directly to your Unilevel team.`);
     },
     [apiFetch, authUser, profile, refreshMemberState, refreshPublicBootstrap, showToast],
   );
@@ -1708,12 +1805,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logout,
     addToCart,
     activateStarterPackage,
+    selectJointCarePackageForCheckout,
+    buyJointCarePackageWithWallet,
     updateCartQuantity,
     clearCart,
     checkoutCart,
     submitManualOrder,
     requestDeposit,
     requestWithdrawal,
+    lookupPartnerForActivation,
+    activateIdWithWallet,
     placeDownlineMember,
     submitFranchiseInquiry,
     enablePushNotifications,

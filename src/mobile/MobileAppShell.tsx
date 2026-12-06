@@ -35,7 +35,7 @@ export const MobileAppShell: React.FC = () => {
     logout,
   } = useApp();
 
-  const [tab, setTab] = useState<MobileTab>(() => (authUser ? 'wallet' : 'home'));
+  const [tab, setTab] = useState<MobileTab>('home');
   const [cartOpen, setCartOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -44,9 +44,7 @@ export const MobileAppShell: React.FC = () => {
 
   useEffect(() => {
     const nextUid = authUser?.uid || null;
-    if (nextUid && prevAuthUidRef.current !== nextUid) {
-      setTab('wallet');
-    } else if (!nextUid && prevAuthUidRef.current) {
+    if (!nextUid && prevAuthUidRef.current) {
       setTab('home');
     }
     prevAuthUidRef.current = nextUid;
@@ -183,6 +181,7 @@ export const MobileAppShell: React.FC = () => {
             onOpenMlmPlan={() => setTab('plan')}
             onOpenTree={() => setTab('tree')}
             onOpenCart={() => setCartOpen(true)}
+            onOpenShop={() => setTab('shop')}
           />
         )}
         {tab === 'plan' && (

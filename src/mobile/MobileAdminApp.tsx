@@ -7,6 +7,7 @@ import { copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
+import { applyDirectUnlockRule, formatUnlockRequirementText } from '../core/mlmUnlockRules';
 import { PRESET_GALLERY_IMAGES } from '../core/seedData';
 import type { HeroSlide, MemberRank, MlmLevelTier, RankReward, UserRole } from '../core/types';
 
@@ -57,6 +58,7 @@ export const MobileAdminApp: React.FC = () => {
   const [cashbackPct, setCashbackPct] = useState(String(systemConfig.clinicCashbackPct));
   const [minPayout, setMinPayout] = useState(String(systemConfig.minPayoutAmount));
   const [minDeposit, setMinDeposit] = useState(String(systemConfig.minDepositAmount ?? 100));
+  const [idActivationFee, setIdActivationFee] = useState(String(systemConfig.idActivationFeeInr ?? 1500));
   const [companyUpiId, setCompanyUpiId] = useState(systemConfig.companyUpiId || 'sandhyaherbs@sbi');
   const [companyBankName, setCompanyBankName] = useState(systemConfig.companyBankName || 'State Bank of India');
   const [companyAccountName, setCompanyAccountName] = useState(
@@ -69,6 +71,9 @@ export const MobileAdminApp: React.FC = () => {
   const [depositQrUrl, setDepositQrUrl] = useState(systemConfig.depositQrUrl || '');
   const [levelDrafts, setLevelDrafts] = useState<MlmLevelTier[]>(mlmLevels);
   const [levelsSaving, setLevelsSaving] = useState(false);
+  const [ruleFreeBase, setRuleFreeBase] = useState('1');
+  const [ruleDirectsStep, setRuleDirectsStep] = useState('1');
+  const [ruleLevelsStep, setRuleLevelsStep] = useState('1');
 
   // Per-row deposit / withdrawal review inputs
   const [depNotes, setDepNotes] = useState<Record<string, string>>({});
@@ -119,6 +124,7 @@ export const MobileAdminApp: React.FC = () => {
     setCashbackPct(String(systemConfig.clinicCashbackPct));
     setMinPayout(String(systemConfig.minPayoutAmount));
     setMinDeposit(String(systemConfig.minDepositAmount ?? 100));
+    setIdActivationFee(String(systemConfig.idActivationFeeInr ?? 1500));
     if (systemConfig.companyUpiId !== undefined) setCompanyUpiId(systemConfig.companyUpiId);
     if (systemConfig.companyBankName !== undefined) setCompanyBankName(systemConfig.companyBankName);
     if (systemConfig.companyAccountName !== undefined) setCompanyAccountName(systemConfig.companyAccountName);
@@ -191,6 +197,7 @@ export const MobileAdminApp: React.FC = () => {
       clinicCashbackPct: Number(cashbackPct),
       minPayoutAmount: Number(minPayout),
       minDepositAmount: Math.max(50, Number(minDeposit) || 100),
+      idActivationFeeInr: Math.max(100, Math.round(Number(idActivationFee) || 1500)),
       companyUpiId: companyUpiId.trim(),
       companyBankName: companyBankName.trim(),
       companyAccountName: companyAccountName.trim(),
@@ -492,6 +499,7 @@ export const MobileAdminApp: React.FC = () => {
                   clinicCashbackPct: Number(cashbackPct),
                   minPayoutAmount: Number(minPayout),
                   minDepositAmount: Math.max(50, Number(minDeposit) || 100),
+                  idActivationFeeInr: Math.max(100, Math.round(Number(idActivationFee) || 1500)),
                   companyUpiId: companyUpiId.trim(),
                   companyBankName: companyBankName.trim(),
                   companyAccountName: companyAccountName.trim(),
@@ -1125,6 +1133,19 @@ export const MobileAdminApp: React.FC = () => {
                   className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 font-mono text-sm"
                 />
               </div>
+              <div className="col-span-2">
+                <label className="block text-[10px] font-semibold text-[#14532D]">
+                  Wallet ID Active Fee ₹ (Self / Partner Activation)
+                </label>
+                <input
+                  type="number"
+                  min="100"
+                  max="500000"
+                  value={idActivationFee}
+                  onChange={(e) => setIdActivationFee(e.target.value)}
+                  className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 font-mono text-sm"
+                />
+              </div>
             </div>
 
             <div className="space-y-2 border-t border-[#DCE6D6] pt-2">
@@ -1207,6 +1228,7 @@ export const MobileAdminApp: React.FC = () => {
                   clinicCashbackPct: Number(cashbackPct),
                   minPayoutAmount: Number(minPayout),
                   minDepositAmount: Math.max(50, Number(minDeposit) || 100),
+                  idActivationFeeInr: Math.max(100, Math.round(Number(idActivationFee) || 1500)),
                   companyUpiId: companyUpiId.trim(),
                   companyBankName: companyBankName.trim(),
                   companyAccountName: companyAccountName.trim(),
@@ -1255,9 +1277,110 @@ export const MobileAdminApp: React.FC = () => {
               </div>
             </div>
 
+            {/* Mobile Direct -> Level Open Rule Builder */}
+            <div className="rounded-2xl border border-[#C7D7C0] bg-[#EDF4E8] p-3 space-y-2.5">
+              <div>
+                <p className="text-xs font-bold text-[#0F2417]">
+                  Direct → Level Open Rule
+                </p>
+                <p className="text-[10.5px] text-[#43594A]">
+                  Set how many Direct referrals open Levels 1–10.
+                </p>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-semibold text-[#2E4B38]">0 Direct Open</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="10"
+                    value={ruleFreeBase}
+                    onChange={(e) => setRuleFreeBase(e.target.value)}
+                    className="mt-0.5 h-9 w-full rounded-lg border border-[#C7D7C0] bg-white px-2 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-[#2E4B38]">Every Directs</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="50"
+                    value={ruleDirectsStep}
+                    onChange={(e) => setRuleDirectsStep(e.target.value)}
+                    className="mt-0.5 h-9 w-full rounded-lg border border-[#C7D7C0] bg-white px-2 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-[#2E4B38]">Opens Levels</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="10"
+                    value={ruleLevelsStep}
+                    onChange={(e) => setRuleLevelsStep(e.target.value)}
+                    className="mt-0.5 h-9 w-full rounded-lg border border-[#C7D7C0] bg-white px-2 font-mono text-xs"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() =>
+                    setLevelDrafts((prev) =>
+                      applyDirectUnlockRule(prev, {
+                        freeBaseLevels: Number(ruleFreeBase) || 0,
+                        directsPerStep: Math.max(1, Number(ruleDirectsStep) || 1),
+                        levelsPerStep: Math.max(1, Number(ruleLevelsStep) || 1),
+                      }),
+                    )
+                  }
+                  className="h-8 rounded-lg bg-[#14532D] px-3 text-[11px] font-semibold text-white"
+                >
+                  Apply Rule
+                </button>
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => {
+                    setRuleFreeBase('1');
+                    setRuleDirectsStep('1');
+                    setRuleLevelsStep('2');
+                    setLevelDrafts((prev) =>
+                      applyDirectUnlockRule(prev, {
+                        freeBaseLevels: 1,
+                        directsPerStep: 1,
+                        levelsPerStep: 2,
+                      }),
+                    );
+                  }}
+                  className="h-8 rounded-lg border border-[#C7D7C0] bg-white px-2.5 text-[10.5px] font-semibold text-[#14532D]"
+                >
+                  1 Direct = 2 Levels
+                </button>
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => {
+                    setRuleFreeBase('10');
+                    setLevelDrafts((prev) =>
+                      applyDirectUnlockRule(prev, {
+                        freeBaseLevels: 10,
+                        directsPerStep: 1,
+                        levelsPerStep: 1,
+                      }),
+                    );
+                  }}
+                  className="h-8 rounded-lg border border-[#C7D7C0] bg-white px-2.5 text-[10.5px] font-semibold text-[#14532D]"
+                >
+                  All 10 Free
+                </button>
+              </div>
+            </div>
+
             <div className="divide-y divide-[#DCE6D6]">
               {levelDrafts.map((lvl) => (
-                <div key={lvl.level} className="flex items-center justify-between gap-2 py-2.5">
+                <div key={lvl.level} className="flex items-end justify-between gap-2 py-2.5">
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-[#14532D]">Level {lvl.level}</p>
                     <input
@@ -1271,7 +1394,7 @@ export const MobileAdminApp: React.FC = () => {
                       className="mt-0.5 h-9 w-full rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-2 text-[11px]"
                     />
                   </div>
-                  <div className="w-20 shrink-0">
+                  <div className="w-16 shrink-0">
                     <label className="block text-[10px] text-[#43594A]">Rate %</label>
                     <input
                       type="number"
@@ -1286,7 +1409,33 @@ export const MobileAdminApp: React.FC = () => {
                           ),
                         )
                       }
-                      className="mt-0.5 h-9 w-full rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-2 font-mono text-xs tabular-nums"
+                      className="mt-0.5 h-9 w-full rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-1.5 font-mono text-xs tabular-nums"
+                    />
+                  </div>
+                  <div className="w-16 shrink-0">
+                    <label className="block text-[10px] font-semibold text-[#14532D]">Directs</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="1000"
+                      value={lvl.requiredDirects ?? 0}
+                      onChange={(e) => {
+                        const cleanReq = Math.max(0, Math.min(1000, Math.round(Number(e.target.value) || 0)));
+                        const formatted = formatUnlockRequirementText(cleanReq);
+                        setLevelDrafts((prev) =>
+                          prev.map((x) =>
+                            x.level === lvl.level
+                              ? {
+                                  ...x,
+                                  requiredDirects: cleanReq,
+                                  unlockRequirement: formatted.en,
+                                  unlockRequirementHi: formatted.hi,
+                                }
+                              : x,
+                          ),
+                        );
+                      }}
+                      className="mt-0.5 h-9 w-full rounded-lg border border-[#C7D7C0] bg-white px-1.5 font-mono text-xs font-semibold text-[#14532D] tabular-nums"
                     />
                   </div>
                 </div>

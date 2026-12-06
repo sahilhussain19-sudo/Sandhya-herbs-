@@ -23,7 +23,6 @@ export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compa
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [preferredLeg, setPreferredLeg] = useState<'auto' | 'left' | 'right'>('auto');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdPartner, setCreatedPartner] = useState<{
@@ -45,7 +44,6 @@ export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compa
         email,
         password,
         sponsorCode: profile.memberCode,
-        preferredLeg,
         includeStarterPackage: false,
         staySignedOut: true,
       });
@@ -68,7 +66,7 @@ export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compa
       `Sandhya Herbs Partner Account Ready`,
       `Name: ${summary.displayName}`,
       `Partner ID: ${summary.memberCode}`,
-      `Sponsor Code: ${summary.sponsorCode} (${summary.leg.toUpperCase()} Team)`,
+      `Sponsor Code: ${summary.sponsorCode} (Unilevel Direct)`,
       `Login Website: https://sandhyaherbs.in`,
       `Login Mobile: ${summary.phone}`,
       summary.hasCustomEmail ? `Login Email: ${summary.loginEmail}` : '',
@@ -240,23 +238,9 @@ export const PartnerRegistrationCard: React.FC<{ compact?: boolean }> = ({ compa
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-[#2E4B38]">Placement Leg:</span>
-              {(['auto', 'left', 'right'] as const).map((legOpt) => (
-                <button
-                  key={legOpt}
-                  type="button"
-                  onClick={() => setPreferredLeg(legOpt)}
-                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors ${
-                    preferredLeg === legOpt
-                      ? 'border-[#145A1A] bg-[#EBF4E4] text-[#145A1A]'
-                      : 'border-[#DCE5D5] bg-[#FCFDFA] text-[#4B5563]'
-                  }`}
-                >
-                  {legOpt}
-                </button>
-              ))}
-            </div>
+            <p className="text-[11px] font-medium text-[#2E4B38]">
+              Joins directly under <span className="font-mono font-bold text-[#14532D]">{profile.memberCode}</span> · Unlimited Directs (Unilevel)
+            </p>
 
             <button
               type="submit"

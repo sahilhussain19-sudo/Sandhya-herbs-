@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { and, asc, desc, eq, gt, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, lte, ne } from 'drizzle-orm';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { db } from './src/db/index.ts';
@@ -29,7 +29,7 @@ import {
 } from './src/db/schema.ts';
 import { ensureSeedData, SEED_FRANCHISE_DISTRICTS } from './src/db/seedDefaults.ts';
 import {
-  findBinarySlot,
+  attachUnilevelDirectSlot,
   getOrCreateGoogleUser,
   getUserByUid,
   makeServerMemberCode,
@@ -44,6 +44,7 @@ import {
   resolveBearerUser,
   type AuthRequest,
 } from './src/middleware/auth.ts';
+import { JOINT_CARE_PACKAGES } from './src/core/jointCarePackages.ts';
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -220,6 +221,8 @@ interface PendingIntent {
   expiresAt: number;
 }
 
+const JOINT_CARE_MAP = new Map(JOINT_CARE_PACKAGES.map((pkg) => [pkg.id, pkg]));
+
 const FALLBACK_PRICES: Record<string, { price: number; directCommission: number; type: 'product' | 'service' }> = {
   'svc-spine-decompression': { price: 1800, directCommission: 220, type: 'service' },
   'svc-sports-rehab': { price: 1400, directCommission: 150, type: 'service' },
@@ -228,6 +231,16 @@ const FALLBACK_PRICES: Record<string, { price: number; directCommission: number;
   'prd-lumbar-traction': { price: 2950, directCommission: 420, type: 'product' },
   'prd-herbal-recovery': { price: 890, directCommission: 110, type: 'product' },
   'pkg-1500-starter': { price: 1500, directCommission: 180, type: 'product' },
+  ...Object.fromEntries(
+    JOINT_CARE_PACKAGES.map((pkg) => [
+      pkg.id,
+      {
+        price: pkg.priceInr,
+        directCommission: Math.round((pkg.priceInr * 12) / 100),
+        type: (pkg.sessionsCount > 0 ? 'service' : 'product') as 'product' | 'service',
+      },
+    ]),
+  ),
 };
 
 const LOCKED_PACKAGE_IDS = new Set([
@@ -397,8 +410,6 @@ async function startServer() {
               .slice(0, 24)
           : callerSponsorCode;
 
-      const preferredLeg: 'auto' | 'left' | 'right' =
-        body.preferredLeg === 'left' || body.preferredLeg === 'right' ? body.preferredLeg : 'auto';
       const language: 'en' | 'hi' | 'hg' =
         body.language === 'hi' || body.language === 'hg' ? body.language : 'en';
 
@@ -425,7 +436,7 @@ async function startServer() {
         }
       }
 
-      const slot = findBinarySlot(activeNodes, sponsorUid, preferredLeg);
+      const slot = attachUnilevelDirectSlot(sponsorUid);
 
       const createdUser = await db.transaction(async (tx) => {
         const [inserted] = await tx
@@ -441,7 +452,7 @@ async function startServer() {
             sponsorUid,
             sponsorCode,
             rank: 'Associate',
-            status: 'active',
+            status: 'pending',
             language,
             pushEnabled: false,
           })
@@ -458,7 +469,7 @@ async function startServer() {
           leftSales: 0,
           rightSales: 0,
           personalSales: 0,
-          status: 'active',
+          status: 'pending',
           joinedMonth: monthKey,
         });
 
@@ -466,7 +477,7 @@ async function startServer() {
           id: `notif-${newUid}-welcome`,
           userId: newUid,
           title: 'Welcome to Sandhya Herbs',
-          body: `Your partner ID ${memberCode} is active under sponsor ${sponsorDisplayName} (${sponsorCode}).`,
+          body: `Your partner ID ${memberCode} is registered (Pending Activation) under ${sponsorDisplayName} (${sponsorCode}). Activate via Wallet or Deposit.`,
           category: 'system',
           read: false,
         });
@@ -475,8 +486,8 @@ async function startServer() {
           await tx.insert(notifications).values({
             id: `notif-ref-${newUid.slice(0, 12)}-${Date.now()}`,
             userId: sponsorUid,
-            title: 'New Referral Registered',
-            body: `${cleanName} (${memberCode}) registered under ${sponsorCode} in your ${slot.leg.toUpperCase()} team.`,
+            title: 'New Direct Referral Registered',
+            body: `${cleanName} (${memberCode}) joined directly under ${sponsorCode}.`,
             category: 'genealogy',
             read: false,
           });
@@ -763,6 +774,9 @@ async function startServer() {
       let hasService = false;
       const summaryParts: string[] = [];
 
+      const [cfg] = await db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+      const activeDirectPct = cfg?.directRatePct ?? 12;
+
       for (const rawItem of body.items) {
         const item = rawItem as Partial<IntentItemInput>;
         if (
@@ -785,25 +799,30 @@ async function startServer() {
         }
 
         const dbItem = dbPriceMap.get(item.id);
+        const jointPkg = JOINT_CARE_MAP.get(item.id);
         const fallback = FALLBACK_PRICES[item.id];
         if (dbItem && (!dbItem.inStock || dbItem.stock <= 0)) {
           res.status(400).json({ error: `${dbItem.title} is currently Coming Soon / unavailable.` });
           return;
         }
 
-        const unitPrice = dbItem ? dbItem.price : fallback ? fallback.price : Number(item.price);
+        const unitPrice = dbItem ? dbItem.price : jointPkg ? jointPkg.priceInr : fallback ? fallback.price : Number(item.price);
         const unitCommission = dbItem
           ? dbItem.directCommission
-          : fallback
-            ? fallback.directCommission
-            : Number(item.directCommission ?? 0);
+          : jointPkg
+            ? Math.round((jointPkg.priceInr * activeDirectPct) / 100)
+            : fallback
+              ? fallback.directCommission
+              : Number(item.directCommission ?? 0);
         const itemType = dbItem
           ? (dbItem.type as 'product' | 'service')
-          : fallback
-            ? fallback.type
-            : item.type === 'service'
-              ? 'service'
-              : 'product';
+          : jointPkg
+            ? (jointPkg.sessionsCount > 0 ? 'service' : 'product')
+            : fallback
+              ? fallback.type
+              : item.type === 'service'
+                ? 'service'
+                : 'product';
 
         if (!Number.isFinite(unitPrice) || unitPrice <= 0 || unitPrice > 500000) {
           res.status(400).json({ error: 'Invalid item pricing detected.' });
@@ -814,12 +833,13 @@ async function startServer() {
           return;
         }
 
+        const itemTitle = dbItem?.title || (jointPkg ? `${jointPkg.name} — ${jointPkg.includes}` : item.title);
         subtotal += unitPrice * item.quantity;
         directCommission += unitCommission * item.quantity;
         itemsCount += item.quantity;
         if (itemType === 'product') hasProduct = true;
         if (itemType === 'service') hasService = true;
-        summaryParts.push(`${(dbItem?.title || item.title).slice(0, 48)} x${item.quantity}`);
+        summaryParts.push(`${itemTitle.slice(0, 48)} x${item.quantity}`);
       }
 
       const intentId = `INT-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
@@ -1015,17 +1035,36 @@ async function startServer() {
           })
           .returning();
 
-        await tx
+        const [debitedBuyer] = await tx
           .update(users)
           .set({
             personalSales: buyer.personalSales + intent.subtotal,
             walletBalance: Math.max(0, buyer.walletBalance - intent.subtotal + cashbackAmt),
             totalEarned: buyer.totalEarned + cashbackAmt,
             clinicCashback: buyer.clinicCashback + cashbackAmt,
+            status: buyer.status === 'pending' ? 'active' : buyer.status,
             updatedAt: new Date(),
           })
-          .where(eq(users.uid, callerUid));
+          .where(and(eq(users.uid, callerUid), gte(users.walletBalance, intent.subtotal)))
+          .returning();
 
+        if (!debitedBuyer) {
+          throw new Error(`Insufficient wallet balance (Available: ₹${buyer.walletBalance}).`);
+        }
+
+        await tx.insert(commissions).values({
+          id: `com-ord-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: callerUid,
+          sourceOrderId: orderId,
+          sourceMemberCode: buyer.memberCode,
+          type: 'wallet_order',
+          amount: intent.subtotal,
+          description: `Product/Clinic order via Wallet (${gatewayRef})`.slice(0, 240),
+          status: 'paid_out',
+          monthKey,
+        });
+
+        let totalUplinePaid = 0;
         const [buyerNode] = await tx
           .select()
           .from(genealogyNodes)
@@ -1037,6 +1076,7 @@ async function startServer() {
             .update(genealogyNodes)
             .set({
               personalSales: buyerNode.personalSales + intent.subtotal,
+              status: buyerNode.status === 'pending' ? 'active' : buyerNode.status,
               updatedAt: new Date(),
             })
             .where(eq(genealogyNodes.uid, callerUid));
@@ -1056,44 +1096,82 @@ async function startServer() {
           });
         }
 
-        if (buyer.sponsorUid && buyer.sponsorUid !== callerUid && directAmt > 0) {
-          const [sponsorUser] = await tx
+        if (buyer.sponsorUid && buyer.sponsorUid !== callerUid) {
+          const levelRows = await tx
             .select()
-            .from(users)
-            .where(eq(users.uid, buyer.sponsorUid))
-            .limit(1);
+            .from(mlmLevels)
+            .where(gte(mlmLevels.level, 1))
+            .orderBy(asc(mlmLevels.level));
+          const levelMap = new Map(levelRows.map((row) => [row.level, row]));
+          const visited = new Set<string>([callerUid]);
+          let curSponsorUid: string | null | undefined = buyer.sponsorUid;
 
-          if (sponsorUser) {
-            await tx
-              .update(users)
-              .set({
-                walletBalance: sponsorUser.walletBalance + directAmt,
-                totalEarned: sponsorUser.totalEarned + directAmt,
-                directBonus: sponsorUser.directBonus + directAmt,
-                updatedAt: new Date(),
-              })
-              .where(eq(users.uid, sponsorUser.uid));
+          for (let lvlNum = 1; lvlNum <= Math.max(10, levelRows.length); lvlNum += 1) {
+            if (!curSponsorUid || visited.has(curSponsorUid)) break;
+            visited.add(curSponsorUid);
 
-            await tx.insert(commissions).values({
-              id: `com-dir-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
-              userId: sponsorUser.uid,
-              sourceOrderId: orderId,
-              sourceMemberCode: buyer.memberCode,
-              type: 'direct',
-              amount: directAmt,
-              description: `Direct referral commission from ${buyer.memberCode}`,
-              status: 'credited',
-              monthKey,
-            });
+            const [ancestorUser] = await tx
+              .select()
+              .from(users)
+              .where(eq(users.uid, curSponsorUid))
+              .limit(1);
+            if (!ancestorUser) break;
 
-            await tx.insert(notifications).values({
-              id: `notif-sp-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
-              userId: sponsorUser.uid,
-              title: 'New Direct Commission',
-              body: `${buyer.memberCode} generated ₹${directAmt} direct commission on ₹${intent.subtotal} order.`,
-              category: 'commission',
-              read: false,
-            });
+            const lvlCfg = levelMap.get(lvlNum);
+            const [{ value: ancestorDirects }] = await tx
+              .select({ value: count() })
+              .from(users)
+              .where(and(eq(users.sponsorUid, ancestorUser.uid), ne(users.uid, ancestorUser.uid)));
+
+            const requiredDirects = Math.max(0, Number(lvlCfg?.requiredDirects ?? 0));
+            const isLevelOpen = Number(ancestorDirects) >= requiredDirects;
+
+            const levelCommAmt =
+              lvlNum === 1
+                ? directAmt
+                : lvlCfg
+                  ? Math.round((intent.subtotal * lvlCfg.commissionRatePct) / 100)
+                  : 0;
+
+            if (isLevelOpen && levelCommAmt > 0) {
+              await tx
+                .update(users)
+                .set({
+                  walletBalance: ancestorUser.walletBalance + levelCommAmt,
+                  totalEarned: ancestorUser.totalEarned + levelCommAmt,
+                  directBonus: ancestorUser.directBonus + levelCommAmt,
+                  updatedAt: new Date(),
+                })
+                .where(eq(users.uid, ancestorUser.uid));
+
+              await tx.insert(commissions).values({
+                id: `com-l${lvlNum}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+                userId: ancestorUser.uid,
+                sourceOrderId: orderId,
+                sourceMemberCode: buyer.memberCode,
+                type: 'direct',
+                amount: levelCommAmt,
+                description:
+                  lvlNum === 1
+                    ? `Direct referral commission from ${buyer.memberCode}`
+                    : `Level ${lvlNum} (${lvlCfg?.commissionRatePct ?? 0}%) commission from ${buyer.memberCode}`,
+                status: 'credited',
+                monthKey,
+              });
+
+              await tx.insert(notifications).values({
+                id: `notif-l${lvlNum}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+                userId: ancestorUser.uid,
+                title: lvlNum === 1 ? 'New Direct Commission' : `Level ${lvlNum} Commission`,
+                body: `${buyer.memberCode} generated ₹${levelCommAmt} (Level ${lvlNum}) on ₹${intent.subtotal} order.`,
+                category: 'commission',
+                read: false,
+              });
+
+              totalUplinePaid += levelCommAmt;
+            }
+
+            curSponsorUid = ancestorUser.sponsorUid;
           }
 
           const [sponsorNode] = await tx
@@ -1103,12 +1181,10 @@ async function startServer() {
             .limit(1);
 
           if (sponsorNode) {
-            const isLeft = buyerNode?.leg === 'left';
             await tx
               .update(genealogyNodes)
               .set({
-                leftSales: sponsorNode.leftSales + (isLeft ? intent.subtotal : 0),
-                rightSales: sponsorNode.rightSales + (!isLeft ? intent.subtotal : 0),
+                leftSales: sponsorNode.leftSales + intent.subtotal,
                 updatedAt: new Date(),
               })
               .where(eq(genealogyNodes.uid, sponsorNode.uid));
@@ -1138,7 +1214,7 @@ async function startServer() {
             .set({
               productRevenue: rep.productRevenue + prodAdd,
               clinicRevenue: rep.clinicRevenue + clinicAdd,
-              totalCommissionPaid: rep.totalCommissionPaid + cashbackAmt + directAmt,
+              totalCommissionPaid: rep.totalCommissionPaid + cashbackAmt + totalUplinePaid,
               ordersCount: rep.ordersCount + 1,
               updatedAt: new Date(),
             })
@@ -1149,7 +1225,7 @@ async function startServer() {
             label: makeServerMonthLabel(),
             productRevenue: prodAdd,
             clinicRevenue: clinicAdd,
-            totalCommissionPaid: cashbackAmt + directAmt,
+            totalCommissionPaid: cashbackAmt + totalUplinePaid,
             newMembers: 0,
             ordersCount: 1,
             payoutsApproved: 0,
@@ -1206,6 +1282,9 @@ async function startServer() {
       let hasService = false;
       const summaryParts: string[] = [];
 
+      const [cfg] = await db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+      const activeDirectPct = cfg?.directRatePct ?? 12;
+
       for (const rawItem of body.items) {
         const item = rawItem as Partial<IntentItemInput>;
         if (
@@ -1224,35 +1303,41 @@ async function startServer() {
           return;
         }
         const dbItem = dbPriceMap.get(item.id);
+        const jointPkg = JOINT_CARE_MAP.get(item.id);
         const fallback = FALLBACK_PRICES[item.id];
         if (dbItem && (!dbItem.inStock || dbItem.stock <= 0)) {
           res.status(400).json({ error: `${dbItem.title} is unavailable.` });
           return;
         }
-        const unitPrice = dbItem ? dbItem.price : fallback ? fallback.price : Number(item.price);
+        const unitPrice = dbItem ? dbItem.price : jointPkg ? jointPkg.priceInr : fallback ? fallback.price : Number(item.price);
         const unitCommission = dbItem
           ? dbItem.directCommission
-          : fallback
-            ? fallback.directCommission
-            : Number(item.directCommission ?? 0);
+          : jointPkg
+            ? Math.round((jointPkg.priceInr * activeDirectPct) / 100)
+            : fallback
+              ? fallback.directCommission
+              : Number(item.directCommission ?? 0);
         const itemType = dbItem
           ? (dbItem.type as 'product' | 'service')
-          : fallback
-            ? fallback.type
-            : item.type === 'service'
-              ? 'service'
-              : 'product';
+          : jointPkg
+            ? (jointPkg.sessionsCount > 0 ? 'service' : 'product')
+            : fallback
+              ? fallback.type
+              : item.type === 'service'
+                ? 'service'
+                : 'product';
 
         if (!Number.isFinite(unitPrice) || unitPrice <= 0 || unitPrice > 500000) {
           res.status(400).json({ error: 'Invalid item pricing.' });
           return;
         }
+        const itemTitle = dbItem?.title || (jointPkg ? `${jointPkg.name} — ${jointPkg.includes}` : item.title);
         subtotal += unitPrice * item.quantity;
         directCommission += unitCommission * item.quantity;
         itemsCount += item.quantity;
         if (itemType === 'product') hasProduct = true;
         if (itemType === 'service') hasService = true;
-        summaryParts.push(`${(dbItem?.title || item.title).slice(0, 48)} x${item.quantity}`);
+        summaryParts.push(`${itemTitle.slice(0, 48)} x${item.quantity}`);
       }
 
       if (!Number.isFinite(subtotal) || subtotal < 50 || subtotal > 500000) {
@@ -1528,38 +1613,417 @@ async function startServer() {
     }
   });
 
-  // Quick downline node placement in Genealogy Tree
+  // Lookup partner by Member Code (KC-XXXX) or 10-digit Mobile for Wallet ID Activation
+  app.get('/api/wallet/lookup-partner', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (!rawQuery) {
+        res.status(400).json({ error: 'Enter Partner Code (e.g. KC-2045) or 10-digit mobile number.' });
+        return;
+      }
+
+      const upperCode = rawQuery.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const phone10 = normalizePhone10(rawQuery);
+
+      let matchedUser = null;
+      if (/^KC-[A-Z0-9]+$/.test(upperCode)) {
+        const rows = await db.select().from(users).where(eq(users.memberCode, upperCode)).limit(1);
+        matchedUser = rows[0] || null;
+      } else if (/^\d{10}$/.test(phone10)) {
+        const rows = await db.select().from(users).where(eq(users.phone, phone10)).limit(1);
+        matchedUser = rows[0] || null;
+      } else {
+        const rows = await db.select().from(users).where(eq(users.memberCode, upperCode)).limit(1);
+        matchedUser = rows[0] || null;
+      }
+
+      if (matchedUser) {
+        res.json({
+          partner: {
+            uid: matchedUser.uid,
+            memberCode: matchedUser.memberCode,
+            displayName: matchedUser.displayName,
+            status: matchedUser.status,
+            rank: matchedUser.rank,
+            sponsorCode: matchedUser.sponsorCode || 'KC-1001',
+          },
+        });
+        return;
+      }
+
+      if (upperCode) {
+        const [node] = await db
+          .select()
+          .from(genealogyNodes)
+          .where(eq(genealogyNodes.memberCode, upperCode))
+          .limit(1);
+        if (node) {
+          let sponsorCode = 'KC-1001';
+          if (node.sponsorUid) {
+            const [spNode] = await db
+              .select()
+              .from(genealogyNodes)
+              .where(eq(genealogyNodes.uid, node.sponsorUid))
+              .limit(1);
+            if (spNode) sponsorCode = spNode.memberCode;
+          }
+          res.json({
+            partner: {
+              uid: node.uid,
+              memberCode: node.memberCode,
+              displayName: node.displayName,
+              status: node.status,
+              rank: node.rank,
+              sponsorCode,
+            },
+          });
+          return;
+        }
+      }
+
+      res.status(404).json({ error: 'No Partner ID found with that code or mobile number.' });
+    } catch (err) {
+      console.error('Partner lookup error:', err);
+      res.status(500).json({ error: 'Unable to verify Partner ID.' });
+    }
+  });
+
+  // Activate Own ID or Team Partner ID using Wallet Balance atomically
+  app.post('/api/wallet/activate-id', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      await ensureSeedData();
+      const callerUid = req.user!.uid;
+      const body = req.body as { partnerCode?: unknown; targetUid?: unknown };
+      const rawCode =
+        typeof body.partnerCode === 'string'
+          ? body.partnerCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24)
+          : '';
+      const rawUid = typeof body.targetUid === 'string' ? body.targetUid.trim().slice(0, 128) : '';
+
+      const monthKey = makeServerMonthKey();
+      const actRef = `KC-ACT-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const orderId = `ord-act-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+
+      const result = await db.transaction(async (tx) => {
+        const [payer] = await tx.select().from(users).where(eq(users.uid, callerUid)).limit(1);
+        if (!payer) throw new Error('Partner profile not found.');
+
+        const [cfg] = await tx.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+        const activationFee = Math.max(100, Math.round(cfg?.idActivationFeeInr ?? 1500));
+        const directPct = cfg?.directRatePct ?? 12;
+
+        let targetUser = null;
+        let targetNode = null;
+
+        if (rawUid) {
+          const [u] = await tx.select().from(users).where(eq(users.uid, rawUid)).limit(1);
+          const [n] = await tx.select().from(genealogyNodes).where(eq(genealogyNodes.uid, rawUid)).limit(1);
+          targetUser = u || null;
+          targetNode = n || null;
+        } else if (rawCode) {
+          const [u] = await tx.select().from(users).where(eq(users.memberCode, rawCode)).limit(1);
+          const [n] = await tx.select().from(genealogyNodes).where(eq(genealogyNodes.memberCode, rawCode)).limit(1);
+          targetUser = u || null;
+          targetNode = n || null;
+        } else {
+          targetUser = payer;
+          const [n] = await tx.select().from(genealogyNodes).where(eq(genealogyNodes.uid, payer.uid)).limit(1);
+          targetNode = n || null;
+        }
+
+        if (!targetUser && !targetNode) {
+          throw new Error('Target Partner ID not found.');
+        }
+
+        const resolvedUid = targetUser?.uid || targetNode!.uid;
+        const resolvedCode = targetUser?.memberCode || targetNode!.memberCode;
+        const resolvedName = targetUser?.displayName || targetNode!.displayName;
+        const currentStatus = targetUser?.status || targetNode?.status || 'pending';
+
+        if (currentStatus === 'suspended') {
+          throw new Error(`Partner ID ${resolvedCode} is suspended and cannot be activated.`);
+        }
+        if (currentStatus === 'active') {
+          throw new Error(`Partner ID ${resolvedCode} is already active.`);
+        }
+
+        if (payer.walletBalance < activationFee) {
+          throw new Error(
+            `Insufficient wallet balance (Available: ₹${payer.walletBalance}, Activation Fee: ₹${activationFee}).`,
+          );
+        }
+
+        const isSelfActivation = resolvedUid === payer.uid;
+        const [debitedPayer] = await tx
+          .update(users)
+          .set({
+            walletBalance: payer.walletBalance - activationFee,
+            ...(isSelfActivation
+              ? {
+                  status: 'active',
+                  personalSales: payer.personalSales + activationFee,
+                }
+              : {}),
+            updatedAt: new Date(),
+          })
+          .where(and(eq(users.uid, payer.uid), gte(users.walletBalance, activationFee)))
+          .returning();
+
+        if (!debitedPayer) {
+          throw new Error(
+            `Insufficient wallet balance (Available: ₹${payer.walletBalance}, Activation Fee: ₹${activationFee}).`,
+          );
+        }
+
+        if (!isSelfActivation && targetUser) {
+          await tx
+            .update(users)
+            .set({
+              status: 'active',
+              personalSales: targetUser.personalSales + activationFee,
+              updatedAt: new Date(),
+            })
+            .where(eq(users.uid, targetUser.uid));
+        }
+
+        if (targetNode) {
+          await tx
+            .update(genealogyNodes)
+            .set({
+              status: 'active',
+              personalSales: targetNode.personalSales + activationFee,
+              updatedAt: new Date(),
+            })
+            .where(eq(genealogyNodes.uid, targetNode.uid));
+        }
+
+        const directAmt = Math.round((activationFee * directPct) / 100);
+        const paymentSignature = crypto
+          .createHmac('sha256', PAYMENT_SECRET)
+          .update(`${orderId}:${actRef}:${activationFee}:id_activation`)
+          .digest('hex')
+          .slice(0, 48);
+
+        await tx.insert(orders).values({
+          id: orderId,
+          userId: targetUser ? targetUser.uid : payer.uid,
+          memberCode: resolvedCode,
+          customerName: resolvedName,
+          itemType: 'product',
+          itemsCount: 1,
+          summary: isSelfActivation
+            ? `Self ID Activation (${resolvedCode})`
+            : `ID Activation — ${resolvedName} (${resolvedCode}) paid by ${payer.memberCode}`,
+          subtotal: activationFee,
+          directCommission: directAmt,
+          paymentMethod: 'wallet',
+          paymentStatus: 'paid',
+          paymentSignature,
+          gatewayRef: actRef,
+          status: 'confirmed',
+          monthKey,
+        });
+
+        await tx.insert(commissions).values({
+          id: `com-act-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: payer.uid,
+          sourceOrderId: orderId,
+          sourceMemberCode: resolvedCode,
+          type: 'id_activation',
+          amount: activationFee,
+          description: isSelfActivation
+            ? `Self ID Activation (${resolvedCode}) via Wallet (${actRef})`
+            : `ID Activation for ${resolvedCode} (${resolvedName}) via Wallet (${actRef})`,
+          status: 'paid_out',
+          monthKey,
+        });
+
+        let totalUplinePaid = 0;
+        const targetSponsorUid = targetUser?.sponsorUid || targetNode?.sponsorUid;
+        if (targetSponsorUid && targetSponsorUid !== resolvedUid) {
+          const levelRows = await tx
+            .select()
+            .from(mlmLevels)
+            .where(gte(mlmLevels.level, 1))
+            .orderBy(asc(mlmLevels.level));
+          const levelMap = new Map(levelRows.map((row) => [row.level, row]));
+          const visited = new Set<string>([resolvedUid]);
+          let curSponsorUid: string | null | undefined = targetSponsorUid;
+
+          for (let lvlNum = 1; lvlNum <= Math.max(10, levelRows.length); lvlNum += 1) {
+            if (!curSponsorUid || visited.has(curSponsorUid)) break;
+            visited.add(curSponsorUid);
+
+            const [ancestorUser] = await tx
+              .select()
+              .from(users)
+              .where(eq(users.uid, curSponsorUid))
+              .limit(1);
+            if (!ancestorUser) break;
+
+            const lvlCfg = levelMap.get(lvlNum);
+            const [{ value: ancestorDirects }] = await tx
+              .select({ value: count() })
+              .from(users)
+              .where(and(eq(users.sponsorUid, ancestorUser.uid), ne(users.uid, ancestorUser.uid)));
+
+            const requiredDirects = Math.max(0, Number(lvlCfg?.requiredDirects ?? 0));
+            const isLevelOpen = Number(ancestorDirects) >= requiredDirects;
+
+            const levelCommAmt =
+              lvlNum === 1
+                ? directAmt
+                : lvlCfg
+                  ? Math.round((activationFee * lvlCfg.commissionRatePct) / 100)
+                  : 0;
+
+            if (isLevelOpen && levelCommAmt > 0) {
+              await tx
+                .update(users)
+                .set({
+                  walletBalance: ancestorUser.walletBalance + levelCommAmt,
+                  totalEarned: ancestorUser.totalEarned + levelCommAmt,
+                  directBonus: ancestorUser.directBonus + levelCommAmt,
+                  updatedAt: new Date(),
+                })
+                .where(eq(users.uid, ancestorUser.uid));
+
+              await tx.insert(commissions).values({
+                id: `com-act-l${lvlNum}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+                userId: ancestorUser.uid,
+                sourceOrderId: orderId,
+                sourceMemberCode: resolvedCode,
+                type: 'direct',
+                amount: levelCommAmt,
+                description:
+                  lvlNum === 1
+                    ? `Direct ID activation commission from ${resolvedCode}`
+                    : `Level ${lvlNum} (${lvlCfg?.commissionRatePct ?? 0}%) ID activation bonus from ${resolvedCode}`,
+                status: 'credited',
+                monthKey,
+              });
+
+              await tx.insert(notifications).values({
+                id: `notif-act-l${lvlNum}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+                userId: ancestorUser.uid,
+                title: lvlNum === 1 ? 'New Direct ID Activation Bonus' : `Level ${lvlNum} Activation Bonus`,
+                body: `${resolvedCode} activated via Wallet (₹${activationFee}) — +₹${levelCommAmt} credited.`,
+                category: 'commission',
+                read: false,
+              });
+
+              totalUplinePaid += levelCommAmt;
+            }
+
+            curSponsorUid = ancestorUser.sponsorUid;
+          }
+
+          const [spNode] = await tx
+            .select()
+            .from(genealogyNodes)
+            .where(eq(genealogyNodes.uid, targetSponsorUid))
+            .limit(1);
+          if (spNode) {
+            await tx
+              .update(genealogyNodes)
+              .set({
+                leftSales: spNode.leftSales + activationFee,
+                updatedAt: new Date(),
+              })
+              .where(eq(genealogyNodes.uid, spNode.uid));
+          }
+        }
+
+        await tx.insert(notifications).values({
+          id: `notif-act-payer-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          userId: payer.uid,
+          title: 'ID Activated via Wallet',
+          body: isSelfActivation
+            ? `Your Partner ID ${resolvedCode} is now Active! Ref: ${actRef} · Paid: ₹${activationFee}.`
+            : `Activated ${resolvedName} (${resolvedCode}) for ₹${activationFee} via Wallet (${actRef}).`,
+          category: 'genealogy',
+          read: false,
+        });
+
+        if (!isSelfActivation && targetUser) {
+          await tx.insert(notifications).values({
+            id: `notif-act-target-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+            userId: targetUser.uid,
+            title: 'Your Partner ID Is Now Active',
+            body: `Your Partner ID ${resolvedCode} was activated by ${payer.memberCode} via Wallet (${actRef}).`,
+            category: 'system',
+            read: false,
+          });
+        }
+
+        const [rep] = await tx
+          .select()
+          .from(monthlyReports)
+          .where(eq(monthlyReports.monthKey, monthKey))
+          .limit(1);
+        if (rep) {
+          await tx
+            .update(monthlyReports)
+            .set({
+              productRevenue: rep.productRevenue + activationFee,
+              totalCommissionPaid: rep.totalCommissionPaid + totalUplinePaid,
+              ordersCount: rep.ordersCount + 1,
+              updatedAt: new Date(),
+            })
+            .where(eq(monthlyReports.monthKey, monthKey));
+        }
+
+        return {
+          activatedUid: resolvedUid,
+          activatedMemberCode: resolvedCode,
+          activatedName: resolvedName,
+          amount: activationFee,
+          gatewayRef: actRef,
+          walletBalance: debitedPayer.walletBalance,
+        };
+      });
+
+      res.status(200).json({ ok: true, ...result });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to activate Partner ID.';
+      const status =
+        msg.includes('not found') ? 404 : msg.includes('Insufficient') || msg.includes('already') || msg.includes('suspended') ? 400 : 500;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  // Quick direct member placement in Unilevel Referral Tree (unlimited directs)
   app.post('/api/genealogy/place', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
       await ensureSeedData();
       const callerUid = req.user!.uid;
-      const body = req.body as { displayName?: unknown; parentNodeId?: unknown; leg?: unknown };
+      const body = req.body as { displayName?: unknown; parentNodeId?: unknown };
       const trimmed = typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 120) : '';
-      const parentNodeId = typeof body.parentNodeId === 'string' ? body.parentNodeId.trim() : '';
-      const leg = body.leg === 'right' ? 'right' : body.leg === 'left' ? 'left' : null;
+      const parentNodeId = typeof body.parentNodeId === 'string' ? body.parentNodeId.trim() : callerUid;
 
       if (trimmed.length < 2) {
         res.status(400).json({ error: 'Enter partner full name.' });
         return;
       }
-      if (!parentNodeId || !leg) {
-        res.status(400).json({ error: 'Valid parent node and placement leg are required.' });
+      if (!parentNodeId) {
+        res.status(400).json({ error: 'Valid sponsor node is required.' });
         return;
       }
 
-      const existingSlot = await db
+      const [parentNode] = await db
         .select()
         .from(genealogyNodes)
-        .where(and(eq(genealogyNodes.parentNodeId, parentNodeId), eq(genealogyNodes.leg, leg)))
+        .where(eq(genealogyNodes.uid, parentNodeId))
         .limit(1);
-
-      if (existingSlot.length > 0) {
-        res.status(409).json({ error: `The ${leg.toUpperCase()} leg under this node is already occupied.` });
+      if (!parentNode) {
+        res.status(404).json({ error: 'Selected sponsor node not found.' });
         return;
       }
 
       const uid = `kc-ref-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
       const memberCode = `KC-${Math.floor(2000 + Math.random() * 7999)}`;
+      const leg = 'direct';
 
       await db.transaction(async (tx) => {
         await tx.insert(genealogyNodes).values({
@@ -1567,7 +2031,7 @@ async function startServer() {
           memberCode,
           displayName: trimmed,
           rank: 'Associate',
-          sponsorUid: callerUid,
+          sponsorUid: parentNodeId,
           parentNodeId,
           leg,
           leftSales: 0,
@@ -1579,9 +2043,9 @@ async function startServer() {
 
         await tx.insert(notifications).values({
           id: `notif-tree-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
-          userId: callerUid,
-          title: 'New Genealogy Placement',
-          body: `${trimmed} (${memberCode}) placed on ${leg.toUpperCase()} leg.`,
+          userId: parentNodeId,
+          title: 'New Unilevel Direct Added',
+          body: `${trimmed} (${memberCode}) joined directly under ${parentNode.memberCode}.`,
           category: 'genealogy',
           read: false,
         });
@@ -2226,14 +2690,29 @@ async function startServer() {
           const levelNum = Math.round(Number(lvl.level));
           if (!Number.isFinite(levelNum) || levelNum < 1 || levelNum > 20) continue;
           const id = typeof lvl.id === 'string' && lvl.id ? lvl.id : `level-${levelNum}`;
+          const requiredDirects = Math.max(
+            0,
+            Math.min(1000, Math.round(Number(lvl.requiredDirects ?? 0))),
+          );
+          const defaultReqText =
+            requiredDirects === 0
+              ? '0 Directs Required (Open)'
+              : `${requiredDirects} Direct Referral${requiredDirects === 1 ? '' : 's'}`;
+          const defaultReqTextHi =
+            requiredDirects === 0
+              ? '0 डायरेक्ट जरूरी (तुरंत खुला)'
+              : `${requiredDirects} डायरेक्ट रेफरल`;
           const values = {
             id,
             level: levelNum,
             tierLabel: String(lvl.tierLabel || `Level ${levelNum}`).slice(0, 120),
             tierLabelHi: String(lvl.tierLabelHi || lvl.tierLabel || `Level ${levelNum}`).slice(0, 120),
             commissionRatePct: Math.max(0, Math.min(50, Number(lvl.commissionRatePct || 0))),
-            unlockRequirement: String(lvl.unlockRequirement || '').slice(0, 200),
-            unlockRequirementHi: String(lvl.unlockRequirementHi || lvl.unlockRequirement || '').slice(0, 200),
+            requiredDirects,
+            unlockRequirement: String(lvl.unlockRequirement || defaultReqText).slice(0, 200),
+            unlockRequirementHi: String(
+              lvl.unlockRequirementHi || lvl.unlockRequirement || defaultReqTextHi,
+            ).slice(0, 200),
             updatedAt: new Date(),
           };
           await tx.insert(mlmLevels).values(values).onConflictDoUpdate({ target: mlmLevels.id, set: values });
@@ -2683,6 +3162,7 @@ async function startServer() {
                   walletBalance: buyerProfile.walletBalance + cashbackAmt,
                   totalEarned: buyerProfile.totalEarned + cashbackAmt,
                   clinicCashback: buyerProfile.clinicCashback + cashbackAmt,
+                  status: buyerProfile.status === 'pending' ? 'active' : buyerProfile.status,
                   updatedAt: new Date(),
                 })
                 .where(eq(users.uid, dep.userId));
@@ -2698,6 +3178,7 @@ async function startServer() {
                 .update(genealogyNodes)
                 .set({
                   personalSales: buyerNode.personalSales + linkedOrder.subtotal,
+                  status: buyerNode.status === 'pending' ? 'active' : buyerNode.status,
                   updatedAt: new Date(),
                 })
                 .where(eq(genealogyNodes.uid, dep.userId));
@@ -2717,40 +3198,85 @@ async function startServer() {
               });
             }
 
+            let totalUplinePaid = 0;
             const sponsorUid = buyerProfile?.sponsorUid || buyerNode?.sponsorUid;
-            if (sponsorUid && sponsorUid !== dep.userId && directAmt > 0) {
-              const [spUser] = await tx.select().from(users).where(eq(users.uid, sponsorUid)).limit(1);
-              if (spUser) {
-                await tx
-                  .update(users)
-                  .set({
-                    walletBalance: spUser.walletBalance + directAmt,
-                    totalEarned: spUser.totalEarned + directAmt,
-                    directBonus: spUser.directBonus + directAmt,
-                    updatedAt: new Date(),
-                  })
-                  .where(eq(users.uid, sponsorUid));
+            if (sponsorUid && sponsorUid !== dep.userId) {
+              const levelRows = await tx
+                .select()
+                .from(mlmLevels)
+                .where(gte(mlmLevels.level, 1))
+                .orderBy(asc(mlmLevels.level));
+              const levelMap = new Map(levelRows.map((row) => [row.level, row]));
+              const visited = new Set<string>([dep.userId]);
+              let curSponsorUid: string | null | undefined = sponsorUid;
 
-                await tx.insert(commissions).values({
-                  id: `com-dir-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
-                  userId: sponsorUid,
-                  sourceOrderId: linkedOrder.id,
-                  sourceMemberCode: dep.memberCode,
-                  type: 'direct',
-                  amount: directAmt,
-                  description: `Direct referral commission from ${dep.memberCode} (UTR: ${dep.utrNumber})`.slice(0, 240),
-                  status: 'credited',
-                  monthKey,
-                });
+              for (let lvlNum = 1; lvlNum <= Math.max(10, levelRows.length); lvlNum += 1) {
+                if (!curSponsorUid || visited.has(curSponsorUid)) break;
+                visited.add(curSponsorUid);
 
-                await tx.insert(notifications).values({
-                  id: `notif-sp-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
-                  userId: sponsorUid,
-                  title: 'New Direct Commission',
-                  body: `${dep.memberCode} order (₹${linkedOrder.subtotal}) approved by Admin — +₹${directAmt} credited.`,
-                  category: 'commission',
-                  read: false,
-                });
+                const [spUser] = await tx
+                  .select()
+                  .from(users)
+                  .where(eq(users.uid, curSponsorUid))
+                  .limit(1);
+                if (!spUser) break;
+
+                const lvlCfg = levelMap.get(lvlNum);
+                const [{ value: ancestorDirects }] = await tx
+                  .select({ value: count() })
+                  .from(users)
+                  .where(and(eq(users.sponsorUid, spUser.uid), ne(users.uid, spUser.uid)));
+
+                const requiredDirects = Math.max(0, Number(lvlCfg?.requiredDirects ?? 0));
+                const isLevelOpen = Number(ancestorDirects) >= requiredDirects;
+
+                const levelCommAmt =
+                  lvlNum === 1
+                    ? directAmt
+                    : lvlCfg
+                      ? Math.round((linkedOrder.subtotal * lvlCfg.commissionRatePct) / 100)
+                      : 0;
+
+                if (isLevelOpen && levelCommAmt > 0) {
+                  await tx
+                    .update(users)
+                    .set({
+                      walletBalance: spUser.walletBalance + levelCommAmt,
+                      totalEarned: spUser.totalEarned + levelCommAmt,
+                      directBonus: spUser.directBonus + levelCommAmt,
+                      updatedAt: new Date(),
+                    })
+                    .where(eq(users.uid, spUser.uid));
+
+                  await tx.insert(commissions).values({
+                    id: `com-l${lvlNum}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+                    userId: spUser.uid,
+                    sourceOrderId: linkedOrder.id,
+                    sourceMemberCode: dep.memberCode,
+                    type: 'direct',
+                    amount: levelCommAmt,
+                    description: (
+                      lvlNum === 1
+                        ? `Direct referral commission from ${dep.memberCode} (UTR: ${dep.utrNumber})`
+                        : `Level ${lvlNum} (${lvlCfg?.commissionRatePct ?? 0}%) commission from ${dep.memberCode} (UTR: ${dep.utrNumber})`
+                    ).slice(0, 240),
+                    status: 'credited',
+                    monthKey,
+                  });
+
+                  await tx.insert(notifications).values({
+                    id: `notif-l${lvlNum}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+                    userId: spUser.uid,
+                    title: lvlNum === 1 ? 'New Direct Commission' : `Level ${lvlNum} Commission`,
+                    body: `${dep.memberCode} order (₹${linkedOrder.subtotal}) approved by Admin — +₹${levelCommAmt} (Level ${lvlNum}) credited.`,
+                    category: 'commission',
+                    read: false,
+                  });
+
+                  totalUplinePaid += levelCommAmt;
+                }
+
+                curSponsorUid = spUser.sponsorUid;
               }
 
               const [spNode] = await tx
@@ -2759,12 +3285,10 @@ async function startServer() {
                 .where(eq(genealogyNodes.uid, sponsorUid))
                 .limit(1);
               if (spNode) {
-                const isLeft = buyerNode?.leg === 'left';
                 await tx
                   .update(genealogyNodes)
                   .set({
-                    leftSales: spNode.leftSales + (isLeft ? linkedOrder.subtotal : 0),
-                    rightSales: spNode.rightSales + (!isLeft ? linkedOrder.subtotal : 0),
+                    leftSales: spNode.leftSales + linkedOrder.subtotal,
                     updatedAt: new Date(),
                   })
                   .where(eq(genealogyNodes.uid, sponsorUid));
@@ -2785,7 +3309,7 @@ async function startServer() {
                 .set({
                   productRevenue: rep.productRevenue + prodAdd,
                   clinicRevenue: rep.clinicRevenue + clinicAdd,
-                  totalCommissionPaid: rep.totalCommissionPaid + cashbackAmt + directAmt,
+                  totalCommissionPaid: rep.totalCommissionPaid + cashbackAmt + totalUplinePaid,
                   ordersCount: rep.ordersCount + 1,
                   updatedAt: new Date(),
                 })
@@ -2796,7 +3320,7 @@ async function startServer() {
                 label: makeServerMonthLabel(),
                 productRevenue: prodAdd,
                 clinicRevenue: clinicAdd,
-                totalCommissionPaid: cashbackAmt + directAmt,
+                totalCommissionPaid: cashbackAmt + totalUplinePaid,
                 newMembers: 0,
                 ordersCount: 1,
                 payoutsApproved: 0,
@@ -2988,9 +3512,10 @@ async function startServer() {
         companyAccountNumber: String(cfg.companyAccountNumber || '').slice(0, 40),
         companyIfsc: String(cfg.companyIfsc || '').toUpperCase().slice(0, 24),
         depositQrUrl: String(cfg.depositQrUrl || '').slice(0, 150000),
+        idActivationFeeInr: Math.max(100, Math.min(500000, Math.round(Number(cfg.idActivationFeeInr ?? 1500)))),
         franchisePackageFeeInr: Math.max(10000, Math.round(Number(cfg.franchisePackageFeeInr ?? 500000))),
         franchiseOutlookImageUrl: String(
-          cfg.franchiseOutlookImageUrl || '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg',
+          cfg.franchiseOutlookImageUrl || '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
         ).slice(0, 500),
         updatedBy: req.user!.uid,
         updatedAt: new Date(),

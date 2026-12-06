@@ -163,6 +163,7 @@ export const AdminFranchiseManager: React.FC = () => {
         clinicCashbackPct: systemConfig.clinicCashbackPct,
         minPayoutAmount: systemConfig.minPayoutAmount,
         minDepositAmount: systemConfig.minDepositAmount ?? 100,
+        idActivationFeeInr: systemConfig.idActivationFeeInr ?? 1500,
         companyUpiId: systemConfig.companyUpiId || 'sandhyaherbs@sbi',
         companyBankName: systemConfig.companyBankName || 'State Bank of India',
         companyAccountName: systemConfig.companyAccountName || 'Sandhya Herbs Wellness Centre',

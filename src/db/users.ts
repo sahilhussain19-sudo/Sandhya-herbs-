@@ -84,10 +84,9 @@ export async function getOrCreateGoogleUser(params: {
     }
   }
 
-  const preferredLeg = params.preferredLeg === 'right' ? 'right' : params.preferredLeg === 'left' ? 'left' : 'auto';
   const slot = isBootstrapAdmin
     ? { parentNodeId: '', leg: 'root' as const }
-    : findBinarySlot(activeNodes, sponsorUid, preferredLeg);
+    : attachUnilevelDirectSlot(sponsorUid);
 
   try {
     const inserted = await db
@@ -103,7 +102,7 @@ export async function getOrCreateGoogleUser(params: {
         sponsorCode,
         rank: isBootstrapAdmin ? 'Diamond' : 'Associate',
         language: params.language === 'hi' ? 'hi' : 'en',
-        status: 'active',
+        status: isBootstrapAdmin ? 'active' : 'pending',
         pushEnabled: false,
       })
       .onConflictDoUpdate({
@@ -128,7 +127,7 @@ export async function getOrCreateGoogleUser(params: {
         leftSales: 0,
         rightSales: 0,
         personalSales: 0,
-        status: 'active',
+        status: isBootstrapAdmin ? 'active' : 'pending',
         joinedMonth: makeServerMonthKey(),
       })
       .onConflictDoNothing({ target: genealogyNodes.uid });
@@ -141,7 +140,7 @@ export async function getOrCreateGoogleUser(params: {
         title: 'Welcome to Sandhya Herbs',
         body: isBootstrapAdmin
           ? `Your Admin partner ID ${memberCode} is active.`
-          : `Your partner ID ${memberCode} is active under sponsor ${sponsorDisplayName} (${sponsorCode}).`,
+          : `Your partner ID ${memberCode} is registered (Pending Activation) under ${sponsorDisplayName} (${sponsorCode}). Activate via Wallet or Deposit.`,
         category: 'system',
         read: false,
       })
@@ -154,53 +153,12 @@ export async function getOrCreateGoogleUser(params: {
   }
 }
 
-export function findBinarySlot(
-  nodes: Array<{ uid: string; parentNodeId: string | null; leg: string }>,
-  sponsorUid: string,
-  preferredLeg: 'auto' | 'left' | 'right' = 'auto',
-): { parentNodeId: string; leg: 'left' | 'right' } {
-  const fallbackLeg: 'left' | 'right' = preferredLeg === 'right' ? 'right' : 'left';
-  if (!sponsorUid) {
-    return { parentNodeId: 'kc-root-director', leg: fallbackLeg };
-  }
-
-  const childrenMap = new Map<string, { left?: string; right?: string }>();
-  const knownUids = new Set<string>();
-  for (const n of nodes) {
-    knownUids.add(n.uid);
-    if (!n.parentNodeId) continue;
-    const entry = childrenMap.get(n.parentNodeId) || {};
-    if (n.leg === 'left' && !entry.left) entry.left = n.uid;
-    if (n.leg === 'right' && !entry.right) entry.right = n.uid;
-    childrenMap.set(n.parentNodeId, entry);
-  }
-
-  if (!knownUids.has(sponsorUid)) {
-    return { parentNodeId: sponsorUid, leg: fallbackLeg };
-  }
-
-  const legOrder: ('left' | 'right')[] = preferredLeg === 'right' ? ['right', 'left'] : ['left', 'right'];
-  const queue: string[] = [sponsorUid];
-  const visited = new Set<string>();
-
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
-    if (visited.has(curr)) continue;
-    visited.add(curr);
-
-    const slots = childrenMap.get(curr) || {};
-    for (const candidateLeg of legOrder) {
-      if (!slots[candidateLeg]) {
-        return { parentNodeId: curr, leg: candidateLeg };
-      }
-    }
-    for (const candidateLeg of legOrder) {
-      const childUid = slots[candidateLeg];
-      if (childUid && !visited.has(childUid)) {
-        queue.push(childUid);
-      }
-    }
-  }
-
-  return { parentNodeId: sponsorUid, leg: fallbackLeg };
+export function attachUnilevelDirectSlot(sponsorUid: string): {
+  parentNodeId: string;
+  leg: 'direct';
+} {
+  return {
+    parentNodeId: sponsorUid || 'kc-root-director',
+    leg: 'direct',
+  };
 }

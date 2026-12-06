@@ -35,7 +35,7 @@ export interface GenealogyNode {
   rank: MemberRank;
   sponsorUid?: string;
   parentNodeId?: string;
-  leg: 'root' | 'left' | 'right';
+  leg: 'root' | 'direct' | 'left' | 'right';
   leftSales: number;
   rightSales: number;
   personalSales: number;
@@ -90,7 +90,7 @@ export interface CommissionEntry {
   userId: string;
   sourceOrderId?: string;
   sourceMemberCode?: string;
-  type: 'direct' | 'cashback' | 'withdrawal' | 'deposit';
+  type: 'direct' | 'cashback' | 'withdrawal' | 'deposit' | 'id_activation' | 'wallet_order';
   amount: number;
   description: string;
   status: 'credited' | 'pending_payout' | 'paid_out' | 'rejected';
@@ -133,6 +133,7 @@ export interface SystemConfig {
   companyAccountNumber?: string;
   companyIfsc?: string;
   depositQrUrl?: string;
+  idActivationFeeInr?: number;
   franchisePackageFeeInr?: number;
   franchiseOutlookImageUrl?: string;
   updatedBy: string;
@@ -193,6 +194,7 @@ export interface MlmLevelTier {
   tierLabel: string;
   tierLabelHi: string;
   commissionRatePct: number;
+  requiredDirects?: number;
   unlockRequirement: string;
   unlockRequirementHi: string;
   updatedAt?: unknown;

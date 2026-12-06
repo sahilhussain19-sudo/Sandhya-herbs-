@@ -25,6 +25,7 @@ import { copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
+import { applyDirectUnlockRule, formatUnlockRequirementText } from '../core/mlmUnlockRules';
 import { PRESET_GALLERY_IMAGES } from '../core/seedData';
 import type { HeroSlide, MemberRank, MlmLevelTier, RankReward, UserRole } from '../core/types';
 
@@ -105,6 +106,7 @@ export const DesktopAdmin: React.FC = () => {
   const [cashbackPct, setCashbackPct] = useState(String(systemConfig.clinicCashbackPct));
   const [minPayout, setMinPayout] = useState(String(systemConfig.minPayoutAmount));
   const [minDeposit, setMinDeposit] = useState(String(systemConfig.minDepositAmount ?? 100));
+  const [idActivationFee, setIdActivationFee] = useState(String(systemConfig.idActivationFeeInr ?? 1500));
   const [companyUpiId, setCompanyUpiId] = useState(systemConfig.companyUpiId || 'sandhyaherbs@sbi');
   const [companyBankName, setCompanyBankName] = useState(systemConfig.companyBankName || 'State Bank of India');
   const [companyAccountName, setCompanyAccountName] = useState(
@@ -126,6 +128,9 @@ export const DesktopAdmin: React.FC = () => {
 
   const [levelDrafts, setLevelDrafts] = useState<MlmLevelTier[]>(mlmLevels);
   const [levelsSaving, setLevelsSaving] = useState(false);
+  const [ruleFreeBase, setRuleFreeBase] = useState('1');
+  const [ruleDirectsStep, setRuleDirectsStep] = useState('1');
+  const [ruleLevelsStep, setRuleLevelsStep] = useState('1');
 
   useEffect(() => {
     setLevelDrafts(mlmLevels);
@@ -136,6 +141,7 @@ export const DesktopAdmin: React.FC = () => {
     setCashbackPct(String(systemConfig.clinicCashbackPct));
     setMinPayout(String(systemConfig.minPayoutAmount));
     setMinDeposit(String(systemConfig.minDepositAmount ?? 100));
+    setIdActivationFee(String(systemConfig.idActivationFeeInr ?? 1500));
     if (systemConfig.companyUpiId !== undefined) setCompanyUpiId(systemConfig.companyUpiId);
     if (systemConfig.companyBankName !== undefined) setCompanyBankName(systemConfig.companyBankName);
     if (systemConfig.companyAccountName !== undefined) setCompanyAccountName(systemConfig.companyAccountName);
@@ -247,6 +253,7 @@ export const DesktopAdmin: React.FC = () => {
         clinicCashbackPct: Number(cashbackPct),
         minPayoutAmount: Number(minPayout),
         minDepositAmount: Math.max(50, Number(minDeposit) || 100),
+        idActivationFeeInr: Math.max(100, Math.round(Number(idActivationFee) || 1500)),
         companyUpiId: companyUpiId.trim(),
         companyBankName: companyBankName.trim(),
         companyAccountName: companyAccountName.trim(),
@@ -380,6 +387,7 @@ export const DesktopAdmin: React.FC = () => {
         clinicCashbackPct: Number(cashbackPct),
         minPayoutAmount: Number(minPayout),
         minDepositAmount: Math.max(50, Number(minDeposit) || 100),
+        idActivationFeeInr: Math.max(100, Math.round(Number(idActivationFee) || 1500)),
         companyUpiId: companyUpiId.trim(),
         companyBankName: companyBankName.trim(),
         companyAccountName: companyAccountName.trim(),
@@ -394,7 +402,33 @@ export const DesktopAdmin: React.FC = () => {
 
   const handleLevelDraftChange = (levelNum: number, field: keyof MlmLevelTier, value: string | number) => {
     setLevelDrafts((prev) =>
-      prev.map((lvl) => (lvl.level === levelNum ? { ...lvl, [field]: value } : lvl)),
+      prev.map((lvl) => {
+        if (lvl.level !== levelNum) return lvl;
+        if (field === 'requiredDirects') {
+          const cleanReq = Math.max(0, Math.min(1000, Math.round(Number(value) || 0)));
+          const formatted = formatUnlockRequirementText(cleanReq);
+          return {
+            ...lvl,
+            requiredDirects: cleanReq,
+            unlockRequirement: formatted.en,
+            unlockRequirementHi: formatted.hi,
+          };
+        }
+        return { ...lvl, [field]: value };
+      }),
+    );
+  };
+
+  const applyCustomUnlockRule = (freeBase: number, directsPerStep: number, levelsPerStep: number) => {
+    setRuleFreeBase(String(freeBase));
+    setRuleDirectsStep(String(directsPerStep));
+    setRuleLevelsStep(String(levelsPerStep));
+    setLevelDrafts((prev) =>
+      applyDirectUnlockRule(prev, {
+        freeBaseLevels: freeBase,
+        directsPerStep,
+        levelsPerStep,
+      }),
     );
   };
 
@@ -1692,7 +1726,7 @@ export const DesktopAdmin: React.FC = () => {
                 Global MLM Rates &amp; Company Deposit Account
               </h3>
               <form onSubmit={handleSaveConfig} className="mt-4 space-y-3">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                   <div>
                     <label className="block text-[11px] font-medium text-[#2E4B38]">Direct Rate (%)</label>
                     <input
@@ -1734,6 +1768,17 @@ export const DesktopAdmin: React.FC = () => {
                       max="500000"
                       value={minDeposit}
                       onChange={(e) => setMinDeposit(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2 font-mono text-sm"
+                    />
+                  </div>
+                  <div className="col-span-2 sm:col-span-1">
+                    <label className="block text-[11px] font-medium text-[#14532D]">ID Active Fee (₹)</label>
+                    <input
+                      type="number"
+                      min="100"
+                      max="500000"
+                      value={idActivationFee}
+                      onChange={(e) => setIdActivationFee(e.target.value)}
                       className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2 font-mono text-sm"
                     />
                   </div>
@@ -1901,6 +1946,111 @@ export const DesktopAdmin: React.FC = () => {
               </div>
             </div>
 
+            {/* Direct Referral -> Level Open Rule Builder */}
+            <div className="mt-4 rounded-xl border border-[#C7D7C0] bg-[#EDF4E8] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold text-[#0F2417]">
+                    Direct Referral → Level Open Rules (कितने Direct पर कितने Level Open हों)
+                  </h4>
+                  <p className="text-xs text-[#43594A]">
+                    Set how many Direct referrals unlock Levels 1–10 automatically, or customize each level row below before saving.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#2E4B38]">
+                    0 Direct Open Levels
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="10"
+                    value={ruleFreeBase}
+                    onChange={(e) => setRuleFreeBase(e.target.value)}
+                    className="mt-1 h-9 w-28 rounded-lg border border-[#C7D7C0] bg-white px-2.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#2E4B38]">
+                    Every (X) Directs
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="50"
+                    value={ruleDirectsStep}
+                    onChange={(e) => setRuleDirectsStep(e.target.value)}
+                    className="mt-1 h-9 w-28 rounded-lg border border-[#C7D7C0] bg-white px-2.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#2E4B38]">
+                    Opens (Y) Level(s)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="10"
+                    value={ruleLevelsStep}
+                    onChange={(e) => setRuleLevelsStep(e.target.value)}
+                    className="mt-1 h-9 w-28 rounded-lg border border-[#C7D7C0] bg-white px-2.5 font-mono text-xs"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() =>
+                    applyCustomUnlockRule(
+                      Number(ruleFreeBase) || 0,
+                      Math.max(1, Number(ruleDirectsStep) || 1),
+                      Math.max(1, Number(ruleLevelsStep) || 1),
+                    )
+                  }
+                  className="h-9 rounded-lg bg-[#14532D] px-4 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
+                >
+                  Apply Rule to 10 Levels
+                </button>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => applyCustomUnlockRule(1, 1, 1)}
+                  className="rounded-lg border border-[#C7D7C0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#14532D] hover:bg-[#F7FAF3]"
+                >
+                  1 Direct = 1 Level (L1 Free)
+                </button>
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => applyCustomUnlockRule(1, 1, 2)}
+                  className="rounded-lg border border-[#C7D7C0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#14532D] hover:bg-[#F7FAF3]"
+                >
+                  1 Direct = 2 Levels (L1 Free)
+                </button>
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => applyCustomUnlockRule(1, 2, 9)}
+                  className="rounded-lg border border-[#C7D7C0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#14532D] hover:bg-[#F7FAF3]"
+                >
+                  2 Directs = All 10 Levels
+                </button>
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => applyCustomUnlockRule(10, 1, 1)}
+                  className="rounded-lg border border-[#C7D7C0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#14532D] hover:bg-[#F7FAF3]"
+                >
+                  All 10 Free Open (0 Directs)
+                </button>
+              </div>
+            </div>
+
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
@@ -1908,7 +2058,8 @@ export const DesktopAdmin: React.FC = () => {
                     <th className="py-2 font-medium">Level</th>
                     <th className="py-2 font-medium">Tier Label</th>
                     <th className="py-2 font-medium">Rate (%)</th>
-                    <th className="py-2 font-medium">Unlock Requirement (₹)</th>
+                    <th className="py-2 font-medium">Directs to Open</th>
+                    <th className="py-2 font-medium">Unlock Display Note</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#DCE6D6]">
@@ -1922,7 +2073,7 @@ export const DesktopAdmin: React.FC = () => {
                           type="text"
                           value={lvl.tierLabel}
                           onChange={(e) => handleLevelDraftChange(lvl.level, 'tierLabel', e.target.value)}
-                          className="w-full min-w-[180px] rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1.5 text-xs"
+                          className="w-full min-w-[170px] rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1.5 text-xs"
                         />
                       </td>
                       <td className="py-2 pr-3">
@@ -1935,8 +2086,25 @@ export const DesktopAdmin: React.FC = () => {
                           onChange={(e) =>
                             handleLevelDraftChange(lvl.level, 'commissionRatePct', Number(e.target.value))
                           }
-                          className="w-24 rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1.5 font-mono text-xs tabular-nums"
+                          className="w-20 rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1.5 font-mono text-xs tabular-nums"
                         />
+                      </td>
+                      <td className="py-2 pr-3">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min="0"
+                            max="1000"
+                            value={lvl.requiredDirects ?? 0}
+                            onChange={(e) =>
+                              handleLevelDraftChange(lvl.level, 'requiredDirects', Number(e.target.value))
+                            }
+                            className="w-20 rounded-lg border border-[#C7D7C0] bg-white px-2.5 py-1.5 font-mono text-xs font-semibold text-[#14532D] tabular-nums"
+                          />
+                          <span className="text-[11px] text-[#43594A] whitespace-nowrap">
+                            {(lvl.requiredDirects ?? 0) === 0 ? 'Free' : 'Directs'}
+                          </span>
+                        </div>
                       </td>
                       <td className="py-2">
                         <input
@@ -1945,7 +2113,7 @@ export const DesktopAdmin: React.FC = () => {
                           onChange={(e) =>
                             handleLevelDraftChange(lvl.level, 'unlockRequirement', e.target.value)
                           }
-                          className="w-full min-w-[220px] rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1.5 text-xs"
+                          className="w-full min-w-[200px] rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1.5 text-xs"
                         />
                       </td>
                     </tr>

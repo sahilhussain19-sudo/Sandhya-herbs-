@@ -3,12 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { AuthPortalModal } from './components/AuthPortalModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PackageDepositModal } from './components/PackageDepositModal';
-import { UserAuthGate } from './components/UserAuthGate';
 import { AppProvider, useApp } from './core/AppContext';
 import { useViewport } from './core/useViewport';
 import { IsolatedAdminPortal } from './admin/IsolatedAdminPortal';
@@ -16,15 +15,8 @@ import { DesktopApp } from './desktop/DesktopApp';
 import { MobileAppShell } from './mobile/MobileAppShell';
 
 const AppRouter: React.FC = () => {
-  const { authReady, authUser, adminPortalOpen, toastMessage, clearToast } = useApp();
+  const { authReady, adminPortalOpen, toastMessage, clearToast } = useApp();
   const { isMobileViewport } = useViewport();
-  const [browsingStoreAsGuest, setBrowsingStoreAsGuest] = useState(false);
-
-  useEffect(() => {
-    if (authUser) {
-      setBrowsingStoreAsGuest(false);
-    }
-  }, [authUser]);
 
   return (
     <>
@@ -37,15 +29,13 @@ const AppRouter: React.FC = () => {
             <p className="mt-3 text-sm font-semibold">Loading Sandhya Herbs...</p>
           </div>
         </div>
-      ) : !authUser && !browsingStoreAsGuest ? (
-        <UserAuthGate onBrowseStore={() => setBrowsingStoreAsGuest(true)} />
       ) : isMobileViewport ? (
         <MobileAppShell />
       ) : (
         <DesktopApp />
       )}
 
-      {!adminPortalOpen && browsingStoreAsGuest && <AuthPortalModal />}
+      {!adminPortalOpen && <AuthPortalModal />}
       {!adminPortalOpen && <PackageDepositModal />}
 
       {toastMessage && (

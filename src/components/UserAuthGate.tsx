@@ -50,7 +50,6 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [sponsorCode, setSponsorCode] = useState(incomingReferralCode);
-  const [preferredLeg, setPreferredLeg] = useState<'auto' | 'left' | 'right'>('auto');
   const [registerForOther, setRegisterForOther] = useState(false);
   const [showOptionalFields, setShowOptionalFields] = useState(Boolean(incomingReferralCode));
 
@@ -127,7 +126,6 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
         email,
         password,
         sponsorCode: normalizedCode,
-        preferredLeg,
         includeStarterPackage: false,
         staySignedOut: registerForOther,
       });
@@ -692,49 +690,21 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
                             </div>
 
                             <div>
-                              <label className="block text-xs font-semibold text-[#111827]">
-                                {isHi ? 'टीम साइड (Placement)' : 'Team Placement'}
+                              <label htmlFor="auth-signup-email" className="block text-xs font-semibold text-[#111827]">
+                                {isHi ? 'ईमेल पता (वैकल्पिक)' : 'Email Address (Optional)'}
                               </label>
-                              <div className="mt-1 grid grid-cols-3 gap-1.5">
-                                {(
-                                  [
-                                    { id: 'auto', label: isHi ? 'ऑटो' : 'Auto' },
-                                    { id: 'left', label: isHi ? 'लेफ्ट' : 'Left' },
-                                    { id: 'right', label: isHi ? 'राइट' : 'Right' },
-                                  ] as const
-                                ).map((opt) => (
-                                  <button
-                                    key={opt.id}
-                                    type="button"
-                                    onClick={() => setPreferredLeg(opt.id)}
-                                    className={`h-11 rounded-xl border text-xs font-semibold transition-colors ${
-                                      preferredLeg === opt.id
-                                        ? 'border-[#145A1A] bg-[#EBF4E4] text-[#145A1A]'
-                                        : 'border-[#DCE5D5] bg-white text-[#4B5563] hover:bg-[#EEF3E8]'
-                                    }`}
-                                  >
-                                    {opt.label}
-                                  </button>
-                                ))}
+                              <div className="relative mt-1">
+                                <Mail className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#5A7261]" />
+                                <input
+                                  id="auth-signup-email"
+                                  type="email"
+                                  autoComplete="email"
+                                  value={email}
+                                  onChange={(e) => setEmail(e.target.value)}
+                                  placeholder={isHi ? 'वैकल्पिक — मोबाइल लॉगिन भी चलेगा' : 'Optional — mobile login always works'}
+                                  className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                                />
                               </div>
-                            </div>
-                          </div>
-
-                          <div>
-                            <label htmlFor="auth-signup-email" className="block text-xs font-semibold text-[#111827]">
-                              {isHi ? 'ईमेल पता (वैकल्पिक)' : 'Email Address (Optional)'}
-                            </label>
-                            <div className="relative mt-1">
-                              <Mail className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#5A7261]" />
-                              <input
-                                id="auth-signup-email"
-                                type="email"
-                                autoComplete="email"
-                                value={email}
-                                onChange={(e) => setEmail(e.target.value)}
-                                placeholder={isHi ? 'वैकल्पिक — बिना ईमेल के भी मोबाइल से लॉगिन होगा' : 'Optional — mobile login always works'}
-                                className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
-                              />
                             </div>
                           </div>
                         </div>

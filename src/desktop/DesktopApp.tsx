@@ -35,16 +35,14 @@ export const DesktopApp: React.FC = () => {
     logout,
   } = useApp();
 
-  const [route, setRoute] = useState<DesktopRoute>(() => (authUser ? 'dashboard' : 'landing'));
+  const [route, setRoute] = useState<DesktopRoute>('landing');
   const [cartOpen, setCartOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const prevAuthUidRef = useRef<string | null>(authUser?.uid || null);
 
   useEffect(() => {
     const nextUid = authUser?.uid || null;
-    if (nextUid && prevAuthUidRef.current !== nextUid) {
-      setRoute('dashboard');
-    } else if (!nextUid && prevAuthUidRef.current) {
+    if (!nextUid && prevAuthUidRef.current) {
       setRoute('landing');
     }
     prevAuthUidRef.current = nextUid;
@@ -198,6 +196,7 @@ export const DesktopApp: React.FC = () => {
                 <DesktopDashboard
                   onOpenMlmPlan={() => setRoute('plan')}
                   onOpenCart={() => setCartOpen(true)}
+                  onOpenStore={() => setRoute('landing')}
                 />
               )}
               {route === 'genealogy' && <DesktopGenealogy />}

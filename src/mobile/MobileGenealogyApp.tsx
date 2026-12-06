@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { PlusCircle, Search, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { PlusCircle, Search, Users, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useApp } from '../core/AppContext';
 import { formatINR, t } from '../core/i18n';
 import type { GenealogyNode } from '../core/types';
@@ -11,8 +11,7 @@ const MobileTreeBranch: React.FC<{
   depth: number;
 }> = ({ node, nodesByParent, onSelect, depth }) => {
   const children = nodesByParent.get(node.uid) || [];
-  const leftChild = children.find((c) => c.leg === 'left');
-  const rightChild = children.find((c) => c.leg === 'right');
+  const teamSales = node.leftSales + node.rightSales;
 
   return (
     <div className="flex flex-col items-center">
@@ -27,45 +26,47 @@ const MobileTreeBranch: React.FC<{
         </div>
         <p className="mt-0.5 truncate text-xs font-semibold text-[#0F2417]">{node.displayName}</p>
         <p className="mt-1 font-mono text-[9.5px] text-[#43594A] tabular-nums">
-          L:{formatINR(node.leftSales)} · R:{formatINR(node.rightSales)}
+          Directs:{children.length} · {formatINR(teamSales)}
         </p>
       </button>
 
-      {depth < 3 && (leftChild || rightChild) && (
+      {depth < 3 && children.length > 0 && (
         <div className="flex flex-col items-center">
           <div className="h-4 w-px bg-[#9FB896]" />
-          <div className="relative flex items-start gap-3">
-            <div className="absolute top-0 left-1/4 right-1/4 h-px bg-[#9FB896]" />
-            <div className="pt-3">
-              {leftChild ? (
+          <div className="flex items-start">
+            {children.map((child, idx) => (
+              <div key={child.uid} className="relative flex flex-col items-center px-1.5 pt-3">
+                {children.length > 1 && (
+                  <>
+                    <div
+                      className={`absolute top-0 left-0 right-1/2 h-px ${
+                        idx === 0 ? 'bg-transparent' : 'bg-[#9FB896]'
+                      }`}
+                    />
+                    <div
+                      className={`absolute top-0 left-1/2 right-0 h-px ${
+                        idx === children.length - 1 ? 'bg-transparent' : 'bg-[#9FB896]'
+                      }`}
+                    />
+                  </>
+                )}
+                <div className="absolute top-0 left-1/2 h-3 w-px -translate-x-1/2 bg-[#9FB896]" />
                 <MobileTreeBranch
-                  node={leftChild}
+                  node={child}
                   nodesByParent={nodesByParent}
                   onSelect={onSelect}
                   depth={depth + 1}
                 />
-              ) : (
-                <div className="w-32 rounded-2xl border border-dashed border-[#B9CCB1] bg-[#E9F0E4] py-3 text-center text-[10px] text-[#5A7261]">
-                  Left Open
-                </div>
-              )}
-            </div>
-            <div className="pt-3">
-              {rightChild ? (
-                <MobileTreeBranch
-                  node={rightChild}
-                  nodesByParent={nodesByParent}
-                  onSelect={onSelect}
-                  depth={depth + 1}
-                />
-              ) : (
-                <div className="w-32 rounded-2xl border border-dashed border-[#B9CCB1] bg-[#E9F0E4] py-3 text-center text-[10px] text-[#5A7261]">
-                  Right Open
-                </div>
-              )}
-            </div>
+              </div>
+            ))}
           </div>
         </div>
+      )}
+
+      {depth >= 3 && children.length > 0 && (
+        <span className="mt-1 text-[9.5px] font-semibold text-[#14532D]">
+          +{children.length} directs
+        </span>
       )}
     </div>
   );
@@ -79,13 +80,14 @@ export const MobileGenealogyApp: React.FC = () => {
   const [rootUid, setRootUid] = useState('');
   const [sheetNode, setSheetNode] = useState<GenealogyNode | null>(null);
   const [newName, setNewName] = useState('');
-  const [newLeg, setNewLeg] = useState<'left' | 'right'>('left');
   const [placing, setPlacing] = useState(false);
+  const [placeError, setPlaceError] = useState<string | null>(null);
 
   const nodesByParent = useMemo(() => {
     const map = new Map<string, GenealogyNode[]>();
     for (const n of genealogyNodes) {
-      const k = n.parentNodeId || '__root__';
+      const isRoot = n.leg === 'root' || (!n.sponsorUid && !n.parentNodeId) || n.sponsorUid === n.uid;
+      const k = isRoot ? '__root__' : n.sponsorUid || n.parentNodeId || '__root__';
       const arr = map.get(k) || [];
       arr.push(n);
       map.set(k, arr);
@@ -101,6 +103,11 @@ export const MobileGenealogyApp: React.FC = () => {
     return genealogyNodes.find((n) => n.leg === 'root' || !n.parentNodeId) || genealogyNodes[0] || null;
   }, [genealogyNodes, rootUid]);
 
+  const sheetDirects = useMemo(
+    () => (sheetNode ? nodesByParent.get(sheetNode.uid) || [] : []),
+    [nodesByParent, sheetNode],
+  );
+
   const matches = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return [];
@@ -112,15 +119,17 @@ export const MobileGenealogyApp: React.FC = () => {
   const handlePlace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sheetNode) return;
+    setPlaceError(null);
     setPlacing(true);
     try {
       await placeDownlineMember({
         displayName: newName,
         parentNodeId: sheetNode.uid,
-        leg: newLeg,
       });
       setNewName('');
       setSheetNode(null);
+    } catch (err) {
+      setPlaceError(err instanceof Error ? err.message : 'Unable to add direct member.');
     } finally {
       setPlacing(false);
     }
@@ -160,7 +169,7 @@ export const MobileGenealogyApp: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))}
+          onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.1).toFixed(2))))}
           aria-label="Zoom out"
           className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] text-[#2E4B38]"
         >
@@ -175,6 +184,10 @@ export const MobileGenealogyApp: React.FC = () => {
           <ZoomIn className="h-4 w-4" />
         </button>
       </div>
+
+      <p className="text-[11px] font-medium text-[#43594A]">
+        Unilevel Network · {genealogyNodes.length} partners · Unlimited directs
+      </p>
 
       <div className="flex gap-2">
         {authUser && profile && rootUid !== profile.uid && (
@@ -201,24 +214,27 @@ export const MobileGenealogyApp: React.FC = () => {
         {effectiveRoot ? (
           <div
             style={{ transform: `scale(${zoom})`, transformOrigin: 'top center' }}
-            className="flex min-w-[520px] justify-center"
+            className="flex min-w-max justify-center"
           >
             <MobileTreeBranch
               node={effectiveRoot}
               nodesByParent={nodesByParent}
-              onSelect={(n) => setSheetNode(n)}
+              onSelect={(n) => {
+                setPlaceError(null);
+                setSheetNode(n);
+              }}
               depth={0}
             />
           </div>
         ) : (
-          <p className="py-8 text-center text-xs text-[#43594A]">Loading genealogy tree...</p>
+          <p className="py-8 text-center text-xs text-[#43594A]">Loading unilevel tree...</p>
         )}
       </div>
 
-      {/* Node Inspector & Placement Bottom Sheet */}
+      {/* Node Inspector & Direct Add Bottom Sheet */}
       {sheetNode && (
         <div className="fixed inset-0 z-50 flex items-end bg-[#071F10]/55 backdrop-blur-xs">
-          <div className="w-full rounded-t-3xl bg-[#F7FAF3] p-5 pb-safe">
+          <div className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-[#F7FAF3] p-5 pb-safe">
             <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-[#B9CCB1]" />
             <div className="flex items-center justify-between">
               <div>
@@ -239,18 +255,54 @@ export const MobileGenealogyApp: React.FC = () => {
 
             <div className="mt-3 grid grid-cols-3 gap-2 rounded-2xl border border-[#C7D7C0] bg-[#E9F0E4] p-3 text-center">
               <div>
-                <p className="text-[10px] text-[#43594A]">Left Team</p>
-                <p className="font-mono text-xs font-bold text-[#0F2417]">{formatINR(sheetNode.leftSales)}</p>
+                <p className="text-[10px] text-[#43594A]">Directs</p>
+                <p className="font-mono text-xs font-bold text-[#0F2417]">{sheetDirects.length}</p>
               </div>
               <div>
                 <p className="text-[10px] text-[#43594A]">Self Sales</p>
                 <p className="font-mono text-xs font-bold text-[#14532D]">{formatINR(sheetNode.personalSales)}</p>
               </div>
               <div>
-                <p className="text-[10px] text-[#43594A]">Right Team</p>
-                <p className="font-mono text-xs font-bold text-[#0F2417]">{formatINR(sheetNode.rightSales)}</p>
+                <p className="text-[10px] text-[#43594A]">Team Sales</p>
+                <p className="font-mono text-xs font-bold text-[#0F2417]">
+                  {formatINR(sheetNode.leftSales + sheetNode.rightSales)}
+                </p>
               </div>
             </div>
+
+            {sheetDirects.length > 0 && (
+              <div className="mt-3 rounded-2xl border border-[#DCE6D6] bg-[#FCFDFA] p-3">
+                <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-[#0F2417]">
+                  <Users className="h-3.5 w-3.5 text-[#14532D]" />
+                  Direct Referrals ({sheetDirects.length})
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {sheetDirects.slice(0, 8).map((c) => (
+                    <button
+                      key={c.uid}
+                      type="button"
+                      onClick={() => setSheetNode(c)}
+                      className="rounded-xl border border-[#C7D7C0] bg-[#E9F0E4] px-2.5 py-1 text-[11px] font-medium text-[#14532D]"
+                    >
+                      {c.displayName} ({c.memberCode})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {sheetNode.uid !== effectiveRoot?.uid && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRootUid(sheetNode.uid);
+                  setSheetNode(null);
+                }}
+                className="mt-3 h-10 w-full rounded-2xl border border-[#C7D7C0] bg-[#E9F0E4] text-xs font-semibold text-[#14532D]"
+              >
+                Focus Tree on {sheetNode.memberCode}
+              </button>
+            )}
 
             {authUser ? (
               <form onSubmit={handlePlace} className="mt-4 space-y-3 border-t border-[#DCE6D6] pt-3">
@@ -266,28 +318,15 @@ export const MobileGenealogyApp: React.FC = () => {
                   className="h-11 w-full rounded-2xl border border-[#C7D7C0] bg-[#ECF2E8] px-3.5 text-sm text-[#0F2417] focus:border-[#14532D] focus:bg-[#F7FAF3] focus:outline-none"
                   required
                 />
-                <div className="grid grid-cols-2 gap-2">
-                  {(['left', 'right'] as const).map((leg) => (
-                    <button
-                      key={leg}
-                      type="button"
-                      onClick={() => setNewLeg(leg)}
-                      className={`h-11 rounded-2xl border text-xs font-semibold capitalize ${
-                        newLeg === leg
-                          ? 'border-[#14532D] bg-[#DCE7D6] text-[#14532D]'
-                          : 'border-[#C7D7C0] text-[#43594A]'
-                      }`}
-                    >
-                      {leg} Leg
-                    </button>
-                  ))}
-                </div>
+                {placeError && (
+                  <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{placeError}</p>
+                )}
                 <button
                   type="submit"
                   disabled={placing}
                   className="h-12 w-full rounded-2xl bg-[#14532D] text-sm font-semibold text-white active:scale-[0.98]"
                 >
-                  {placing ? 'Placing...' : t(language, 'addDownline')}
+                  {placing ? 'Adding Direct...' : t(language, 'addDownline')}
                 </button>
               </form>
             ) : (
