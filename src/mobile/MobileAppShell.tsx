@@ -22,9 +22,26 @@ import { MobileMlmPlanApp } from './MobileMlmPlanApp';
 import { MobileCheckoutSheet, MobileNotificationsSheet } from './MobileSheets';
 import { MobileShopApp } from './MobileShopApp';
 
+const MOBILE_TAB_STORAGE_KEY = 'sandhya_mobile_tab';
+const VALID_MOBILE_TABS: MobileTab[] = ['home', 'services', 'shop', 'tree', 'wallet', 'plan', 'franchise'];
+
+function readInitialMobileTab(): MobileTab {
+  if (typeof window === 'undefined') return 'home';
+  try {
+    const saved = window.sessionStorage.getItem(MOBILE_TAB_STORAGE_KEY) as MobileTab | null;
+    if (saved && VALID_MOBILE_TABS.includes(saved)) {
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'home';
+}
+
 export const MobileAppShell: React.FC = () => {
   const {
     authUser,
+    authReady,
     profile,
     openAuthModal,
     language,
@@ -34,7 +51,7 @@ export const MobileAppShell: React.FC = () => {
     logout,
   } = useApp();
 
-  const [tab, setTab] = useState<MobileTab>('home');
+  const [tab, setTab] = useState<MobileTab>(() => readInitialMobileTab());
   const [cartOpen, setCartOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -42,12 +59,21 @@ export const MobileAppShell: React.FC = () => {
   const prevAuthUidRef = useRef<string | null>(authUser?.uid || null);
 
   useEffect(() => {
+    try {
+      window.sessionStorage.setItem(MOBILE_TAB_STORAGE_KEY, tab);
+    } catch {
+      // ignore storage errors
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    if (!authReady) return;
     const nextUid = authUser?.uid || null;
     if (!nextUid && prevAuthUidRef.current) {
       setTab('home');
     }
     prevAuthUidRef.current = nextUid;
-  }, [authUser]);
+  }, [authReady, authUser]);
 
   const openSearch = () => {
     setTab('shop');

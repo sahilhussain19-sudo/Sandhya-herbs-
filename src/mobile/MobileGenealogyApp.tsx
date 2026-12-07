@@ -13,16 +13,24 @@ const MobileTreeBranch: React.FC<{
   const children = nodesByParent.get(node.uid) || [];
   const teamSales = node.leftSales + node.rightSales;
 
+  const isActive = node.status === 'active';
+
   return (
     <div className="flex flex-col items-center">
       <button
         type="button"
         onClick={() => onSelect(node)}
-        className="w-36 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-2.5 text-left active:scale-[0.97]"
+        className="w-40 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-2.5 text-left active:scale-[0.97]"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-1">
           <span className="font-mono text-[11px] font-bold text-[#14532D]">{node.memberCode}</span>
-          <span className="text-[10px] text-[#43594A]">{node.rank}</span>
+          <span
+            className={`rounded px-1.5 py-0.5 text-[8.5px] font-bold uppercase ${
+              isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'
+            }`}
+          >
+            {isActive ? 'Active' : 'Non-Active'}
+          </span>
         </div>
         <p className="mt-0.5 truncate text-xs font-semibold text-[#0F2417]">{node.displayName}</p>
         <p className="mt-1 font-mono text-[9.5px] text-[#43594A] tabular-nums">
@@ -247,7 +255,18 @@ export const MobileGenealogyApp: React.FC = () => {
             <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-[#B9CCB1]" />
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-base font-bold text-[#0F2417]">{sheetNode.displayName}</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-bold text-[#0F2417]">{sheetNode.displayName}</h3>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
+                      sheetNode.status === 'active'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-900'
+                    }`}
+                  >
+                    {sheetNode.status === 'active' ? 'Active' : 'Non-Active'}
+                  </span>
+                </div>
                 <p className="font-mono text-xs text-[#14532D]">
                   {sheetNode.memberCode} · {sheetNode.rank}
                 </p>
@@ -286,16 +305,30 @@ export const MobileGenealogyApp: React.FC = () => {
                   Direct Referrals ({sheetDirects.length})
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {sheetDirects.slice(0, 8).map((c) => (
-                    <button
-                      key={c.uid}
-                      type="button"
-                      onClick={() => setSheetNode(c)}
-                      className="rounded-xl border border-[#C7D7C0] bg-[#E9F0E4] px-2.5 py-1 text-[11px] font-medium text-[#14532D]"
-                    >
-                      {c.displayName} ({c.memberCode})
-                    </button>
-                  ))}
+                  {sheetDirects.slice(0, 10).map((c) => {
+                    const childActive = c.status === 'active';
+                    return (
+                      <button
+                        key={c.uid}
+                        type="button"
+                        onClick={() => setSheetNode(c)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#C7D7C0] bg-[#E9F0E4] px-2.5 py-1 text-[11px] font-medium text-[#14532D]"
+                      >
+                        <span>
+                          {c.displayName} ({c.memberCode})
+                        </span>
+                        <span
+                          className={`rounded px-1 py-0.5 text-[8.5px] font-bold uppercase ${
+                            childActive
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-900'
+                          }`}
+                        >
+                          {childActive ? 'Active' : 'Non-Active'}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}

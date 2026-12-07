@@ -454,7 +454,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminToken?: string | null;
       } = {},
     ): Promise<T> => {
-      const headers: Record<string, string> = {};
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'XMLHttpRequest',
+      };
       if (options.body !== undefined) {
         headers['Content-Type'] = 'application/json';
       }
@@ -471,6 +473,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const res = await fetch(url, {
         method: options.method || 'GET',
+        credentials: 'include',
         headers,
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       });
@@ -635,8 +638,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAdminPortalOpen(false);
   }, []);
 
-  // Firebase Google Auth listener (preserves password sessions stored in memory)
+  const restorePartnerSession = useCallback(async (): Promise<boolean> => {
+    try {
+      const data = await apiFetch<{
+        authenticated: boolean;
+        token?: string;
+        user?: UserProfile;
+        adminSessionToken?: string;
+        adminRole?: 'super_admin' | 'sub_admin';
+      }>('/api/auth/session', { requireAuthHeader: false });
+
+      if (data.authenticated && data.token && data.user) {
+        bearerTokenRef.current = data.token;
+        setProfile(data.user);
+        setAuthUser({
+          uid: data.user.uid,
+          email: data.user.email,
+          displayName: data.user.displayName,
+          authProvider: 'password',
+        });
+        if (data.adminSessionToken) {
+          setAdminSessionToken(data.adminSessionToken);
+        }
+        if (data.adminRole) {
+          setAdminRoleOverride(data.adminRole);
+        }
+        await refreshMemberState();
+        return true;
+      }
+    } catch {
+      // No active cookie session
+    }
+    return false;
+  }, [apiFetch, refreshMemberState]);
+
+  // Firebase Google Auth listener + HttpOnly cookie session restoration across page refreshes
   useEffect(() => {
+    let active = true;
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       firebaseUserRef.current = fbUser;
       if (fbUser) {
@@ -646,8 +684,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const draft = pendingGoogleDraftRef.current;
           const res = await fetch('/api/auth/google-session', {
             method: 'POST',
+            credentials: 'include',
             headers: {
               'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
               Authorization: `Bearer ${idToken}`,
             },
             body: JSON.stringify({
@@ -657,8 +697,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               language,
             }),
           });
-          if (res.ok) {
-            const payload = (await res.json()) as { user: UserProfile };
+          if (res.ok && active) {
+            const payload = (await res.json()) as { user: UserProfile; token?: string };
             setProfile(payload.user);
             setAuthUser({
               uid: fbUser.uid,
@@ -685,30 +725,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // Ignore sync failure
         }
       } else if (!bearerTokenRef.current || !bearerTokenRef.current.startsWith('sh1.')) {
-        bearerTokenRef.current = null;
-        setAuthUser(null);
-        setProfile(null);
-        setSubAdminRecord(null);
-        setAllSubAdmins([]);
-        setAdminSessionToken(null);
-        setAdminRoleOverride(null);
-        setOrders([]);
-        setCommissions([]);
-        setFranchisePayoutDetails([]);
-        setDepositRequests([]);
-        setWithdrawalRequests([]);
-        setNotifications([]);
-        setAllMembers([]);
-        setAllOrders([]);
-        setAllDeposits([]);
-        setAllWithdrawals([]);
-        setFranchiseInquiries([]);
-        setAllFranchiseInquiries([]);
+        const restored = await restorePartnerSession();
+        if (!restored && active) {
+          bearerTokenRef.current = null;
+          setAuthUser(null);
+          setProfile(null);
+          setSubAdminRecord(null);
+          setAllSubAdmins([]);
+          setAdminSessionToken(null);
+          setAdminRoleOverride(null);
+          setOrders([]);
+          setCommissions([]);
+          setFranchisePayoutDetails([]);
+          setDepositRequests([]);
+          setWithdrawalRequests([]);
+          setNotifications([]);
+          setAllMembers([]);
+          setAllOrders([]);
+          setAllDeposits([]);
+          setAllWithdrawals([]);
+          setFranchiseInquiries([]);
+          setAllFranchiseInquiries([]);
+        }
       }
-      setAuthReady(true);
+      if (active) {
+        setAuthReady(true);
+      }
     });
-    return () => unsub();
-  }, [incomingReferralCode, language, refreshMemberState]);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [incomingReferralCode, language, refreshMemberState, restorePartnerSession]);
 
   // Periodic background sync when authenticated
   useEffect(() => {
@@ -971,6 +1019,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           password,
           sponsorCode: cleanSponsor,
           language,
+          staySignedOut: Boolean(staySignedOut),
         },
       });
 
@@ -1132,6 +1181,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAllFranchiseInquiries([]);
     setSignupReceipt(null);
     seenNotifIdsRef.current.clear();
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      });
+    } catch {
+      // Ignore network errors on logout cookie clear
+    }
     try {
       await signOutUser();
     } catch {

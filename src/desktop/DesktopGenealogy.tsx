@@ -23,6 +23,8 @@ const TreeBranch: React.FC<TreeBranchProps> = ({
   const isSelected = node.uid === selectedUid;
   const teamSales = node.leftSales + node.rightSales;
 
+  const isActive = node.status === 'active';
+
   return (
     <div className="flex flex-col items-center">
       <button
@@ -36,9 +38,16 @@ const TreeBranch: React.FC<TreeBranchProps> = ({
       >
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-xs font-semibold text-[#14532D]">{node.memberCode}</span>
-          <span className="text-[11px] font-medium text-[#43594A]">{node.rank}</span>
+          <span
+            className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
+              isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'
+            }`}
+          >
+            {isActive ? 'Active' : 'Non-Active'}
+          </span>
         </div>
         <p className="mt-1 truncate text-sm font-semibold text-[#0F2417]">{node.displayName}</p>
+        <p className="text-[10.5px] text-[#43594A]">{node.rank}</p>
         <div className="mt-2 flex items-center justify-between border-t border-[#DCE6D6] pt-2 font-mono text-[10px] text-[#375140] tabular-nums">
           <span>Directs: {children.length}</span>
           <span>Team: {formatINR(teamSales)}</span>
@@ -283,9 +292,18 @@ export const DesktopGenealogy: React.FC = () => {
         <div className="lg:col-span-4 space-y-4">
           {activeInspect && (
             <div className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
-              <p className="text-xs text-[#43594A]">
-                Selected Partner <span aria-hidden="true">·</span> {activeInspect.status}
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-[#43594A]">Selected Partner</p>
+                <span
+                  className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    activeInspect.status === 'active'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-900'
+                  }`}
+                >
+                  {activeInspect.status === 'active' ? 'Active' : 'Non-Active'}
+                </span>
+              </div>
               <h3 className="mt-1 text-lg font-bold text-[#0F2417]">{activeInspect.displayName}</h3>
               <p className="font-mono text-xs text-[#14532D]">
                 {activeInspect.memberCode} <span aria-hidden="true">·</span> {activeInspect.rank}
@@ -328,17 +346,31 @@ export const DesktopGenealogy: React.FC = () => {
                     Direct Line ({activeDirects.length})
                   </p>
                   <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
-                    {activeDirects.map((child) => (
-                      <button
-                        key={child.uid}
-                        type="button"
-                        onClick={() => setSelectedNode(child)}
-                        className="flex w-full items-center justify-between rounded-lg border border-[#DCE6D6] bg-[#FCFDFA] px-2.5 py-1.5 text-left text-xs hover:border-[#14532D]"
-                      >
-                        <span className="truncate font-medium text-[#0F2417]">{child.displayName}</span>
-                        <span className="font-mono text-[11px] text-[#14532D]">{child.memberCode}</span>
-                      </button>
-                    ))}
+                    {activeDirects.map((child) => {
+                      const childActive = child.status === 'active';
+                      return (
+                        <button
+                          key={child.uid}
+                          type="button"
+                          onClick={() => setSelectedNode(child)}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#DCE6D6] bg-[#FCFDFA] px-2.5 py-1.5 text-left text-xs hover:border-[#14532D]"
+                        >
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="truncate font-medium text-[#0F2417]">{child.displayName}</span>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                childActive
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-900'
+                              }`}
+                            >
+                              {childActive ? 'Active' : 'Non-Active'}
+                            </span>
+                          </div>
+                          <span className="shrink-0 font-mono text-[11px] text-[#14532D]">{child.memberCode}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}

@@ -26,6 +26,7 @@ import { DepositQrCard } from '../core/DepositQrCard';
 import { countMemberDirects, getOpenLevelsSummary } from '../core/mlmUnlockRules';
 import type { DepositPaymentMode } from '../core/types';
 import { AccountFranchiseIncomeSection } from '../components/AccountFranchiseIncomeSection';
+import { AccountLevelTeamSection } from '../components/AccountLevelTeamSection';
 import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
 
 const ProgressRing: React.FC<{
@@ -91,6 +92,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
 }) => {
   const {
     authUser,
+    authReady,
     profile,
     genealogyNodes,
     orders,
@@ -143,6 +145,16 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
   const [actSuccessMsg, setActSuccessMsg] = useState<string | null>(null);
 
   const [copiedType, setCopiedType] = useState<'link' | 'invite' | 'upi' | 'bank' | 'ifsc' | null>(null);
+
+  if (!authReady) {
+    return (
+      <div className="p-4 pt-8">
+        <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-6 text-center">
+          <p className="text-xs font-medium text-[#43594A]">Restoring your partner workspace...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!authUser || !profile) {
     return (
@@ -545,43 +557,74 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
           </button>
         </div>
 
-        <div className="mt-3 border-t border-[#DCE6D6] pt-3">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-bold text-[#0F2417]">
-              Direct Referrals ({genealogyNodes.filter((n) => n.sponsorUid === profile.uid).length})
-            </span>
-            <span className="text-[#43594A]">
-              Sponsor: <strong className="font-mono text-[#14532D]">{profile.sponsorCode || 'Direct'}</strong>
-            </span>
-          </div>
-          {genealogyNodes.filter((n) => n.sponsorUid === profile.uid).length === 0 ? (
-            <p className="mt-1 text-[11px] text-[#43594A]">
-              Anyone registering with your link opens Signup pre-filled with {profile.memberCode} and joins directly under you.
-            </p>
-          ) : (
-            <div className="mt-2 space-y-1.5">
-              {genealogyNodes
-                .filter((n) => n.sponsorUid === profile.uid)
-                .map((refMember) => (
-                  <div
-                    key={refMember.uid}
-                    className="flex items-center justify-between rounded-xl border border-[#DCE6D6] bg-[#FCFDFA] px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-[#0F2417]">{refMember.displayName}</p>
-                      <p className="font-mono text-[10px] text-[#14532D]">
-                        {refMember.memberCode} · Direct Partner
-                      </p>
-                    </div>
-                    <span className="font-mono text-[11px] font-bold text-[#14532D]">
-                      {formatINR(refMember.personalSales)}
-                    </span>
-                  </div>
-                ))}
+        {(() => {
+          const directReferrals = genealogyNodes.filter(
+            (n) => n.sponsorUid === profile.uid && n.uid !== profile.uid,
+          );
+          const activeDirectCount = directReferrals.filter((n) => n.status === 'active').length;
+          const nonActiveDirectCount = directReferrals.length - activeDirectCount;
+          return (
+            <div className="mt-3 border-t border-[#DCE6D6] pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-[#0F2417]">
+                    Direct Referrals ({directReferrals.length})
+                  </span>
+                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-emerald-800">
+                    Active: {activeDirectCount}
+                  </span>
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-amber-900">
+                    Non-Active: {nonActiveDirectCount}
+                  </span>
+                </div>
+                <span className="text-[#43594A]">
+                  Sponsor: <strong className="font-mono text-[#14532D]">{profile.sponsorCode || 'Direct'}</strong>
+                </span>
+              </div>
+              {directReferrals.length === 0 ? (
+                <p className="mt-1 text-[11px] text-[#43594A]">
+                  Anyone registering with your link opens Signup pre-filled with {profile.memberCode} and joins directly under you.
+                </p>
+              ) : (
+                <div className="mt-2 space-y-1.5">
+                  {directReferrals.map((refMember) => {
+                    const isActive = refMember.status === 'active';
+                    return (
+                      <div
+                        key={refMember.uid}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE6D6] bg-[#FCFDFA] px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate font-semibold text-[#0F2417]">{refMember.displayName}</p>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
+                                isActive
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-900'
+                              }`}
+                            >
+                              {isActive ? 'Active' : 'Non-Active'}
+                            </span>
+                          </div>
+                          <p className="font-mono text-[10px] text-[#14532D]">
+                            {refMember.memberCode} · Direct Partner
+                          </p>
+                        </div>
+                        <span className="font-mono text-[11px] font-bold text-[#14532D] shrink-0">
+                          {formatINR(refMember.personalSales)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          );
+        })()}
       </section>
+
+      <AccountLevelTeamSection compact onOpenMlmPlan={onOpenMlmPlan} />
 
       <PartnerRegistrationCard compact />
 

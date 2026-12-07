@@ -43,6 +43,7 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
 
   const [copiedType, setCopiedType] = useState<'link' | 'invite' | null>(null);
   const [detailLevel, setDetailLevel] = useState<number | null>(null);
+  const [memberFilter, setMemberFilter] = useState<'all' | 'active' | 'non_active'>('all');
 
   const referralCode = profile?.memberCode || '';
   const referralUrl = getReferralLink(referralCode);
@@ -79,6 +80,13 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
     () => realLevels.reduce((sum, row) => sum + row.membersCount, 0),
     [realLevels],
   );
+
+  const totalActiveMembers = useMemo(
+    () => realLevels.reduce((sum, row) => sum + row.activeMembersCount, 0),
+    [realLevels],
+  );
+
+  const totalNonActiveMembers = totalRealMembers - totalActiveMembers;
 
   const handleCopyLink = async () => {
     const ok = await copyToClipboard(referralUrl);
@@ -231,7 +239,9 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
           <div>
             <span className="block text-xs font-semibold text-[#0F2417]">10-Level Real Income</span>
             <span className="text-[10px] text-[#43594A]">
-              {totalRealMembers.toLocaleString('en-IN')} team {totalRealMembers === 1 ? 'member' : 'members'} (L1–L10)
+              {totalRealMembers.toLocaleString('en-IN')} team (L1–L10) ·{' '}
+              <strong className="text-emerald-800">{totalActiveMembers} Active</strong> ·{' '}
+              <strong className="text-amber-800">{totalNonActiveMembers} Non-Active</strong>
             </span>
           </div>
           <span className="font-mono text-sm font-bold text-[#145A1A] tabular-nums">
@@ -266,6 +276,14 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
                     {row.membersCount === 1 ? 'member' : 'members'}
                     {row.levelSales > 0 ? ` · ${formatINR(row.levelSales)} sales` : ''}
                   </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono font-bold text-emerald-800">
+                      Active: {row.activeMembersCount}
+                    </span>
+                    <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono font-bold text-amber-900">
+                      Non-Active: {row.nonActiveMembersCount}
+                    </span>
+                  </div>
                   <p className="mt-0.5 truncate text-[10px] text-[#2E4B38]">
                     {language === 'hi' ? row.unlockRequirementHi : row.unlockRequirement}
                   </p>
@@ -276,7 +294,10 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
                   </span>
                   <button
                     type="button"
-                    onClick={() => setDetailLevel(row.level)}
+                    onClick={() => {
+                      setMemberFilter('all');
+                      setDetailLevel(row.level);
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg border border-[#145A1A]/30 bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#145A1A] active:scale-[0.97] whitespace-nowrap"
                   >
                     <Eye className="h-3 w-3" />
@@ -350,21 +371,27 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
             </div>
 
             <div className="max-h-[70vh] overflow-y-auto p-4 space-y-3">
-              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#DCE5D5] bg-[#F3F8EE] p-3 text-center">
+              <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-[#DCE5D5] bg-[#F3F8EE] p-3 text-center">
                 <div>
-                  <p className="text-[10px] text-[#4B5563]">Rate</p>
-                  <p className="font-mono text-sm font-bold text-[#145A1A]">
-                    {selectedLevelDetail.commissionRatePct}%
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] text-[#4B5563]">Members</p>
+                  <p className="text-[10px] text-[#4B5563]">Total</p>
                   <p className="font-mono text-sm font-bold text-[#111827]">
                     {selectedLevelDetail.membersCount}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-[#4B5563]">Your Income</p>
+                  <p className="text-[10px] text-emerald-800">Active</p>
+                  <p className="font-mono text-sm font-bold text-emerald-700">
+                    {selectedLevelDetail.activeMembersCount}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-amber-900">Non-Active</p>
+                  <p className="font-mono text-sm font-bold text-amber-700">
+                    {selectedLevelDetail.nonActiveMembersCount}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-[#4B5563]">Income</p>
                   <p className="font-mono text-sm font-bold text-[#15803D]">
                     {formatINR(selectedLevelDetail.earnedInr)}
                   </p>
@@ -432,31 +459,84 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
                     )}
                   </div>
 
-                  {selectedLevelDetail.members.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#145A1A]">
-                        Registered Team IDs ({selectedLevelDetail.members.length})
-                      </p>
-                      <div className="space-y-1.5">
-                        {selectedLevelDetail.members.map((m) => (
-                          <div
-                            key={m.uid}
-                            className="flex items-center justify-between rounded-xl border border-[#DCE5D5] bg-[#F7FAF3] px-3 py-2 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate font-semibold text-[#111827]">{m.displayName}</p>
-                              <p className="font-mono text-[10.5px] font-bold text-[#145A1A]">
-                                {m.memberCode}
-                              </p>
-                            </div>
-                            <span className="font-mono text-[11px] font-bold text-[#4B5563] tabular-nums">
-                              {formatINR(m.personalSales)}
-                            </span>
+                  {selectedLevelDetail.members.length > 0 && (() => {
+                    const filteredMembers =
+                      memberFilter === 'active'
+                        ? selectedLevelDetail.members.filter((m) => m.status === 'active')
+                        : memberFilter === 'non_active'
+                          ? selectedLevelDetail.members.filter((m) => m.status !== 'active')
+                          : selectedLevelDetail.members;
+                    return (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-[#145A1A]">
+                            Registered Team IDs ({selectedLevelDetail.members.length})
+                          </p>
+                          <div className="inline-flex rounded-xl border border-[#C7D7C0] bg-[#E9F0E4] p-0.5 text-[10px] font-semibold">
+                            <button
+                              type="button"
+                              onClick={() => setMemberFilter('all')}
+                              className={`rounded-lg px-2 py-1 ${
+                                memberFilter === 'all' ? 'bg-[#145A1A] text-white' : 'text-[#2E4B38]'
+                              }`}
+                            >
+                              All ({selectedLevelDetail.membersCount})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMemberFilter('active')}
+                              className={`rounded-lg px-2 py-1 ${
+                                memberFilter === 'active' ? 'bg-emerald-700 text-white' : 'text-emerald-900'
+                              }`}
+                            >
+                              Active ({selectedLevelDetail.activeMembersCount})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMemberFilter('non_active')}
+                              className={`rounded-lg px-2 py-1 ${
+                                memberFilter === 'non_active' ? 'bg-amber-700 text-white' : 'text-amber-900'
+                              }`}
+                            >
+                              Non-Active ({selectedLevelDetail.nonActiveMembersCount})
+                            </button>
                           </div>
-                        ))}
+                        </div>
+                        <div className="space-y-1.5">
+                          {filteredMembers.map((m) => {
+                            const isActive = m.status === 'active';
+                            return (
+                              <div
+                                key={m.uid}
+                                className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE5D5] bg-[#F7FAF3] px-3 py-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <p className="truncate font-semibold text-[#111827]">{m.displayName}</p>
+                                    <span
+                                      className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
+                                        isActive
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : 'bg-amber-100 text-amber-900'
+                                      }`}
+                                    >
+                                      {isActive ? 'Active' : 'Non-Active'}
+                                    </span>
+                                  </div>
+                                  <p className="font-mono text-[10.5px] font-bold text-[#145A1A]">
+                                    {m.memberCode}
+                                  </p>
+                                </div>
+                                <span className="shrink-0 font-mono text-[11px] font-bold text-[#4B5563] tabular-nums">
+                                  {formatINR(m.personalSales)}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </>
               )}
 

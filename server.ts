@@ -38,8 +38,14 @@ import {
   sanitizePublicUser,
 } from './src/db/users.ts';
 import {
+  ADMIN_SESSION_COOKIE,
   BOOTSTRAP_ADMIN_EMAIL,
+  PARTNER_SESSION_COOKIE,
+  getSessionSecret,
+  initPersistentSessionSecret,
+  isTrustedCookieRequest,
   issuePartnerSessionToken,
+  parseCookies,
   requireAuth,
   resolveBearerUser,
   type AuthRequest,
@@ -52,8 +58,44 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const PAYMENT_SECRET = process.env.PAYMENT_HMAC_SECRET || crypto.randomBytes(32).toString('hex');
-const ADMIN_SESSION_SECRET =
-  process.env.ADMIN_SESSION_SECRET || process.env.PAYMENT_HMAC_SECRET || crypto.randomBytes(32).toString('hex');
+
+function getAdminSessionSecret(): string {
+  return (process.env.ADMIN_SESSION_SECRET || process.env.PAYMENT_HMAC_SECRET || getSessionSecret()).trim();
+}
+
+function isHttpsRequest(req: Request): boolean {
+  const proto = (req.headers['x-forwarded-proto'] || '').toString().split(',')[0].trim().toLowerCase();
+  return Boolean(req.secure || proto === 'https');
+}
+
+function formatCookieHeader(name: string, value: string, maxAgeSec: number, isHttps: boolean): string {
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    'Path=/',
+    `Max-Age=${maxAgeSec}`,
+    'HttpOnly',
+  ];
+  if (isHttps) {
+    parts.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
+}
+
+function setPartnerCookie(req: Request, res: Response, token: string): void {
+  res.append('Set-Cookie', formatCookieHeader(PARTNER_SESSION_COOKIE, token, 7 * 24 * 60 * 60, isHttpsRequest(req)));
+}
+
+function setAdminCookie(req: Request, res: Response, token: string): void {
+  res.append('Set-Cookie', formatCookieHeader(ADMIN_SESSION_COOKIE, token, 8 * 60 * 60, isHttpsRequest(req)));
+}
+
+function clearSessionCookies(req: Request, res: Response): void {
+  const isHttps = isHttpsRequest(req);
+  res.append('Set-Cookie', formatCookieHeader(PARTNER_SESSION_COOKIE, '', 0, isHttps));
+  res.append('Set-Cookie', formatCookieHeader(ADMIN_SESSION_COOKIE, '', 0, isHttps));
+}
 
 interface AdminPermissions {
   canApprovePayments: boolean;
@@ -102,7 +144,7 @@ function issueAdminSessionToken(claims: Omit<AdminSessionClaims, 'exp'>): string
     exp: Date.now() + 8 * 60 * 60 * 1000,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', ADMIN_SESSION_SECRET).update(encoded).digest('hex');
+  const sig = crypto.createHmac('sha256', getAdminSessionSecret()).update(encoded).digest('hex');
   return `${encoded}.${sig}`;
 }
 
@@ -113,7 +155,7 @@ function verifyAdminSessionToken(token: string | undefined, expectedUid: string)
   const encoded = token.slice(0, dotIdx);
   const sig = token.slice(dotIdx + 1);
   if (!encoded || !sig) return null;
-  const expectedSig = crypto.createHmac('sha256', ADMIN_SESSION_SECRET).update(encoded).digest('hex');
+  const expectedSig = crypto.createHmac('sha256', getAdminSessionSecret()).update(encoded).digest('hex');
   const sigBuf = Buffer.from(sig, 'utf8');
   const expBuf = Buffer.from(expectedSig, 'utf8');
   if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
@@ -196,8 +238,18 @@ async function resolveAdminAccessFromDb(uid: string, email: string): Promise<{
 function getAdminSessionFromReq(req: AuthRequest): AdminSessionClaims | null {
   if (!req.user) return null;
   const header = req.headers['x-admin-session'];
-  const token = typeof header === 'string' ? header : '';
-  return verifyAdminSessionToken(token, req.user.uid);
+  const headerToken = typeof header === 'string' ? header : '';
+  if (headerToken) {
+    return verifyAdminSessionToken(headerToken, req.user.uid);
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[ADMIN_SESSION_COOKIE];
+  if (!cookieToken) return null;
+  const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase());
+  if (isMutation && !isTrustedCookieRequest(req)) {
+    return null;
+  }
+  return verifyAdminSessionToken(cookieToken, req.user.uid);
 }
 
 interface IntentItemInput {
@@ -261,7 +313,9 @@ function cleanupExpiredIntents() {
 }
 
 async function startServer() {
+  await initPersistentSessionSecret();
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -307,7 +361,8 @@ async function startServer() {
           .select()
           .from(genealogyNodes)
           .where(inArray(genealogyNodes.status, ['active', 'pending', 'suspended']))
-          .limit(500),
+          .orderBy(asc(genealogyNodes.createdAt))
+          .limit(5000),
       ]);
 
       districtRows.sort(
@@ -342,7 +397,9 @@ async function startServer() {
         sponsorCode?: unknown;
         preferredLeg?: unknown;
         language?: unknown;
+        staySignedOut?: unknown;
       };
+      const staySignedOut = Boolean(body.staySignedOut);
 
       const cleanName = typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 120) : '';
       if (cleanName.length < 2) {
@@ -418,21 +475,31 @@ async function startServer() {
       const passwordHash = hashPasswordScrypt(password);
       const monthKey = makeServerMonthKey();
 
-      const activeNodes = await db
-        .select()
-        .from(genealogyNodes)
-        .where(inArray(genealogyNodes.status, ['active', 'pending', 'suspended']));
-
       let sponsorUid = '';
       let sponsorCode = '';
       let sponsorDisplayName = '';
 
       if (sponsorInput) {
-        const matched = activeNodes.find((n) => n.memberCode.toUpperCase() === sponsorInput);
-        if (matched && matched.uid !== newUid) {
-          sponsorUid = matched.uid;
-          sponsorCode = matched.memberCode;
-          sponsorDisplayName = matched.displayName;
+        const [matchedNode] = await db
+          .select()
+          .from(genealogyNodes)
+          .where(eq(genealogyNodes.memberCode, sponsorInput))
+          .limit(1);
+        if (matchedNode && matchedNode.uid !== newUid) {
+          sponsorUid = matchedNode.uid;
+          sponsorCode = matchedNode.memberCode;
+          sponsorDisplayName = matchedNode.displayName;
+        } else {
+          const [matchedUser] = await db
+            .select()
+            .from(users)
+            .where(eq(users.memberCode, sponsorInput))
+            .limit(1);
+          if (matchedUser && matchedUser.uid !== newUid) {
+            sponsorUid = matchedUser.uid;
+            sponsorCode = matchedUser.memberCode;
+            sponsorDisplayName = matchedUser.displayName;
+          }
         }
       }
 
@@ -503,6 +570,10 @@ async function startServer() {
         email: createdUser.email,
         name: createdUser.displayName,
       });
+
+      if (!staySignedOut) {
+        setPartnerCookie(req, res, token);
+      }
 
       res.status(201).json({
         uid: createdUser.uid,
@@ -583,6 +654,8 @@ async function startServer() {
         name: userRow.displayName,
       });
 
+      setPartnerCookie(req, res, token);
+
       res.json({
         token,
         loginEmail: userRow.email,
@@ -616,11 +689,82 @@ async function startServer() {
           body.preferredLeg === 'left' || body.preferredLeg === 'right' ? body.preferredLeg : 'auto',
         language: body.language === 'hi' ? 'hi' : 'en',
       });
-      res.json({ user: sanitizePublicUser(profile) });
+      const token = issuePartnerSessionToken({
+        uid: profile.uid,
+        email: profile.email,
+        name: profile.displayName,
+      });
+      setPartnerCookie(req, res, token);
+      res.json({ user: sanitizePublicUser(profile), token });
     } catch (err) {
       console.error('Google session sync failed:', err);
       res.status(500).json({ error: 'Unable to synchronize partner account.' });
     }
+  });
+
+  // Restore session silently from HttpOnly cookie or Bearer header across browser refreshes
+  app.get('/api/auth/session', async (req: Request, res: Response) => {
+    try {
+      await ensureSeedData();
+      const caller = await resolveBearerUser(req);
+      if (!caller) {
+        res.json({ authenticated: false });
+        return;
+      }
+      const userRow = await getUserByUid(caller.uid);
+      if (!userRow || userRow.status === 'suspended') {
+        clearSessionCookies(req, res);
+        res.json({ authenticated: false });
+        return;
+      }
+
+      const token = issuePartnerSessionToken({
+        uid: userRow.uid,
+        email: userRow.email,
+        name: userRow.displayName,
+      });
+      setPartnerCookie(req, res, token);
+
+      let adminSessionToken: string | undefined;
+      let adminRole: 'super_admin' | 'sub_admin' | undefined;
+      const cookies = parseCookies(req.headers.cookie);
+      const rawAdminCookie = cookies[ADMIN_SESSION_COOKIE];
+      if (rawAdminCookie) {
+        const admClaims = verifyAdminSessionToken(rawAdminCookie, userRow.uid);
+        if (admClaims) {
+          adminSessionToken = issueAdminSessionToken({
+            uid: admClaims.uid,
+            email: admClaims.email,
+            role: admClaims.role,
+            canApprovePayments: admClaims.canApprovePayments,
+            canApproveWithdrawals: admClaims.canApproveWithdrawals,
+          });
+          adminRole = admClaims.role;
+          setAdminCookie(req, res, adminSessionToken);
+        }
+      }
+
+      res.json({
+        authenticated: true,
+        token,
+        user: sanitizePublicUser(userRow),
+        ...(adminSessionToken ? { adminSessionToken, adminRole } : {}),
+      });
+    } catch (err) {
+      console.error('Session restore failed:', err);
+      res.json({ authenticated: false });
+    }
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    const cookies = parseCookies(req.headers.cookie);
+    const hasSessionCookie = Boolean(cookies[PARTNER_SESSION_COOKIE] || cookies[ADMIN_SESSION_COOKIE]);
+    if (hasSessionCookie && !isTrustedCookieRequest(req)) {
+      res.status(403).json({ error: 'Invalid logout request origin.' });
+      return;
+    }
+    clearSessionCookies(req, res);
+    res.json({ ok: true });
   });
 
   // Authenticated member workspace state
@@ -652,7 +796,8 @@ async function startServer() {
           .select()
           .from(genealogyNodes)
           .where(inArray(genealogyNodes.status, ['active', 'pending', 'suspended']))
-          .limit(500),
+          .orderBy(asc(genealogyNodes.createdAt))
+          .limit(5000),
         db.select().from(orders).where(eq(orders.userId, caller.uid)).orderBy(desc(orders.createdAt)).limit(100),
         db
           .select()
@@ -2307,6 +2452,7 @@ async function startServer() {
         canApprovePayments: true,
         canApproveWithdrawals: true,
       });
+      setAdminCookie(req, res, sessionToken);
       res.json({
         sessionToken,
         role: 'super_admin',
@@ -2370,6 +2516,8 @@ async function startServer() {
         canApprovePayments: access.permissions.canApprovePayments,
         canApproveWithdrawals: access.permissions.canApproveWithdrawals,
       });
+
+      setAdminCookie(req, res, sessionToken);
 
       res.json({
         sessionToken,
@@ -2451,6 +2599,9 @@ async function startServer() {
           canApproveWithdrawals: true,
         });
 
+        setPartnerCookie(req, res, token);
+        setAdminCookie(req, res, sessionToken);
+
         res.json({
           token,
           sessionToken,
@@ -2487,6 +2638,9 @@ async function startServer() {
         canApprovePayments: subRow.canApprovePayments,
         canApproveWithdrawals: subRow.canApproveWithdrawals,
       });
+
+      setPartnerCookie(req, res, token);
+      setAdminCookie(req, res, sessionToken);
 
       res.json({
         token,
@@ -2546,6 +2700,7 @@ async function startServer() {
         canApprovePayments: true,
         canApproveWithdrawals: true,
       });
+      setAdminCookie(req, res, freshSessionToken);
       res.json({ ok: true, sessionToken: freshSessionToken });
     } catch (err) {
       console.error('Change master password error:', err);

@@ -97,6 +97,7 @@ export interface MlmLevelPayoutDetail {
 export interface RealLevelStat extends MlmLevelTier {
   membersCount: number;
   activeMembersCount: number;
+  nonActiveMembersCount: number;
   levelSales: number;
   earnedInr: number;
   members: GenealogyNode[];
@@ -210,6 +211,7 @@ export function computeRealLevelStats(
   return sorted.map((tier) => {
     const members = nodesByLevel.get(tier.level) || [];
     const activeMembersCount = members.filter((m) => m.status === 'active').length;
+    const nonActiveMembersCount = members.length - activeMembersCount;
     const levelSales = members.reduce((sum, m) => sum + Number(m.personalSales || 0), 0);
     const earnedInr = earnedByLevel.get(tier.level) || 0;
     const payouts = payoutsByLevel.get(tier.level) || [];
@@ -217,6 +219,7 @@ export function computeRealLevelStats(
       ...tier,
       membersCount: members.length,
       activeMembersCount,
+      nonActiveMembersCount,
       levelSales,
       earnedInr,
       members,

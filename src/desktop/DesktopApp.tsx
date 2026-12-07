@@ -20,9 +20,26 @@ import { DesktopGenealogy } from './DesktopGenealogy';
 import { DesktopLanding, type DesktopRoute } from './DesktopLanding';
 import { DesktopMlmPlan } from './DesktopMlmPlan';
 
+const DESKTOP_ROUTE_STORAGE_KEY = 'sandhya_desktop_route';
+const VALID_DESKTOP_ROUTES: DesktopRoute[] = ['landing', 'dashboard', 'genealogy', 'plan', 'franchise'];
+
+function readInitialDesktopRoute(): DesktopRoute {
+  if (typeof window === 'undefined') return 'landing';
+  try {
+    const saved = window.sessionStorage.getItem(DESKTOP_ROUTE_STORAGE_KEY) as DesktopRoute | null;
+    if (saved && VALID_DESKTOP_ROUTES.includes(saved)) {
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'landing';
+}
+
 export const DesktopApp: React.FC = () => {
   const {
     authUser,
+    authReady,
     profile,
     language,
     setLanguage,
@@ -36,18 +53,27 @@ export const DesktopApp: React.FC = () => {
     logout,
   } = useApp();
 
-  const [route, setRoute] = useState<DesktopRoute>('landing');
+  const [route, setRoute] = useState<DesktopRoute>(() => readInitialDesktopRoute());
   const [cartOpen, setCartOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const prevAuthUidRef = useRef<string | null>(authUser?.uid || null);
 
   useEffect(() => {
+    try {
+      window.sessionStorage.setItem(DESKTOP_ROUTE_STORAGE_KEY, route);
+    } catch {
+      // ignore storage errors
+    }
+  }, [route]);
+
+  useEffect(() => {
+    if (!authReady) return;
     const nextUid = authUser?.uid || null;
     if (!nextUid && prevAuthUidRef.current) {
       setRoute('landing');
     }
     prevAuthUidRef.current = nextUid;
-  }, [authUser]);
+  }, [authReady, authUser]);
 
   return (
     <>

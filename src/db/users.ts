@@ -81,6 +81,17 @@ export async function getOrCreateGoogleUser(params: {
       sponsorUid = matched.uid;
       sponsorCode = matched.memberCode;
       sponsorDisplayName = matched.displayName;
+    } else {
+      const [userSponsor] = await db
+        .select()
+        .from(users)
+        .where(eq(users.memberCode, sponsorInput))
+        .limit(1);
+      if (userSponsor && userSponsor.uid !== params.uid) {
+        sponsorUid = userSponsor.uid;
+        sponsorCode = userSponsor.memberCode;
+        sponsorDisplayName = userSponsor.displayName;
+      }
     }
   }
 
