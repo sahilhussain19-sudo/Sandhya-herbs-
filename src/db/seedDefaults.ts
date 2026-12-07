@@ -1,4 +1,4 @@
-import { count, eq, sql } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   catalog,
@@ -8,6 +8,7 @@ import {
   heroSlides,
   mlmLevels,
   monthlyReports,
+  notifications,
   rankRewards,
   systemConfig,
   users,
@@ -131,48 +132,22 @@ const SEED_CATALOG = [
     imageUrl: '/src/assets/images/hero_therapy_devices_1795497438826.jpg',
     inStock: true,
   },
-  {
-    id: 'prd-tens-ems-pro',
-    type: 'product',
-    title: 'Sandhya Herbs Dual TENS / EMS Pro Unit',
-    titleHi: 'संध्या हर्ब्स डुअल TENS / EMS प्रो यूनिट',
-    subtitle: '16 clinical waveforms, rechargeable lithium core, and 4 reusable hydrogel pads.',
-    subtitleHi: '16 क्लिनिकल मोड, रिचार्जेबल बैटरी और 4 रियूजेबल इलेक्ट्रोड पैड।',
-    category: 'Electrotherapy Device',
-    price: 4200,
-    directCommission: 630,
-    stock: 42,
-    imageUrl: '/src/assets/images/product_tens_unit_1795497439720.jpg',
-    inStock: false,
-  },
-  {
-    id: 'prd-lumbar-traction',
-    type: 'product',
-    title: 'OrthoCore Dynamic Lumbar Traction Belt',
-    titleHi: 'ऑर्थोकोर डायनामिक लम्बर ट्रैक्शन बेल्ट',
-    subtitle: 'Dual-pulley spinal decompression brace in breathable medical-grade knit.',
-    subtitleHi: 'डुअल-पुली स्पाइनल सपोर्ट बेल्ट ब्रीदेबल मेडिकल फैब्रिक के साथ।',
-    category: 'Orthopedic Support',
-    price: 2950,
-    directCommission: 420,
-    stock: 64,
-    imageUrl: '/src/assets/images/product_lumbar_brace_1795497439947.jpg',
-    inStock: false,
-  },
-  {
-    id: 'prd-herbal-recovery',
-    type: 'product',
-    title: 'Sandhya Herbs Deep Joint & Muscle Recovery Balm',
-    titleHi: 'संध्या हर्ब्स डीप जॉइंट एवं मसल रिकवरी बाम',
-    subtitle: 'Ashwagandha, Boswellia, and Eucalyptus botanical formulation (100g amber jar).',
-    subtitleHi: 'अश्वगंधा, शल्लकी और नीलगिरी से निर्मित 100g हर्बल रिकवरी बाम।',
-    category: 'Botanical Recovery',
-    price: 890,
-    directCommission: 110,
-    stock: 150,
-    imageUrl: '/src/assets/images/product_herbal_balm_1795497440273.jpg',
-    inStock: true,
-  },
+];
+
+const DEMO_PRODUCT_IDS = [
+  'prd-tens-ems-pro',
+  'prd-lumbar-traction',
+  'prd-herbal-recovery',
+];
+
+const DEMO_GENEALOGY_UIDS = [
+  'kc-root-director',
+  'kc-node-left-1',
+  'kc-node-right-1',
+  'kc-node-left-1a',
+  'kc-node-left-1b',
+  'kc-node-right-1a',
+  'kc-node-right-1b',
 ];
 
 const SEED_HERO_SLIDES = [
@@ -269,18 +244,18 @@ const SEED_HERO_SLIDES = [
     order: 5,
     active: true,
     imageUrl: '/src/assets/images/hero_therapy_devices_1795497438826.jpg',
-    tagEn: 'Therapeutic Devices & Formulations',
-    tagHi: 'थेरेप्यूटिक उपकरण एवं हर्बल उत्पाद',
-    tagHg: 'Therapeutic Devices & Formulations',
-    titleEn: 'Home Electrotherapy & Ayurvedic Pain Relief',
-    titleHi: 'होम इलेक्ट्रोथेरेपी और आयुर्वेदिक दर्द निवारण',
-    titleHg: 'Home Electrotherapy & Ayurvedic Pain Relief',
+    tagEn: 'Authentic Ayurvedic Formulations',
+    tagHi: 'प्रामाणिक आयुर्वेदिक उत्पाद',
+    tagHg: 'Authentic Ayurvedic Formulations',
+    titleEn: 'Natural Joint Care & Pain Relief Essentials',
+    titleHi: 'प्राकृतिक जॉइंट केयर और दर्द निवारण उत्पाद',
+    titleHg: 'Natural Joint Care & Pain Relief Essentials',
     descEn:
-      'Medical-grade TENS/EMS units, lumbar decompression belts, and botanical recovery balms with direct Rupee commission on every order.',
+      'Complete Joint Care Kit, Joint Relief Oil (16 herbs), and Pure Gond Siyaah Row with direct Rupee commission on every order.',
     descHi:
-      'मेडिकल-ग्रेड TENS/EMS यूनिट, लम्बर सपोर्ट बेल्ट और आयुर्वेदिक रिकवरी बाम हर ऑर्डर पर सीधे ₹ कमीशन के साथ।',
+      'कम्प्लीट जॉइंट केयर किट, जॉइंट रिलीफ ऑयल (16 जड़ी-बूटियाँ) और शुद्ध गोंद सियाह रो हर ऑर्डर पर सीधे ₹ कमीशन के साथ।',
     descHg:
-      'Medical-grade TENS/EMS units, lumbar decompression belts, and botanical recovery balms with direct Rupee commission on every order.',
+      'Complete Joint Care Kit, Joint Relief Oil (16 herbs), and Pure Gond Siyaah Row with direct Rupee commission on every order.',
     ctaEn: 'Explore Products',
     ctaHi: 'उत्पाद देखें',
     ctaHg: 'Explore Products',
@@ -331,36 +306,18 @@ const SEED_RANK_REWARDS = [
   { id: 'rank-diamond', order: 5, rankName: 'Diamond', minTeamSales: 1000000, minDirectReferrals: 15, rewardTitle: '₹1,00,000 Clinic & Car Fund Reward', rewardTitleHi: '₹1,00,000 क्लिनिक एवं कार फंड इनाम', rewardBonusInr: 100000, active: true },
 ];
 
-const SEED_MONTHLY_REPORTS = [
-  { monthKey: '2026-06', label: 'Jun 2026', productRevenue: 312000, clinicRevenue: 198000, totalCommissionPaid: 94200, newMembers: 28, ordersCount: 162, payoutsApproved: 22 },
-  { monthKey: '2026-07', label: 'Jul 2026', productRevenue: 358400, clinicRevenue: 224600, totalCommissionPaid: 109800, newMembers: 34, ordersCount: 189, payoutsApproved: 27 },
-  { monthKey: '2026-08', label: 'Aug 2026', productRevenue: 410500, clinicRevenue: 249000, totalCommissionPaid: 125400, newMembers: 41, ordersCount: 215, payoutsApproved: 31 },
-  { monthKey: '2026-09', label: 'Sep 2026', productRevenue: 462000, clinicRevenue: 276500, totalCommissionPaid: 141200, newMembers: 49, ordersCount: 244, payoutsApproved: 38 },
-  { monthKey: '2026-10', label: 'Oct 2026', productRevenue: 528000, clinicRevenue: 312000, totalCommissionPaid: 162500, newMembers: 56, ordersCount: 279, payoutsApproved: 44 },
-  { monthKey: '2026-11', label: 'Nov 2026', productRevenue: 589000, clinicRevenue: 348000, totalCommissionPaid: 181400, newMembers: 63, ordersCount: 312, payoutsApproved: 49 },
-];
-
-const SEED_GENEALOGY_NODES = [
-  { uid: 'kc-root-director', memberCode: 'KC-1001', displayName: 'Dr. Aarav Sharma', rank: 'Diamond', sponsorUid: 'kc-root-director', parentNodeId: '', leg: 'root', leftSales: 148500, rightSales: 132300, personalSales: 26400, status: 'active', joinedMonth: '2026-06' },
-  { uid: 'kc-node-left-1', memberCode: 'KC-1002', displayName: 'Priya Deshmukh', rank: 'Platinum', sponsorUid: 'kc-root-director', parentNodeId: 'kc-root-director', leg: 'left', leftSales: 74200, rightSales: 59800, personalSales: 14100, status: 'active', joinedMonth: '2026-07' },
-  { uid: 'kc-node-right-1', memberCode: 'KC-1003', displayName: 'Rohan Malhotra', rank: 'Gold', sponsorUid: 'kc-root-director', parentNodeId: 'kc-root-director', leg: 'right', leftSales: 61100, rightSales: 58400, personalSales: 13250, status: 'active', joinedMonth: '2026-07' },
-  { uid: 'kc-node-left-1a', memberCode: 'KC-1004', displayName: 'Dr. Neha Verma', rank: 'Silver', sponsorUid: 'kc-node-left-1', parentNodeId: 'kc-node-left-1', leg: 'left', leftSales: 28900, rightSales: 24600, personalSales: 9450, status: 'active', joinedMonth: '2026-08' },
-  { uid: 'kc-node-left-1b', memberCode: 'KC-1005', displayName: 'Vikram Singh', rank: 'Associate', sponsorUid: 'kc-node-left-1', parentNodeId: 'kc-node-left-1', leg: 'right', leftSales: 14200, rightSales: 11800, personalSales: 6550, status: 'active', joinedMonth: '2026-09' },
-  { uid: 'kc-node-right-1a', memberCode: 'KC-1006', displayName: 'Ananya Nair', rank: 'Silver', sponsorUid: 'kc-node-right-1', parentNodeId: 'kc-node-right-1', leg: 'left', leftSales: 22800, rightSales: 18900, personalSales: 7900, status: 'active', joinedMonth: '2026-10' },
-  { uid: 'kc-node-right-1b', memberCode: 'KC-1007', displayName: 'Kabir Patel', rank: 'Associate', sponsorUid: 'kc-node-right-1', parentNodeId: 'kc-node-right-1', leg: 'right', leftSales: 11400, rightSales: 9900, personalSales: 4100, status: 'active', joinedMonth: '2026-11' },
-];
+// Demo monthly reports and demo genealogy seed data intentionally omitted so live analytics and the network tree reflect real members only.
 
 const SEED_FRANCHISE_LEVELS = [
-  { id: 'fr-level-1', level: 1, tierLabel: 'Direct Franchise Introducer (Level 1)', tierLabelHi: 'लेवल 1 — सीधा फ्रैंचाइज़ी रेफरल', commissionRatePct: 10, benefitSummary: 'Instant ₹ Direct Commission when someone opens a centre through your link', benefitSummaryHi: 'आपके द्वारा फ्रैंचाइज़ी दिलवाने पर तुरंत सीधा ₹ कमीशन' },
-  { id: 'fr-level-2', level: 2, tierLabel: '2nd Tier Franchise Sponsor (Level 2)', tierLabelHi: 'लेवल 2 — द्वितीय स्तर रेफरल', commissionRatePct: 5, benefitSummary: 'Earn ₹ when your Level 1 partner brings a new district franchise', benefitSummaryHi: 'आपके लेवल 1 पार्टनर द्वारा नई फ्रैंचाइज़ी दिलवाने पर आय' },
-  { id: 'fr-level-3', level: 3, tierLabel: '3rd Tier Regional Expansion (Level 3)', tierLabelHi: 'लेवल 3 — क्षेत्रीय विस्तार लाभ', commissionRatePct: 3, benefitSummary: 'Override ₹ commission on 3rd-generation franchise launches', benefitSummaryHi: 'तीसरे लेवल पर नया सेंटर खुलने पर सीधा ₹ कमीशन' },
+  { id: 'fr-level-1', level: 1, tierLabel: 'Direct Franchise Introducer (Level 1)', tierLabelHi: 'लेवल 1 — सीधा फ्रैंचाइज़ी रेफरल', commissionRatePct: 6, benefitSummary: 'Direct ₹ commission on approved Level 1 franchise onboarding', benefitSummaryHi: 'आपके द्वारा फ्रैंचाइज़ी दिलवाने पर सीधा ₹ कमीशन' },
+  { id: 'fr-level-2', level: 2, tierLabel: '2nd Tier Franchise Sponsor (Level 2)', tierLabelHi: 'लेवल 2 — द्वितीय स्तर रेफरल', commissionRatePct: 4, benefitSummary: 'Earn ₹ when your Level 1 partner introduces a district franchise', benefitSummaryHi: 'आपके लेवल 1 पार्टनर द्वारा नई फ्रैंचाइज़ी दिलवाने पर आय' },
+  { id: 'fr-level-3', level: 3, tierLabel: '3rd Tier Regional Expansion (Level 3)', tierLabelHi: 'लेवल 3 — क्षेत्रीय विस्तार लाभ', commissionRatePct: 3, benefitSummary: 'Override ₹ commission on 3rd-level franchise approvals', benefitSummaryHi: 'तीसरे लेवल पर नया सेंटर खुलने पर सीधा ₹ कमीशन' },
   { id: 'fr-level-4', level: 4, tierLabel: '4th Tier State Builder (Level 4)', tierLabelHi: 'लेवल 4 — स्टेट बिल्डर बोनस', commissionRatePct: 2, benefitSummary: 'Steady ₹ franchise setup reward from Level 4 expansions', benefitSummaryHi: 'लेवल 4 में क्लिनिक फ्रैंचाइज़ी खुलने पर नियमित ₹ बोनस' },
-  { id: 'fr-level-5', level: 5, tierLabel: '5th Tier Zonal Network (Level 5)', tierLabelHi: 'लेवल 5 — ज़ोनल नेटवर्क लाभ', commissionRatePct: 1.5, benefitSummary: 'Earned automatically on verified Level 5 centre onboarding', benefitSummaryHi: 'लेवल 5 पर सत्यापित फ्रैंचाइज़ी जुड़ने पर सीधा ₹ लाभ' },
-  { id: 'fr-level-6', level: 6, tierLabel: '6th Tier Final Franchise Cap (Level 6)', tierLabelHi: 'लेवल 6 — अंतिम फ्रैंचाइज़ी लेवल (केवल 6 लेवल तक)', commissionRatePct: 1, benefitSummary: 'Maximum 6th-level franchise referral cap — fast, sustainable Rupee payouts', benefitSummaryHi: 'फ्रैंचाइज़ी रेफरल इनकम अधिकतम 6 लेवल तक ही सीमित है' },
+  { id: 'fr-level-5', level: 5, tierLabel: '5th Tier Final Franchise Cap (Level 5)', tierLabelHi: 'लेवल 5 — अंतिम फ्रैंचाइज़ी लेवल (केवल 5 लेवल तक)', commissionRatePct: 1, benefitSummary: 'Final 5th-level franchise referral cap — direct Rupee payout', benefitSummaryHi: 'फ्रैंचाइज़ी रेफरल इनकम अधिकतम 5 लेवल तक ही सीमित है' },
 ];
 
 export const SEED_FRANCHISE_DISTRICTS = [
-  { id: 'jh-dhanbad', stateCode: 'JH', stateName: 'Jharkhand', districtName: 'Dhanbad', status: 'open', centreName: 'Sandhya Herbs Dhanbad Physiotherapy Centre', cityAddress: 'Bank More, Dhanbad, Jharkhand', contactPhone: '+91 98765 43210', mapX: 291, mapY: 164 },
+  { id: 'jh-dhanbad', stateCode: 'JH', stateName: 'Jharkhand', districtName: 'Dhanbad', status: 'open', centreName: 'SandhyaHerbs Dhanbad Physiotherapy Centre', cityAddress: 'Bank More, Dhanbad, Jharkhand', contactPhone: null, mapX: 291, mapY: 164 },
   { id: 'jh-ranchi', stateCode: 'JH', stateName: 'Jharkhand', districtName: 'Ranchi', status: 'vacant', mapX: 194, mapY: 222 },
   { id: 'jh-bokaro', stateCode: 'JH', stateName: 'Jharkhand', districtName: 'Bokaro', status: 'vacant', mapX: 257, mapY: 185 },
   { id: 'jh-purbi-singhbhum', stateCode: 'JH', stateName: 'Jharkhand', districtName: 'Purbi Singhbhum', status: 'vacant', mapX: 315, mapY: 296 },
@@ -418,10 +375,34 @@ async function runSeedOnce() {
   } else {
     await db.insert(catalog).values(SEED_SANDHYAHERBS_PRODUCTS).onConflictDoNothing();
   }
+  await db.delete(catalog).where(inArray(catalog.id, DEMO_PRODUCT_IDS));
 
   const [{ value: slideCount }] = await db.select({ value: count() }).from(heroSlides);
   if (slideCount === 0) {
     await db.insert(heroSlides).values(SEED_HERO_SLIDES).onConflictDoNothing();
+  } else {
+    const productSlide = SEED_HERO_SLIDES.find((s) => s.id === 'slide-products');
+    if (productSlide) {
+      await db
+        .update(heroSlides)
+        .set({
+          tagEn: productSlide.tagEn,
+          tagHi: productSlide.tagHi,
+          tagHg: productSlide.tagHg,
+          titleEn: productSlide.titleEn,
+          titleHi: productSlide.titleHi,
+          titleHg: productSlide.titleHg,
+          descEn: productSlide.descEn,
+          descHi: productSlide.descHi,
+          descHg: productSlide.descHg,
+        })
+        .where(
+          and(
+            eq(heroSlides.id, 'slide-products'),
+            sql`${heroSlides.descEn} ILIKE '%TENS/EMS%'`,
+          ),
+        );
+    }
   }
 
   let hasRequiredDirectsCol = false;
@@ -477,45 +458,71 @@ async function runSeedOnce() {
     await db.insert(rankRewards).values(SEED_RANK_REWARDS).onConflictDoNothing();
   }
 
-  const [{ value: repCount }] = await db.select({ value: count() }).from(monthlyReports);
-  if (repCount === 0) {
-    await db.insert(monthlyReports).values(SEED_MONTHLY_REPORTS).onConflictDoNothing();
-  }
+  // Purge legacy demo monthly reports (exact seeded fake revenue rows only)
+  await db
+    .delete(monthlyReports)
+    .where(
+      or(
+        and(eq(monthlyReports.monthKey, '2026-06'), eq(monthlyReports.productRevenue, 312000)),
+        and(eq(monthlyReports.monthKey, '2026-07'), eq(monthlyReports.productRevenue, 358400)),
+        and(eq(monthlyReports.monthKey, '2026-08'), eq(monthlyReports.productRevenue, 410500)),
+        and(eq(monthlyReports.monthKey, '2026-09'), eq(monthlyReports.productRevenue, 462000)),
+        and(eq(monthlyReports.monthKey, '2026-10'), eq(monthlyReports.productRevenue, 528000)),
+        and(eq(monthlyReports.monthKey, '2026-11'), eq(monthlyReports.productRevenue, 589000)),
+      ),
+    );
 
-  const [{ value: nodeCount }] = await db.select({ value: count() }).from(genealogyNodes);
-  if (nodeCount === 0) {
-    await db.insert(genealogyNodes).values(SEED_GENEALOGY_NODES).onConflictDoNothing();
-    await db
-      .insert(users)
-      .values(
-        SEED_GENEALOGY_NODES.map((node) => ({
-          uid: node.uid,
-          email: `${node.memberCode.toLowerCase()}@member.sandhyaherbs.in`,
-          displayName: node.displayName,
-          role: 'member',
-          memberCode: node.memberCode,
-          sponsorUid: node.sponsorUid,
-          sponsorCode: node.sponsorUid === 'kc-root-director' ? 'KC-1001' : 'KC-1002',
-          rank: node.rank,
-          leftSales: node.leftSales,
-          rightSales: node.rightSales,
-          personalSales: node.personalSales,
-          status: node.status,
-          language: 'en',
-          pushEnabled: false,
-        })),
-      )
-      .onConflictDoNothing();
-  }
+  // Detach any real users/nodes that previously pointed to legacy demo UIDs before removing demo IDs
+  await db
+    .update(users)
+    .set({ sponsorUid: null, sponsorCode: '' })
+    .where(inArray(users.sponsorUid, DEMO_GENEALOGY_UIDS));
+  await db
+    .update(genealogyNodes)
+    .set({ sponsorUid: '', parentNodeId: '', leg: 'root' })
+    .where(inArray(genealogyNodes.sponsorUid, DEMO_GENEALOGY_UIDS));
+  await db
+    .update(genealogyNodes)
+    .set({ sponsorUid: '', parentNodeId: '', leg: 'root' })
+    .where(inArray(genealogyNodes.parentNodeId, DEMO_GENEALOGY_UIDS));
+
+  await db.delete(notifications).where(inArray(notifications.userId, DEMO_GENEALOGY_UIDS));
+  await db.delete(genealogyNodes).where(inArray(genealogyNodes.uid, DEMO_GENEALOGY_UIDS));
+  await db.delete(users).where(inArray(users.uid, DEMO_GENEALOGY_UIDS));
+
+  await db
+    .update(franchiseDistricts)
+    .set({ contactPhone: null })
+    .where(eq(franchiseDistricts.contactPhone, '+91 98765 43210'));
 
   const [{ value: frDistCount }] = await db.select({ value: count() }).from(franchiseDistricts);
   if (frDistCount === 0) {
     await db.insert(franchiseDistricts).values(SEED_FRANCHISE_DISTRICTS).onConflictDoNothing();
   }
 
-  const [{ value: frLvlCount }] = await db.select({ value: count() }).from(franchiseLevels);
-  if (frLvlCount === 0) {
-    await db.insert(franchiseLevels).values(SEED_FRANCHISE_LEVELS).onConflictDoNothing();
+  // Migrate legacy 6-level franchise rates (10/5/3/2/1.5/1%) to the 5-level plan (6/4/3/2/1%)
+  // while preserving any subsequent custom edits saved by Admin.
+  const existingFrLevels = await db.select().from(franchiseLevels);
+  const hasLegacySixLevel = existingFrLevels.some((r) => r.level > 5);
+  await db.delete(franchiseLevels).where(gt(franchiseLevels.level, 5));
+  if (existingFrLevels.length === 0 || hasLegacySixLevel) {
+    for (const lvl of SEED_FRANCHISE_LEVELS) {
+      await db
+        .insert(franchiseLevels)
+        .values(lvl)
+        .onConflictDoUpdate({
+          target: franchiseLevels.id,
+          set: {
+            level: lvl.level,
+            tierLabel: lvl.tierLabel,
+            tierLabelHi: lvl.tierLabelHi,
+            commissionRatePct: lvl.commissionRatePct,
+            benefitSummary: lvl.benefitSummary,
+            benefitSummaryHi: lvl.benefitSummaryHi,
+            updatedAt: new Date(),
+          },
+        });
+    }
   }
 }
 

@@ -654,11 +654,11 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#071F10]/65 p-0 backdrop-blur-xs sm:items-center sm:p-4"
         >
           <div className="relative flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#DFD5BC] bg-[#FCFDFA] shadow-2xl sm:rounded-3xl">
-            {/* Forest Green Header */}
-            <div className="bg-[#0B311A] px-5 py-4 text-white">
+            {/* Deep Botanical Banner Header */}
+            <div className="bg-sandhya-banner px-5 py-4 text-white">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <SandhyaBrandMark className="h-8 w-8 shrink-0" />
+                  <SandhyaBrandMark className="h-9 w-9 shrink-0" />
                   <div className="min-w-0">
                     <h3
                       id="joint-care-pkg-modal-title"
@@ -666,7 +666,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
                     >
                       {activeModalPkg.name} · {formatINR(activeModalPkg.priceInr)}
                     </h3>
-                    <p className="truncate text-[11px] text-[#FACC15]">
+                    <p className="truncate text-[11px] text-[#D8A473]">
                       {activeModalPkg.includes} ({activeModalPkg.kitLasts})
                     </p>
                   </div>

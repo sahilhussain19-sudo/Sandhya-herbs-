@@ -5,10 +5,8 @@ import {
   DEFAULT_CATALOG,
   DEFAULT_FRANCHISE_DISTRICTS,
   DEFAULT_FRANCHISE_LEVELS,
-  DEFAULT_MONTHLY_REPORTS,
   DEFAULT_RANK_REWARDS,
   DEFAULT_SYSTEM_CONFIG,
-  DEMO_GENEALOGY_SEED,
   HERO_SLIDES,
   JOINING_PACKAGES,
   LOCKED_PACKAGE_IDS,
@@ -355,17 +353,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [heroSlides, setHeroSlides] = useState<HeroSlide[]>(HERO_SLIDES);
   const [mlmLevels, setMlmLevels] = useState<MlmLevelTier[]>(TEN_LEVEL_MLM_CHART);
   const [rankRewards, setRankRewards] = useState<RankReward[]>(DEFAULT_RANK_REWARDS);
-  const [genealogyNodes, setGenealogyNodes] = useState<GenealogyNode[]>(
-    DEMO_GENEALOGY_SEED.map((n) => ({ ...n, createdAt: null, updatedAt: null })),
-  );
+  const [genealogyNodes, setGenealogyNodes] = useState<GenealogyNode[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [commissions, setCommissions] = useState<CommissionEntry[]>([]);
   const [depositRequests, setDepositRequests] = useState<DepositRequest[]>([]);
   const [withdrawalRequests, setWithdrawalRequests] = useState<WithdrawalRequest[]>([]);
   const [notifications, setNotifications] = useState<NotificationAlert[]>([]);
-  const [monthlyReports, setMonthlyReports] = useState<MonthlyReport[]>(
-    DEFAULT_MONTHLY_REPORTS.map((r) => ({ ...r, updatedAt: null })),
-  );
+  const [monthlyReports, setMonthlyReports] = useState<MonthlyReport[]>([]);
   const [allMembers, setAllMembers] = useState<UserProfile[]>([]);
   const [allOrders, setAllOrders] = useState<OrderRecord[]>([]);
   const [allDeposits, setAllDeposits] = useState<DepositRequest[]>([]);
@@ -979,7 +973,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         phone: data.phone || phoneDigits.slice(-10),
         loginEmail: data.loginEmail,
         hasCustomEmail: Boolean(data.hasCustomEmail),
-        sponsorCode: data.sponsorCode || cleanSponsor || 'KC-1001',
+        sponsorCode: data.sponsorCode || cleanSponsor || '',
         leg: data.leg || 'direct',
       };
 
@@ -1012,7 +1006,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           forTeamMember: true,
         });
         showToast(
-          `Partner ${summary.displayName} (${summary.memberCode}) saved permanently under ${summary.sponsorCode}.`,
+          summary.sponsorCode
+            ? `Partner ${summary.displayName} (${summary.memberCode}) saved permanently under ${summary.sponsorCode}.`
+            : `Partner ${summary.displayName} (${summary.memberCode}) saved permanently.`,
         );
       }
 
@@ -1094,13 +1090,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const getReferralLink = useCallback(
     (code?: string) => {
-      const targetCode = code || profile?.memberCode || 'KC-1001';
-      if (typeof window === 'undefined') return `${PRIMARY_SITE_URL}/?ref=${encodeURIComponent(targetCode)}`;
+      const targetCode = code || profile?.memberCode || '';
+      const suffix = targetCode ? `/?ref=${encodeURIComponent(targetCode)}` : '/';
+      if (typeof window === 'undefined') return `${PRIMARY_SITE_URL}${suffix}`;
       const host = window.location.hostname.toLowerCase();
       if (host === `admin.${PRIMARY_DOMAIN}` || host.startsWith('admin.')) {
-        return `${PRIMARY_SITE_URL}/?ref=${encodeURIComponent(targetCode)}`;
+        return `${PRIMARY_SITE_URL}${suffix}`;
       }
-      return `${window.location.origin}/?ref=${encodeURIComponent(targetCode)}`;
+      return `${window.location.origin}${suffix}`;
     },
     [profile?.memberCode],
   );
@@ -1626,7 +1623,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (levels: Omit<FranchiseLevelTier, 'updatedAt'>[]) => {
       await apiFetch('/api/admin/franchise-levels', { method: 'PUT', body: { levels } });
       await refreshPublicBootstrap();
-      showToast('6-Level Franchise referral plan updated live.');
+      showToast('5-Level Franchise referral plan updated live.');
     },
     [apiFetch, refreshPublicBootstrap, showToast],
   );

@@ -70,9 +70,9 @@ export async function getOrCreateGoogleUser(params: {
     .replace(/[^A-Z0-9_-]/g, '')
     .slice(0, 24);
 
-  let sponsorUid = 'kc-root-director';
-  let sponsorCode = sponsorInput || 'KC-1001';
-  let sponsorDisplayName = 'Root Director';
+  let sponsorUid = '';
+  let sponsorCode = '';
+  let sponsorDisplayName = '';
 
   const activeNodes = await db.select().from(genealogyNodes);
   if (!isBootstrapAdmin && sponsorInput) {
@@ -98,7 +98,7 @@ export async function getOrCreateGoogleUser(params: {
         displayName: cleanName,
         role: isBootstrapAdmin ? 'admin' : 'member',
         memberCode,
-        sponsorUid,
+        sponsorUid: sponsorUid || null,
         sponsorCode,
         rank: isBootstrapAdmin ? 'Diamond' : 'Associate',
         language: params.language === 'hi' ? 'hi' : 'en',
@@ -140,7 +140,9 @@ export async function getOrCreateGoogleUser(params: {
         title: 'Welcome to Sandhya Herbs',
         body: isBootstrapAdmin
           ? `Your Admin partner ID ${memberCode} is active.`
-          : `Your partner ID ${memberCode} is registered (Pending Activation) under ${sponsorDisplayName} (${sponsorCode}). Activate via Wallet or Deposit.`,
+          : sponsorCode
+            ? `Your partner ID ${memberCode} is registered (Pending Activation) under ${sponsorDisplayName} (${sponsorCode}). Activate via Wallet or Deposit.`
+            : `Your partner ID ${memberCode} is registered (Pending Activation). Activate via Wallet or Deposit.`,
         category: 'system',
         read: false,
       })
@@ -155,10 +157,10 @@ export async function getOrCreateGoogleUser(params: {
 
 export function attachUnilevelDirectSlot(sponsorUid: string): {
   parentNodeId: string;
-  leg: 'direct';
+  leg: 'direct' | 'root';
 } {
   return {
-    parentNodeId: sponsorUid || 'kc-root-director',
-    leg: 'direct',
+    parentNodeId: sponsorUid || '',
+    leg: sponsorUid ? 'direct' : 'root',
   };
 }

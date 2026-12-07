@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
-  Calculator,
   CheckCircle2,
   Copy,
   Layers,
@@ -40,6 +39,7 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
     franchiseDistricts,
     franchiseLevels,
     franchiseInquiries,
+    commissions,
     openAuthModal,
     submitFranchiseInquiry,
     getReferralLink,
@@ -53,17 +53,16 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
 
   const activeLevels = useMemo(() => {
     const list = franchiseLevels.length > 0 ? franchiseLevels : DEFAULT_FRANCHISE_LEVELS;
-    return [...list].filter((l) => l.level >= 1 && l.level <= 6).sort((a, b) => a.level - b.level);
+    return [...list].filter((l) => l.level >= 1 && l.level <= 5).sort((a, b) => a.level - b.level);
   }, [franchiseLevels]);
 
   const [selectedStateCode, setSelectedStateCode] = useState<string>('JH');
   const [selectedDistrictId, setSelectedDistrictId] = useState<string | null>('jh-dhanbad');
-  const [calcReferrals, setCalcReferrals] = useState<number>(2);
 
   const [appName, setAppName] = useState(profile?.displayName || '');
   const [appPhone, setAppPhone] = useState(profile?.phone || '');
   const [appDistrict, setAppDistrict] = useState('Ranchi');
-  const [appSponsor, setAppSponsor] = useState(profile?.memberCode || 'KC-1001');
+  const [appSponsor, setAppSponsor] = useState(profile?.memberCode || '');
   const [appNotes, setAppNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -124,13 +123,16 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
     }
   };
 
-  const totalSixLevelSample = useMemo(
+  const realFranchiseCommissions = useMemo(
     () =>
-      activeLevels.reduce(
-        (sum, lvl) => sum + Math.round((packageFee * lvl.commissionRatePct) / 100) * calcReferrals,
-        0,
+      commissions.filter(
+        (c) => c.id.startsWith('com-fr-') || c.description.startsWith('Franchise Level'),
       ),
-    [activeLevels, packageFee, calcReferrals],
+    [commissions],
+  );
+  const totalRealFranchiseEarned = useMemo(
+    () => realFranchiseCommissions.reduce((sum, c) => sum + (Number(c.amount) || 0), 0),
+    [realFranchiseCommissions],
   );
 
   return (
@@ -150,7 +152,7 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
           type="button"
           onClick={async () => {
             const link = getReferralLink(profile?.memberCode);
-            await copyToClipboard(`Sandhya Herbs Physiotherapy Franchise (6-Level ₹ Plan): ${link}`);
+            await copyToClipboard(`SandhyaHerbs Physiotherapy Franchise (5-Level ₹ Plan): ${link}`);
             showToast('Franchise referral link copied.');
           }}
           className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#FEF9C3] border border-[#EAB308]/60 px-3 text-xs font-bold text-[#713F12] active:scale-[0.98]"
@@ -165,7 +167,7 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
         <div className="relative">
           <ResilientImage
             src={outlookImage}
-            alt="Sandhya Herbs Physiotherapy Clinic Outlook"
+            alt="SandhyaHerbs Physiotherapy Clinic Outlook"
             fallbackTitle="Physiotherapy Centre Outlook"
             className="aspect-[16/9] w-full object-cover"
           />
@@ -178,7 +180,7 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
         <div className="p-4 space-y-3">
           <span className="inline-flex items-center gap-1 rounded-md bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
             <Building2 className="h-3 w-3" />
-            Separate Franchise Plan · Strictly 6 Levels
+            Separate Franchise Plan · Strictly 5 Levels
           </span>
 
           <h1 className="font-display text-xl font-bold leading-snug text-[#111827]">
@@ -186,7 +188,7 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
           </h1>
 
           <p className="text-xs leading-relaxed text-[#4B5563]">
-            Launch an official district Physiotherapy Centre or earn strictly 6-level direct Rupee referral commissions.
+            Launch an official district Physiotherapy Centre or earn strictly 5-level direct Rupee referral commissions.
           </p>
 
           <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#E6EBE1] bg-[#F4F8EF] p-3 text-center">
@@ -250,16 +252,16 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
         </div>
       </section>
 
-      {/* Strictly 6-Level Referral Benefits */}
+      {/* Strictly 5-Level Referral Benefits */}
       <section className="rounded-3xl border border-[#145A1A]/25 bg-[#0A3D12] p-4 text-white space-y-3">
         <div className="flex items-center gap-2 text-[#FACC15]">
           <Layers className="h-4 w-4" />
           <h2 className="font-display text-base font-bold">
-            Franchise Referral Income (6 Levels Only)
+            Franchise Referral Income (5 Levels Only)
           </h2>
         </div>
         <p className="text-[11px] text-[#D1FAE5]">
-          Direct Rupee (₹) commission strictly across 6 levels only, with no point-value complexity.
+          Direct Rupee (₹) commission across 5 Admin-controlled levels only, credited on approved franchise onboarding.
         </p>
 
         <div className="space-y-2">
@@ -289,7 +291,7 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
 
         <div className="flex items-center justify-between rounded-2xl border border-white/15 bg-[#072B0D] px-3.5 py-2.5 text-xs">
           <span className="font-semibold text-[#A7F3D0]">
-            Total 6-Level Pool (
+            Total 5-Level Pool (
             {Math.round(
               activeLevels.reduce((sum, lvl) => sum + (Number(lvl.commissionRatePct) || 0), 0) * 100,
             ) / 100}
@@ -306,24 +308,37 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
           </span>
         </div>
 
-        {/* Mini Calculator */}
-        <div className="rounded-2xl bg-[#072B0D] p-3 space-y-2">
+        {/* Real Franchise Payouts Earned */}
+        <div className="rounded-2xl bg-[#072B0D] p-3 space-y-1.5">
           <div className="flex items-center justify-between text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#FACC15]">
-              <Calculator className="h-3.5 w-3.5" />
-              Referrals per level: {calcReferrals}
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Your Real Franchise Earnings
             </span>
-            <span className="font-mono font-bold text-white">{formatINR(totalSixLevelSample)}</span>
+            <span className="font-mono font-bold text-white">
+              {authUser ? formatINR(totalRealFranchiseEarned) : 'Sign in to view'}
+            </span>
           </div>
-          <input
-            type="range"
-            min={1}
-            max={8}
-            step={1}
-            value={calcReferrals}
-            onChange={(e) => setCalcReferrals(Number(e.target.value))}
-            className="w-full accent-[#FACC15]"
-          />
+          {authUser ? (
+            realFranchiseCommissions.length === 0 ? (
+              <p className="text-[10.5px] text-[#D1FAE5]/85">
+                ₹0 credited yet. Approved franchise payouts linked to your sponsor code appear here automatically.
+              </p>
+            ) : (
+              <div className="space-y-1 text-[10.5px]">
+                {realFranchiseCommissions.slice(0, 4).map((c) => (
+                  <div key={c.id} className="flex items-center justify-between gap-2 text-[#ECFDF5]">
+                    <span className="truncate">{c.description}</span>
+                    <span className="font-mono font-bold text-[#FACC15] shrink-0">+{formatINR(c.amount)}</span>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : (
+            <p className="text-[10.5px] text-[#D1FAE5]/85">
+              Sign in to view your real franchise referral payouts and district application status.
+            </p>
+          )}
         </div>
       </section>
 
@@ -396,7 +411,7 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
               required
               value={appPhone}
               onChange={(e) => setAppPhone(e.target.value)}
-              placeholder="10-Digit Mobile / WhatsApp Number"
+              placeholder="10-Digit Mobile Number"
               className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 font-mono text-xs"
             />
             <div className="grid grid-cols-2 gap-2">
@@ -430,7 +445,7 @@ export const MobileFranchiseApp: React.FC<MobileFranchiseAppProps> = ({ onBackHo
               type="text"
               value={appSponsor}
               onChange={(e) => setAppSponsor(e.target.value.toUpperCase())}
-              placeholder="Sponsor Code (e.g. KC-1001)"
+              placeholder="Sponsor Code (Optional)"
               className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 font-mono text-xs font-bold text-[#145A1A]"
             />
             <input

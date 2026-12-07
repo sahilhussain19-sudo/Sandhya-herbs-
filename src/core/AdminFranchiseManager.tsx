@@ -74,11 +74,11 @@ export const AdminFranchiseManager: React.FC = () => {
 
   useEffect(() => {
     const src = franchiseLevels.length > 0 ? franchiseLevels : DEFAULT_FRANCHISE_LEVELS;
-    const sixOnly = [1, 2, 3, 4, 5, 6].map((levelNum) => {
+    const fiveOnly = [1, 2, 3, 4, 5].map((levelNum) => {
       const found = src.find((l) => l.level === levelNum);
       return found || DEFAULT_FRANCHISE_LEVELS.find((d) => d.level === levelNum)!;
     });
-    setLevelDrafts(sixOnly);
+    setLevelDrafts(fiveOnly);
   }, [franchiseLevels]);
 
   const parsedPackageFee = useMemo(
@@ -86,7 +86,12 @@ export const AdminFranchiseManager: React.FC = () => {
     [packageFee],
   );
 
-  const totalSixLevelRatePct = useMemo(
+  const activeLevelsCount = useMemo(
+    () => levelDrafts.filter((lvl) => (Number(lvl.commissionRatePct) || 0) > 0).length,
+    [levelDrafts],
+  );
+
+  const totalFiveLevelRatePct = useMemo(
     () =>
       Math.round(
         levelDrafts.reduce((sum, lvl) => sum + (Number(lvl.commissionRatePct) || 0), 0) * 100,
@@ -94,7 +99,7 @@ export const AdminFranchiseManager: React.FC = () => {
     [levelDrafts],
   );
 
-  const totalSixLevelPoolInr = useMemo(
+  const totalFiveLevelPoolInr = useMemo(
     () =>
       levelDrafts.reduce(
         (sum, lvl) =>
@@ -125,7 +130,7 @@ export const AdminFranchiseManager: React.FC = () => {
 
   const handleResetDefaultLevels = () => {
     setLevelDrafts(DEFAULT_FRANCHISE_LEVELS.map((d) => ({ ...d })));
-    showToast('Default 6-level rates loaded. Click Save to publish.');
+    showToast('Default 5-level rates (6%, 4%, 3%, 2%, 1%) loaded. Click Save to publish.');
   };
 
   const activeStateGeo = useMemo(
@@ -267,12 +272,11 @@ export const AdminFranchiseManager: React.FC = () => {
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 shrink-0 text-[#B45309]" />
           <span>
-            <strong>Independent Franchise Model (Strictly 6 Levels Only):</strong> Franchise level rates
-            below are completely separate from the 10-Level Product &amp; Clinic MLM Plan.
+            <strong>Independent Franchise Model (5 Levels Only):</strong> Admin controls all 5 franchise levels, rates (%), titles, package fee, and district approvals separately from the 10-Level Product &amp; Clinic Plan.
           </span>
         </div>
         <span className="rounded-md bg-[#FEF3C7] px-2.5 py-1 font-mono text-[11px] font-bold text-[#92400E]">
-          6-LEVEL CAP ENFORCED
+          5-LEVEL ADMIN CONTROL
         </span>
       </div>
 
@@ -344,7 +348,7 @@ export const AdminFranchiseManager: React.FC = () => {
         </div>
       </form>
 
-      {/* 2. Dynamic Strictly 6-Level Franchise Referral Income Control */}
+      {/* 2. Dynamic 5-Level Franchise Referral Income Control */}
       <form
         onSubmit={handleSaveLevels}
         className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-5 space-y-4"
@@ -353,10 +357,10 @@ export const AdminFranchiseManager: React.FC = () => {
           <div>
             <h3 className="flex items-center gap-2 text-base font-semibold text-[#0F2417]">
               <Layers className="h-4 w-4 text-[#14532D]" />
-              Franchise Level Income Control (Strictly 6 Levels Only)
+              Franchise Level Income Control (5 Levels)
             </h3>
             <p className="text-xs text-[#43594A]">
-              Dynamically increase or decrease Level 1 to Level 6 commission rates (%). Updates live on the Franchise Portal, Earning Calculator, and Sponsor Payouts.
+              Full Admin control over Level 1 to Level 5 commission rates (%), tier names, and benefit notes (set 0% to pause a level). Updates live on the Franchise Portal and payouts.
             </p>
           </div>
 
@@ -368,32 +372,32 @@ export const AdminFranchiseManager: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2 text-xs font-semibold text-[#2E4B38] hover:bg-[#ECF2E8] disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Reset Defaults
+              Reset Defaults (6/4/3/2/1%)
             </button>
             <button
               type="submit"
               disabled={!isAdmin || savingLevels}
               className="rounded-lg bg-[#14532D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
             >
-              {savingLevels ? 'Saving...' : 'Save 6-Level Franchise Plan'}
+              {savingLevels ? 'Saving...' : 'Save 5-Level Franchise Plan'}
             </button>
           </div>
         </div>
 
-        {/* Live 6-Level Payout Pool Summary */}
+        {/* Live 5-Level Payout Pool Summary */}
         <div className="grid gap-3 rounded-xl border border-[#14532D]/20 bg-[#0A3D12] p-4 text-white sm:grid-cols-3">
           <div>
             <p className="text-[11px] uppercase tracking-wider text-[#A7F3D0]">Active Depth</p>
             <p className="mt-0.5 font-mono text-base font-bold text-[#FACC15]">
-              6 Levels Max (L1 – L6)
+              {activeLevelsCount} of 5 Levels Active (L1–L5)
             </p>
           </div>
           <div>
             <p className="text-[11px] uppercase tracking-wider text-[#A7F3D0]">
-              Total 6-Level Commission %
+              Total 5-Level Commission %
             </p>
             <p className="mt-0.5 font-mono text-base font-bold text-white">
-              {totalSixLevelRatePct}% of Setup Package
+              {totalFiveLevelRatePct}% of Setup Package
             </p>
           </div>
           <div>
@@ -401,7 +405,7 @@ export const AdminFranchiseManager: React.FC = () => {
               Total Pool Per Approved Centre
             </p>
             <p className="mt-0.5 font-mono text-base font-bold text-[#FACC15]">
-              {formatINR(totalSixLevelPoolInr)}{' '}
+              {formatINR(totalFiveLevelPoolInr)}{' '}
               <span className="text-[11px] font-normal text-[#D1FAE5]">
                 on {formatINR(parsedPackageFee)}
               </span>
@@ -411,18 +415,32 @@ export const AdminFranchiseManager: React.FC = () => {
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {levelDrafts.map((lvl) => {
-            const rupeePerFranchise = Math.round(
-              (parsedPackageFee * (Number(lvl.commissionRatePct) || 0)) / 100,
-            );
+            const rateNum = Number(lvl.commissionRatePct) || 0;
+            const rupeePerFranchise = Math.round((parsedPackageFee * rateNum) / 100);
+            const defaultRate = DEFAULT_FRANCHISE_LEVELS.find((d) => d.level === lvl.level)?.commissionRatePct ?? 1;
             return (
               <div
                 key={lvl.id}
                 className="flex flex-col justify-between rounded-xl border border-[#DCE6D6] bg-[#FCFDFA] p-3.5 space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="rounded-md bg-[#ECF2E8] px-2 py-0.5 font-mono text-xs font-bold text-[#14532D]">
-                    Level {lvl.level}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-md bg-[#ECF2E8] px-2 py-0.5 font-mono text-xs font-bold text-[#14532D]">
+                      Level {lvl.level}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!isAdmin}
+                      onClick={() => setLevelRateExact(lvl.level, rateNum > 0 ? 0 : defaultRate)}
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
+                        rateNum > 0
+                          ? 'bg-[#DCFCE7] text-[#166534] hover:bg-[#BBF7D0]'
+                          : 'bg-rose-100 text-rose-700 hover:bg-rose-200'
+                      }`}
+                    >
+                      {rateNum > 0 ? 'Active' : 'Paused'}
+                    </button>
+                  </div>
                   <span className="font-mono text-xs font-bold text-[#15803D]">
                     {formatINR(rupeePerFranchise)} / centre
                   </span>
@@ -504,9 +522,9 @@ export const AdminFranchiseManager: React.FC = () => {
                   <input
                     type="range"
                     min={0}
-                    max={25}
+                    max={50}
                     step={0.5}
-                    value={Math.min(25, Number(lvl.commissionRatePct) || 0)}
+                    value={Math.min(50, Number(lvl.commissionRatePct) || 0)}
                     onChange={(e) => setLevelRateExact(lvl.level, Number(e.target.value))}
                     className="w-full accent-[#14532D]"
                   />

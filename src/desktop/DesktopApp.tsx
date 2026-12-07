@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../core/AppContext';
 import { LANGUAGE_LABELS, SUPPORTED_LANGUAGES, t } from '../core/i18n';
+import { SandhyaBrandLockup } from '../components/SandhyaLogo';
 import { DesktopCheckoutDrawer } from './DesktopCheckoutDrawer';
 import { DesktopDashboard } from './DesktopDashboard';
 import { DesktopFranchise } from './DesktopFranchise';
@@ -60,16 +61,16 @@ export const DesktopApp: React.FC = () => {
       ) : (
         <div className="flex min-h-screen bg-[radial-gradient(ellipse_at_top,#F4F8EF_0%,#E9F0E4_62%,#E1EBD8_100%)] text-[#0F2417]">
           {/* Desktop Workspace Sidebar */}
-          <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col justify-between border-r border-[#195331] bg-[#0D361E] p-5 text-white">
+          <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col justify-between border-r border-[#346444] bg-sandhya-banner p-5 text-white">
             <div>
               <button
                 type="button"
                 onClick={() => setRoute('landing')}
-                className="font-display text-lg font-extrabold tracking-tight text-[#FACC15]"
+                className="text-left"
               >
-                SANDHYAHERBS
+                <SandhyaBrandLockup compact />
               </button>
-              <p className="mt-1 text-xs text-[#C6DBC0]">
+              <p className="mt-2.5 text-xs text-[#DCE7DD]">
                 {profile ? `${profile.displayName} · ${profile.memberCode}` : 'Partner Workspace'}
               </p>
 
@@ -163,7 +164,7 @@ export const DesktopApp: React.FC = () => {
           <div className="flex-1 min-w-0">
             <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#C7D7C0] bg-[#F3F7EE]/92 px-8 py-4 backdrop-blur-sm">
               <p className="text-sm font-medium text-[#43594A]">
-                <span className="font-display font-extrabold text-[#11581E]">SANDHYAHERBS</span>{' '}
+                <span className="font-brand font-black text-[#254D32]">SandhyaHerbs</span>{' '}
                 <span className="mx-1.5 text-[#9BB493]">/</span>{' '}
                 <span className="font-semibold text-[#0F2417] capitalize">{route}</span>
               </p>

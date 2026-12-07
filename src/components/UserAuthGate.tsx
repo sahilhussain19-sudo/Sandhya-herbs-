@@ -24,8 +24,7 @@ import {
 import { type RegisteredPartnerSummary, useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
 import { LANGUAGE_LABELS, SUPPORTED_LANGUAGES } from '../core/i18n';
-import { DEMO_GENEALOGY_SEED } from '../core/seedData';
-import { SandhyaBrandMark } from './SandhyaLogo';
+import { SandhyaBrandLockup } from './SandhyaLogo';
 
 interface UserAuthGateProps {
   onBrowseStore?: () => void;
@@ -81,12 +80,7 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
 
   const matchedSponsor = useMemo(() => {
     if (!normalizedCode) return null;
-    const pool = genealogyNodes.length > 0 ? genealogyNodes : DEMO_GENEALOGY_SEED;
-    return (
-      pool.find((n) => n.memberCode.toUpperCase() === normalizedCode) ||
-      DEMO_GENEALOGY_SEED.find((n) => n.memberCode.toUpperCase() === normalizedCode) ||
-      null
-    );
+    return genealogyNodes.find((n) => n.memberCode.toUpperCase() === normalizedCode) || null;
   }, [genealogyNodes, normalizedCode]);
 
   const isHi = language === 'hi';
@@ -212,27 +206,16 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
 
   return (
     <div className="min-h-screen bg-[#F5F7F2] text-[#0F2417]">
-      {/* Clean Sticky Top Header */}
-      <header className="sticky top-0 z-30 border-b border-[#DCE5D5] bg-[#FCFDFA]/95 backdrop-blur-md">
+      {/* Clean Sticky Top Brand Header */}
+      <header className="sticky top-0 z-30 border-b border-[#346444] bg-sandhya-banner text-[#DCE7DD]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <SandhyaBrandMark className="h-9 w-9 shrink-0" />
-            <div className="min-w-0">
-              <p className="truncate font-display text-base font-bold tracking-tight sm:text-lg">
-                <span className="text-[#145A1A]">Sandhya</span>{' '}
-                <span className="text-[#4E2A14]">Herbs</span>
-              </p>
-              <p className="truncate text-[11px] font-medium text-[#4B5563]">
-                {isHi ? 'आयुर्वेद · फिजियोथेरेपी · पार्टनर पोर्टल' : 'Ayurveda · Physiotherapy · Partner Portal'}
-              </p>
-            </div>
-          </div>
+          <SandhyaBrandLockup compact />
 
           <div className="flex items-center gap-2 shrink-0">
             <div
               role="group"
               aria-label="Language selector"
-              className="grid grid-cols-2 gap-0.5 rounded-xl bg-[#EEF3E8] p-1"
+              className="grid grid-cols-2 gap-0.5 rounded-xl bg-[#193723] p-1"
             >
               {SUPPORTED_LANGUAGES.map((code) => (
                 <button
@@ -240,7 +223,7 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
                   type="button"
                   onClick={() => setLanguage(code)}
                   className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold transition-colors ${
-                    language === code ? 'bg-[#145A1A] text-white' : 'text-[#374151] hover:text-[#0F2417]'
+                    language === code ? 'bg-[#D8A473] text-[#173420]' : 'text-[#DCE7DD] hover:text-white'
                   }`}
                 >
                   {LANGUAGE_LABELS[code]}
@@ -252,9 +235,9 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
               <button
                 type="button"
                 onClick={onBrowseStore}
-                className="hidden sm:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3.5 text-xs font-semibold text-[#145A1A] hover:bg-[#E9F0E4] transition-colors"
+                className="hidden sm:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-xs font-semibold text-white hover:bg-white/20 transition-colors"
               >
-                <Store className="h-4 w-4" />
+                <Store className="h-4 w-4 text-[#D8A473]" />
                 {isHi ? 'क्लिनिक और स्टोर देखें' : 'Browse Clinic & Store'}
               </button>
             )}
@@ -331,7 +314,7 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
                           autoComplete="username"
                           value={loginIdentifier}
                           onChange={(e) => setLoginIdentifier(e.target.value)}
-                          placeholder={isHi ? 'जैसे 9876543210 या KC-1001' : 'e.g. 9876543210 or KC-1001'}
+                          placeholder={isHi ? 'जैसे 9876543210 या Partner ID' : 'e.g. 9876543210 or Partner ID'}
                           className="h-12 w-full rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] pl-11 pr-4 text-base text-[#111827] placeholder:text-[#7A8C7F] focus:border-[#145A1A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#145A1A]/15 sm:text-sm"
                         />
                       </div>
@@ -683,7 +666,7 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
                                   type="text"
                                   value={sponsorCode}
                                   onChange={(e) => setSponsorCode(e.target.value.toUpperCase())}
-                                  placeholder="e.g. KC-1001"
+                                  placeholder={isHi ? 'वैकल्पिक पार्टनर कोड' : 'Optional partner code'}
                                   className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 font-mono text-sm uppercase text-[#111827] focus:border-[#145A1A] focus:outline-none"
                                 />
                               </div>

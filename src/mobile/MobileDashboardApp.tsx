@@ -15,7 +15,6 @@ import {
   ShoppingBag,
   Upload,
   UserCheck,
-  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -549,7 +548,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
               Direct Referrals ({genealogyNodes.filter((n) => n.sponsorUid === profile.uid).length})
             </span>
             <span className="text-[#43594A]">
-              Sponsor: <strong className="font-mono text-[#14532D]">{profile.sponsorCode || 'KC-1001'}</strong>
+              Sponsor: <strong className="font-mono text-[#14532D]">{profile.sponsorCode || 'Direct'}</strong>
             </span>
           </div>
           {genealogyNodes.filter((n) => n.sponsorUid === profile.uid).length === 0 ? (
@@ -583,7 +582,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
 
       <PartnerRegistrationCard compact />
 
-      {/* Account Menu: 10-Level MLM Chart & Demo Referrals */}
+      {/* Account Menu: 10-Level MLM Chart & Network Tree */}
       {(onOpenMlmPlan || onOpenTree) && (
         <section className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] px-4 py-2">
           <div className="divide-y divide-[#DCE6D6]">
@@ -601,27 +600,6 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                     <p className="truncate text-xs font-bold text-[#0F2417]">{t(language, 'openMlmPlan')}</p>
                     <p className="truncate text-[11px] text-[#43594A]">
                       Full ₹ payout breakdown across Levels 1–10
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[#43594A]" />
-              </button>
-            )}
-
-            {onOpenMlmPlan && (
-              <button
-                type="button"
-                onClick={onOpenMlmPlan}
-                className="flex min-h-[58px] w-full items-center justify-between gap-3 py-2 text-left active:opacity-75"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E9F0E4] text-[#14532D]">
-                    <Users className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-[#0F2417]">{t(language, 'demoReferralsTitle')}</p>
-                    <p className="truncate text-[11px] text-[#43594A]">
-                      Live example orders &amp; team income simulator
                     </p>
                   </div>
                 </div>

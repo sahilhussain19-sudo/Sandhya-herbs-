@@ -1248,7 +1248,7 @@ export const MobileAdminApp: React.FC = () => {
               <div>
                 <h3 className="text-sm font-bold text-[#0F2417]">10-Level MLM Rates (%)</h3>
                 <p className="text-[10.5px] text-[#43594A]">
-                  Product/Clinic MLM only (separate from 6-Level Franchise).
+                  Product/Clinic MLM only (separate from 5-Level Franchise).
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
@@ -1257,7 +1257,7 @@ export const MobileAdminApp: React.FC = () => {
                   onClick={() => setTab('franchise')}
                   className="h-9 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 text-[11px] font-semibold text-[#14532D]"
                 >
-                  6-Level Franchise
+                  5-Level Franchise
                 </button>
                 <button
                   type="button"

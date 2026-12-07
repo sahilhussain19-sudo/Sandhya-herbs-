@@ -175,10 +175,10 @@ export const PackageDepositModal: React.FC = () => {
     >
       <div className="relative flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#C7D7C0] bg-[#FCFDFA] shadow-2xl sm:rounded-3xl">
         {/* Top Forest Green Header */}
-        <div className="bg-[#0B311A] px-5 py-4 text-white">
+        <div className="bg-sandhya-banner px-5 py-4 text-white">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <SandhyaBrandMark className="h-8 w-8 shrink-0" />
+              <SandhyaBrandMark className="h-9 w-9 shrink-0" />
               <div className="min-w-0">
                 <h2
                   id="package-deposit-modal-title"

@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Award,
   Building2,
-  Calculator,
   CheckCircle2,
   ClipboardCheck,
   Copy,
@@ -48,6 +47,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
     franchiseDistricts,
     franchiseLevels,
     franchiseInquiries,
+    commissions,
     openAuthModal,
     submitFranchiseInquiry,
     getReferralLink,
@@ -61,28 +61,20 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
 
   const activeLevels = useMemo(() => {
     const list = franchiseLevels.length > 0 ? franchiseLevels : DEFAULT_FRANCHISE_LEVELS;
-    return [...list].filter((l) => l.level >= 1 && l.level <= 6).sort((a, b) => a.level - b.level);
+    return [...list].filter((l) => l.level >= 1 && l.level <= 5).sort((a, b) => a.level - b.level);
   }, [franchiseLevels]);
 
   const [selectedStateCode, setSelectedStateCode] = useState<string>('JH');
   const [selectedDistrictId, setSelectedDistrictId] = useState<string | null>('jh-dhanbad');
 
-  // Calculator state
-  const [calcPackageFee, setCalcPackageFee] = useState<number>(packageFee);
-  const [calcReferralsPerLevel, setCalcReferralsPerLevel] = useState<number>(2);
-
-  React.useEffect(() => {
-    setCalcPackageFee(packageFee);
-  }, [packageFee]);
-
-  const totalSixLevelRatePct = useMemo(
+  const totalFiveLevelRatePct = useMemo(
     () =>
       Math.round(
         activeLevels.reduce((sum, lvl) => sum + (Number(lvl.commissionRatePct) || 0), 0) * 100,
       ) / 100,
     [activeLevels],
   );
-  const totalSixLevelPerCentreInr = useMemo(
+  const totalFiveLevelPerCentreInr = useMemo(
     () =>
       activeLevels.reduce(
         (sum, lvl) => sum + Math.round((packageFee * (Number(lvl.commissionRatePct) || 0)) / 100),
@@ -91,11 +83,23 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
     [activeLevels, packageFee],
   );
 
+  const realFranchiseCommissions = useMemo(
+    () =>
+      commissions.filter(
+        (c) => c.id.startsWith('com-fr-') || c.description.startsWith('Franchise Level'),
+      ),
+    [commissions],
+  );
+  const totalRealFranchiseEarned = useMemo(
+    () => realFranchiseCommissions.reduce((sum, c) => sum + (Number(c.amount) || 0), 0),
+    [realFranchiseCommissions],
+  );
+
   // Application form state
   const [appName, setAppName] = useState(profile?.displayName || '');
   const [appPhone, setAppPhone] = useState(profile?.phone || '');
   const [appDistrict, setAppDistrict] = useState('Ranchi');
-  const [appSponsor, setAppSponsor] = useState(profile?.memberCode || 'KC-1001');
+  const [appSponsor, setAppSponsor] = useState(profile?.memberCode || '');
   const [appNotes, setAppNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -158,20 +162,12 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
 
   const handleCopyFranchiseInvite = async () => {
     const link = getReferralLink(profile?.memberCode);
+    const codePart = profile?.memberCode ? ` with my code ${profile.memberCode}` : '';
     await copyToClipboard(
-      `Open a Sandhya Herbs Physiotherapy & Ayurveda Franchise in your district and earn across 6 levels in ₹ Rupees! Join with my code ${profile?.memberCode || 'KC-1001'}: ${link}`,
+      `Open a SandhyaHerbs Physiotherapy & Ayurveda Franchise in your district and earn across 5 levels in ₹ Rupees! Join${codePart}: ${link}`,
     );
     showToast('Franchise referral link copied.');
   };
-
-  const totalSixLevelSampleEarnings = useMemo(
-    () =>
-      activeLevels.reduce(
-        (sum, lvl) => sum + Math.round((calcPackageFee * lvl.commissionRatePct) / 100) * calcReferralsPerLevel,
-        0,
-      ),
-    [activeLevels, calcPackageFee, calcReferralsPerLevel],
-  );
 
   return (
     <div className="min-h-screen bg-[#FAFBF8] text-[#111827]">
@@ -187,8 +183,8 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to Clinic
             </button>
-            <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
-              <span className="text-[#145A1A]">Sandhya Herbs</span>{' '}
+            <span className="font-brand text-lg font-black tracking-tight whitespace-nowrap shrink-0">
+              <span className="text-[#254D32]">SandhyaHerbs</span>{' '}
               <span className="text-[#4E2A14]">Franchise Portal</span>
             </span>
           </div>
@@ -219,7 +215,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
             <div>
               <p className="inline-flex items-center gap-1.5 rounded-md border border-[#EAB308]/50 bg-[#FEFCE8] px-2.5 py-1 text-[11px] font-bold text-[#854D0E]">
                 <Building2 className="h-3.5 w-3.5" />
-                Separate Franchise Model · Strictly 6-Level ₹ Income
+                Separate Franchise Model · Strictly 5-Level ₹ Income
               </p>
 
               <h1
@@ -230,7 +226,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
               </h1>
 
               <p className="mt-3 text-sm leading-relaxed text-[#374151]">
-                Complete clinic exterior outlook, equipment blueprint, exclusive district rights, and a dedicated 6-level direct Rupee referral structure for sponsors.
+                Complete clinic exterior outlook, equipment blueprint, exclusive district rights, and a dedicated 5-level direct Rupee referral structure for sponsors.
               </p>
             </div>
 
@@ -361,20 +357,20 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
           </div>
         </section>
 
-        {/* SECTION 3: FRANCHISE REFERRAL BENEFITS — STRICTLY 6 LEVELS ONLY */}
+        {/* SECTION 3: FRANCHISE REFERRAL BENEFITS — STRICTLY 5 LEVELS ONLY */}
         <section className="rounded-3xl border border-[#C7D7C0] bg-[#F3F8EE] p-6 lg:p-8">
           <div className="grid gap-8 lg:grid-cols-12">
             <div className="space-y-4 lg:col-span-7">
               <div>
                 <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#145A1A]">
                   <Layers className="h-4 w-4" />
-                  02 · Franchise Sponsor Benefits (Strictly 6 Levels Only)
+                  02 · Franchise Sponsor Benefits (Strictly 5 Levels Only)
                 </p>
                 <h2 className="mt-1 font-display text-2xl font-bold text-[#111827]">
-                  Franchise Referral Income — Strictly 6 Levels Only
+                  Franchise Referral Income — Strictly 5 Levels Only
                 </h2>
                 <p className="mt-1.5 text-xs text-[#374151]">
-                  Separate from the 10-level product plan. Franchise sponsorship pays high-value direct Rupee (₹) commission strictly up to Level 6 with zero point-value complexity.
+                  Separate from the 10-level product plan. Franchise sponsorship pays direct Rupee (₹) commission across 5 Admin-controlled levels on approved franchise onboarding.
                 </p>
               </div>
 
@@ -418,13 +414,13 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
                   </tbody>
                   <tfoot>
                     <tr className="border-t border-[#C7D7C0] bg-[#ECF2E8] font-bold text-[#0F2417]">
-                      <td className="px-4 py-3 font-mono text-[#145A1A]">L1–L6 Total</td>
-                      <td className="px-4 py-3 text-xs">Combined 6-Level Franchise Payout Pool</td>
+                      <td className="px-4 py-3 font-mono text-[#145A1A]">L1–L5 Total</td>
+                      <td className="px-4 py-3 text-xs">Combined 5-Level Franchise Payout Pool</td>
                       <td className="px-4 py-3 text-right font-mono text-[#15803D]">
-                        {totalSixLevelRatePct}%
+                        {totalFiveLevelRatePct}%
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-[#145A1A]">
-                        {formatINR(totalSixLevelPerCentreInr)}
+                        {formatINR(totalFiveLevelPerCentreInr)}
                       </td>
                     </tr>
                   </tfoot>
@@ -432,80 +428,100 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
               </div>
             </div>
 
-            {/* Right: 6-Level Franchise Rupee Income Calculator */}
+            {/* Right: Real Database Franchise Overview & Actual Earned Commissions */}
             <div className="flex flex-col justify-between rounded-2xl border border-[#145A1A]/25 bg-[#0A3D12] p-6 text-white lg:col-span-5">
               <div className="space-y-4">
                 <div className="flex items-center gap-2 text-[#FACC15]">
-                  <Calculator className="h-5 w-5" />
+                  <ShieldCheck className="h-5 w-5" />
                   <h3 className="font-display text-base font-bold">
-                    6-Level Franchise Earning Calculator
+                    Live Franchise Payout Ledger
                   </h3>
                 </div>
                 <p className="text-xs text-[#D1FAE5]">
-                  Calculate direct ₹ payouts when you and your network help launch district physiotherapy centres across 6 levels.
+                  Real rates and verified payouts only — all 5 level percentages and approvals are controlled directly by Admin.
                 </p>
 
-                <div className="space-y-3 rounded-xl bg-[#0D4A18] p-4">
+                <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#0D4A18] p-4">
                   <div>
-                    <label className="flex justify-between text-xs font-medium text-[#ECFDF5]">
-                      <span>Franchise Setup Fee</span>
-                      <span className="font-mono font-bold text-[#FACC15]">
-                        {formatINR(calcPackageFee)}
-                      </span>
-                    </label>
-                    <input
-                      type="range"
-                      min={200000}
-                      max={1500000}
-                      step={50000}
-                      value={calcPackageFee}
-                      onChange={(e) => setCalcPackageFee(Number(e.target.value))}
-                      className="mt-2 w-full accent-[#FACC15]"
-                    />
+                    <p className="text-[10.5px] uppercase tracking-wider text-[#A7F3D0]">
+                      Setup Package
+                    </p>
+                    <p className="mt-0.5 font-mono text-base font-bold text-[#FACC15]">
+                      {formatINR(packageFee)}
+                    </p>
                   </div>
-
                   <div>
-                    <label className="flex justify-between text-xs font-medium text-[#ECFDF5]">
-                      <span>Centres Referred Per Level</span>
-                      <span className="font-mono font-bold text-[#FACC15]">
-                        {calcReferralsPerLevel} Centre(s)
-                      </span>
-                    </label>
-                    <input
-                      type="range"
-                      min={1}
-                      max={10}
-                      step={1}
-                      value={calcReferralsPerLevel}
-                      onChange={(e) => setCalcReferralsPerLevel(Number(e.target.value))}
-                      className="mt-2 w-full accent-[#FACC15]"
-                    />
+                    <p className="text-[10.5px] uppercase tracking-wider text-[#A7F3D0]">
+                      5-Level Pool Rate
+                    </p>
+                    <p className="mt-0.5 font-mono text-base font-bold text-white">
+                      {totalFiveLevelRatePct}% ({formatINR(totalFiveLevelPerCentreInr)})
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] uppercase tracking-wider text-[#A7F3D0]">
+                      Outlets Booked
+                    </p>
+                    <p className="mt-0.5 font-mono text-sm font-bold text-white">
+                      {totalOpenCentres} Active
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] uppercase tracking-wider text-[#A7F3D0]">
+                      Vacant Districts
+                    </p>
+                    <p className="mt-0.5 font-mono text-sm font-bold text-[#FACC15]">
+                      {totalVacantDistricts} Open
+                    </p>
                   </div>
                 </div>
 
-                <div className="space-y-1.5 text-xs">
-                  {activeLevels.map((lvl) => {
-                    const earn =
-                      Math.round((calcPackageFee * lvl.commissionRatePct) / 100) *
-                      calcReferralsPerLevel;
-                    return (
-                      <div key={lvl.id} className="flex items-center justify-between text-[#E6F4EA]">
-                        <span>
-                          Level {lvl.level} ({lvl.commissionRatePct}% × {calcReferralsPerLevel})
-                        </span>
-                        <span className="font-mono font-bold text-white">{formatINR(earn)}</span>
+                {authUser ? (
+                  <div className="space-y-2 rounded-xl bg-[#072B0D] p-4">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[#A7F3D0]">Your Franchise Payouts</span>
+                      <span className="font-mono text-sm font-bold text-[#FACC15]">
+                        {formatINR(totalRealFranchiseEarned)}
+                      </span>
+                    </div>
+                    {realFranchiseCommissions.length === 0 ? (
+                      <p className="text-[11px] text-[#D1FAE5]/85">
+                        No approved franchise referral commissions credited yet. Real ₹ commissions appear here once Admin approves a franchise linked to your sponsor code.
+                      </p>
+                    ) : (
+                      <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
+                        {realFranchiseCommissions.slice(0, 6).map((c) => (
+                          <div
+                            key={c.id}
+                            className="flex items-center justify-between gap-2 rounded-lg bg-[#0D4A18] px-2.5 py-1.5"
+                          >
+                            <span className="truncate text-[#ECFDF5]">{c.description}</span>
+                            <span className="font-mono font-bold text-[#FACC15] shrink-0">
+                              +{formatINR(c.amount)}
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                    );
-                  })}
-                </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-[#072B0D] p-4 space-y-2">
+                    <p className="text-xs font-semibold text-[#FACC15]">
+                      Track Your Verified Franchise Commissions
+                    </p>
+                    <p className="text-[11px] text-[#D1FAE5]/90">
+                      Sign in to view your submitted district applications and real 5-level commissions credited on Admin approval.
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="mt-5 border-t border-white/20 pt-4">
                 <p className="text-[11px] uppercase tracking-wider text-[#A7F3D0]">
-                  Total 6-Level Referral Payout
+                  {authUser ? 'Real Credited Franchise Income' : '5-Level Pool Per Approved Centre'}
                 </p>
                 <p className="mt-1 font-mono text-2xl font-bold text-[#FACC15]">
-                  {formatINR(totalSixLevelSampleEarnings)}
+                  {authUser ? formatINR(totalRealFranchiseEarned) : formatINR(totalFiveLevelPerCentreInr)}
                 </p>
               </div>
             </div>
@@ -596,7 +612,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
                   Sign In to Submit District Franchise Application
                 </h3>
                 <p className="mt-1 max-w-md text-xs text-[#4B5563]">
-                  Quick Google sign-in links your application to your account and tracks Admin approval updates &amp; 6-level sponsor attribution.
+                  Quick sign-in links your application to your account and tracks Admin approval updates &amp; 5-level sponsor attribution.
                 </p>
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                   <button
@@ -627,21 +643,21 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
                     required
                     value={appName}
                     onChange={(e) => setAppName(e.target.value)}
-                    placeholder="e.g. Dr. Rajesh Kumar"
+                    placeholder="Enter applicant full name"
                     className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 text-xs font-medium text-[#111827]"
                   />
                 </div>
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#374151]">
-                    Mobile / WhatsApp Number
+                    Mobile Number
                   </label>
                   <input
                     type="tel"
                     required
                     value={appPhone}
                     onChange={(e) => setAppPhone(e.target.value)}
-                    placeholder="e.g. 9876543210"
+                    placeholder="10-digit mobile number"
                     className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 font-mono text-xs text-[#111827]"
                   />
                 </div>
@@ -673,7 +689,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
                     list="desktop-franchise-district-list"
                     value={appDistrict}
                     onChange={(e) => setAppDistrict(e.target.value)}
-                    placeholder="e.g. Prayagraj"
+                    placeholder="Select or type district"
                     className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 text-xs font-medium text-[#111827]"
                   />
                   <datalist id="desktop-franchise-district-list">
@@ -685,13 +701,13 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#374151]">
-                    Sponsor / Introducer Code (For 6-Level Benefit)
+                    Sponsor / Introducer Code (For 5-Level Benefit)
                   </label>
                   <input
                     type="text"
                     value={appSponsor}
                     onChange={(e) => setAppSponsor(e.target.value.toUpperCase())}
-                    placeholder="e.g. KC-1001"
+                    placeholder="Optional partner code"
                     className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 font-mono text-xs font-bold text-[#145A1A]"
                   />
                 </div>
@@ -704,7 +720,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
                     type="text"
                     value={appNotes}
                     onChange={(e) => setAppNotes(e.target.value)}
-                    placeholder="e.g. 600 sq ft ground floor space ready"
+                    placeholder="Optional clinic space details"
                     className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 text-xs text-[#111827]"
                   />
                 </div>
@@ -718,7 +734,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
                 {submittedOk && (
                   <p className="sm:col-span-2 flex items-center gap-2 rounded-xl bg-[#DCFCE7] px-3 py-2.5 text-xs font-semibold text-[#166534]">
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    Application sent to Sandhya Herbs Admin for district verification!
+                    Application sent to SandhyaHerbs Admin for district verification!
                   </p>
                 )}
 

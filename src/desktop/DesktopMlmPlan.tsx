@@ -7,18 +7,16 @@ import {
   Layers,
   MessageSquareShare,
   ShieldCheck,
-  Users,
-  Wallet,
 } from 'lucide-react';
 import { useApp } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import {
+  computeRealLevelStats,
   countMemberDirects,
   getOpenLevelsSummary,
   isLevelUnlockedForDirects,
 } from '../core/mlmUnlockRules';
-import { DEMO_REFERRAL_EXAMPLES } from '../core/seedData';
 
 interface DesktopMlmPlanProps {
   onBackToAccount: () => void;
@@ -32,6 +30,7 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
     systemConfig,
     mlmLevels,
     genealogyNodes,
+    commissions,
     rankRewards,
     language,
     getReferralLink,
@@ -39,11 +38,9 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
     openAuthModal,
   } = useApp();
 
-  const [teamMultiplier, setTeamMultiplier] = useState<2 | 3 | 5>(3);
-  const [avgOrderAmount, setAvgOrderAmount] = useState<1500 | 2000 | 3000>(2000);
   const [copiedType, setCopiedType] = useState<'link' | 'invite' | null>(null);
 
-  const referralCode = profile?.memberCode || 'KC-1001';
+  const referralCode = profile?.memberCode || '';
   const referralUrl = getReferralLink(referralCode);
   const myDirectCount = useMemo(
     () => countMemberDirects(profile?.uid, genealogyNodes),
@@ -54,38 +51,29 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
     [mlmLevels, myDirectCount],
   );
 
-  const calculatedLevels = useMemo(() => {
-    return mlmLevels.map((tier) => {
-      const teamCount = Math.pow(teamMultiplier, tier.level);
-      const perOrderRupees = Math.round((avgOrderAmount * tier.commissionRatePct) / 100);
-      const projectedIncome = teamCount * perOrderRupees;
-      return {
-        ...tier,
-        teamCount,
-        perOrderRupees,
-        projectedIncome,
-      };
-    });
-  }, [avgOrderAmount, mlmLevels, teamMultiplier]);
+  const realLevels = useMemo(
+    () => computeRealLevelStats(profile?.uid, mlmLevels, genealogyNodes, commissions),
+    [commissions, genealogyNodes, mlmLevels, profile?.uid],
+  );
 
   const activeRanks = useMemo(
     () => rankRewards.filter((r) => r.active !== false),
     [rankRewards],
   );
 
-  const totalProjectedIncome = useMemo(
-    () => calculatedLevels.reduce((sum, row) => sum + row.projectedIncome, 0),
-    [calculatedLevels],
+  const totalRealIncome = useMemo(
+    () => realLevels.reduce((sum, row) => sum + row.earnedInr, 0),
+    [realLevels],
   );
 
   const totalTeamMembers = useMemo(
-    () => calculatedLevels.reduce((sum, row) => sum + row.teamCount, 0),
-    [calculatedLevels],
+    () => realLevels.reduce((sum, row) => sum + row.membersCount, 0),
+    [realLevels],
   );
 
-  const totalDemoEarnings = useMemo(
-    () => DEMO_REFERRAL_EXAMPLES.reduce((sum, ex) => sum + ex.yourDirectCommission, 0),
-    [],
+  const totalTeamSales = useMemo(
+    () => realLevels.reduce((sum, row) => sum + row.levelSales, 0),
+    [realLevels],
   );
 
   const handleCopyLink = async () => {
@@ -160,36 +148,42 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
             <p className="mt-1 text-xs text-[#43594A]">
               {authUser && profile
                 ? `Share this link with friends or clinic patients. Anyone joining with your link automatically connects under Partner ID ${profile.memberCode}.`
-                : 'Sign in with Google to activate your unique referral link, or preview how the partner referral link works below.'}
+                : 'Sign in or create an account to activate your personal Partner ID and referral link.'}
             </p>
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-              <div className="flex-1 truncate rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-3.5 py-2.5 font-mono text-xs text-[#145A1A]">
-                {referralUrl}
+            {referralCode && (
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="flex-1 truncate rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-3.5 py-2.5 font-mono text-xs text-[#145A1A]">
+                  {referralUrl}
+                </div>
+                <span className="font-mono text-xs font-semibold text-[#0F2417] whitespace-nowrap shrink-0">
+                  Code: {referralCode}
+                </span>
               </div>
-              <span className="font-mono text-xs font-semibold text-[#0F2417] whitespace-nowrap shrink-0">
-                Code: {referralCode}
-              </span>
-            </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#145A1A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0E4413] transition-colors whitespace-nowrap shrink-0"
-            >
-              {copiedType === 'link' ? <Check className="h-4 w-4 text-[#FACC15]" /> : <Copy className="h-4 w-4 text-[#FACC15]" />}
-              {copiedType === 'link' ? 'Copied Link' : t(language, 'copyReferralLink')}
-            </button>
+            {referralCode && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#145A1A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0E4413] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {copiedType === 'link' ? <Check className="h-4 w-4 text-[#FACC15]" /> : <Copy className="h-4 w-4 text-[#FACC15]" />}
+                  {copiedType === 'link' ? 'Copied Link' : t(language, 'copyReferralLink')}
+                </button>
 
-            <button
-              type="button"
-              onClick={handleCopyInvite}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-4 py-2.5 text-xs font-semibold text-[#0F2417] hover:bg-[#E9F0E4] transition-colors whitespace-nowrap shrink-0"
-            >
-              {copiedType === 'invite' ? <Check className="h-4 w-4 text-[#145A1A]" /> : <MessageSquareShare className="h-4 w-4 text-[#145A1A]" />}
-              {copiedType === 'invite' ? 'Copied Invite' : t(language, 'copyInviteText')}
-            </button>
+                <button
+                  type="button"
+                  onClick={handleCopyInvite}
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-4 py-2.5 text-xs font-semibold text-[#0F2417] hover:bg-[#E9F0E4] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {copiedType === 'invite' ? <Check className="h-4 w-4 text-[#145A1A]" /> : <MessageSquareShare className="h-4 w-4 text-[#145A1A]" />}
+                  {copiedType === 'invite' ? 'Copied Invite' : t(language, 'copyInviteText')}
+                </button>
+              </>
+            )}
 
             {!authUser && (
               <>
@@ -220,14 +214,14 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
           <p className="font-mono text-xs font-semibold text-[#145A1A]">01. Join Free</p>
           <h3 className="mt-1.5 text-sm font-semibold text-[#0F2417]">Get Your KC Partner Code</h3>
           <p className="mt-1 text-xs leading-relaxed text-[#43594A]">
-            Sign in with Google to receive your unique KC member ID and instant referral URL.
+            Register to receive your unique Partner ID and instant referral link.
           </p>
         </div>
         <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-5">
           <p className="font-mono text-xs font-semibold text-[#145A1A]">02. Share &amp; Refer</p>
           <h3 className="mt-1.5 text-sm font-semibold text-[#0F2417]">Invite Patients &amp; Buyers</h3>
           <p className="mt-1 text-xs leading-relaxed text-[#43594A]">
-            Refer people who need physiotherapy sessions, TENS devices, belts, or herbal balms.
+            Refer people who need physiotherapy sessions, Joint Care Kits, Relief Oil, or Gond Siyaah Row.
           </p>
         </div>
         <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-5">
@@ -246,52 +240,31 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
         </div>
       </section>
 
-      {/* Interactive 10-Level Income Chart */}
+      {/* Real 10-Level Income Chart */}
       <section className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
         <div className="flex flex-col gap-4 border-b border-[#DCE6D6] pb-5 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="flex items-center gap-2 text-[#0F2417]">
               <Layers className="h-4 w-4 text-[#145A1A]" />
-              <h2 className="text-base font-semibold">10-Level Income Chart &amp; Duplication Simulator</h2>
+              <h2 className="text-base font-semibold">10-Level Real Income &amp; Team Ledger</h2>
             </div>
             <p className="mt-1 text-xs text-[#43594A]">
-              Adjust referrals per partner and average order size (₹) to see projected earnings across all 10 levels.
+              Live breakdown of your actual registered team members, verified level sales, and real Rupee (₹) commission credited across Levels 1 to 10.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1 rounded-lg bg-[#E9F0E4] p-1">
-              {([2, 3, 5] as const).map((mult) => (
-                <button
-                  key={mult}
-                  type="button"
-                  onClick={() => setTeamMultiplier(mult)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    teamMultiplier === mult
-                      ? 'bg-[#145A1A] text-white'
-                      : 'text-[#2E4B38] hover:text-[#0F2417]'
-                  }`}
-                >
-                  {mult}× Referrals
-                </button>
-              ))}
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="rounded-lg border border-[#C7D7C0] bg-[#E9F0E4] px-3.5 py-2">
+              <span className="block text-[10px] text-[#43594A]">Team (L1–L10)</span>
+              <span className="font-mono text-sm font-bold text-[#0F2417] tabular-nums">
+                {totalTeamMembers.toLocaleString('en-IN')} members
+              </span>
             </div>
-
-            <div className="flex items-center gap-1 rounded-lg bg-[#E9F0E4] p-1">
-              {([1500, 2000, 3000] as const).map((ord) => (
-                <button
-                  key={ord}
-                  type="button"
-                  onClick={() => setAvgOrderAmount(ord)}
-                  className={`rounded-md px-3 py-1.5 font-mono text-xs font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-                    avgOrderAmount === ord
-                      ? 'bg-[#0A3D12] text-[#FACC15]'
-                      : 'text-[#2E4B38] hover:text-[#0F2417]'
-                  }`}
-                >
-                  Avg {formatINR(ord)}
-                </button>
-              ))}
+            <div className="rounded-lg border border-[#C7D7C0] bg-[#E9F0E4] px-3.5 py-2">
+              <span className="block text-[10px] text-[#43594A]">Total Real Level Income</span>
+              <span className="font-mono text-sm font-bold text-[#145A1A] tabular-nums">
+                {formatINR(totalRealIncome)}
+              </span>
             </div>
           </div>
         </div>
@@ -321,15 +294,15 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
               <tr className="border-b border-[#C7D7C0] text-xs text-[#43594A]">
                 <th className="py-2.5 font-medium">Level</th>
                 <th className="py-2.5 font-medium">Partner Tier</th>
-                <th className="py-2.5 text-right font-medium">Direct %</th>
-                <th className="py-2.5 text-right font-medium">Per Order (₹)</th>
-                <th className="py-2.5 text-right font-medium">Team ({teamMultiplier}×)</th>
-                <th className="py-2.5 text-right font-medium">Level Income (₹)</th>
+                <th className="py-2.5 text-right font-medium">Commission Rate</th>
+                <th className="py-2.5 text-right font-medium">Team Members</th>
+                <th className="py-2.5 text-right font-medium">Level Sales (₹)</th>
+                <th className="py-2.5 text-right font-medium">Real Income (₹)</th>
                 <th className="py-2.5 pl-6 font-medium">Directs Needed &amp; Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#DCE6D6]">
-              {calculatedLevels.map((row) => {
+              {realLevels.map((row) => {
                 const reqDirects = Math.max(0, Number(row.requiredDirects ?? 0));
                 const isOpen = authUser ? isLevelUnlockedForDirects(row, myDirectCount) : reqDirects === 0;
                 return (
@@ -343,14 +316,14 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
                     <td className="py-3 text-right font-mono text-xs text-[#2E4B38] tabular-nums">
                       {row.commissionRatePct}%
                     </td>
-                    <td className="py-3 text-right font-mono text-xs font-semibold text-[#0F2417] tabular-nums">
-                      {formatINR(row.perOrderRupees)}
+                    <td className="py-3 text-right font-mono text-xs text-[#0F2417] tabular-nums">
+                      {row.membersCount.toLocaleString('en-IN')}
                     </td>
                     <td className="py-3 text-right font-mono text-xs text-[#43594A] tabular-nums">
-                      {row.teamCount.toLocaleString('en-IN')}
+                      {formatINR(row.levelSales)}
                     </td>
                     <td className="py-3 text-right font-mono text-xs font-bold text-[#166534] tabular-nums">
-                      {formatINR(row.projectedIncome)}
+                      {formatINR(row.earnedInr)}
                     </td>
                     <td className="py-3 pl-6 text-xs text-[#43594A]">
                       <div className="flex flex-wrap items-center gap-2">
@@ -372,80 +345,21 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-[#C7D7C0] bg-[#E9F0E4]/75 font-semibold">
-                <td colSpan={4} className="py-3 pl-2 text-xs text-[#0F2417]">
-                  Total 10-Level Projection ({teamMultiplier}× network · {formatINR(avgOrderAmount)} avg order)
+                <td colSpan={3} className="py-3 pl-2 text-xs text-[#0F2417]">
+                  Total 10-Level Actual Summary
                 </td>
                 <td className="py-3 text-right font-mono text-xs text-[#0F2417] tabular-nums">
                   {totalTeamMembers.toLocaleString('en-IN')} members
                 </td>
-                <td className="py-3 text-right font-mono text-sm font-bold text-[#145A1A] tabular-nums">
-                  {formatINR(totalProjectedIncome)}
+                <td className="py-3 text-right font-mono text-xs text-[#0F2417] tabular-nums">
+                  {formatINR(totalTeamSales)}
                 </td>
-                <td className="py-3 pl-6 text-xs text-[#43594A]">Direct ₹ payout calculation</td>
+                <td className="py-3 text-right font-mono text-sm font-bold text-[#145A1A] tabular-nums">
+                  {formatINR(totalRealIncome)}
+                </td>
+                <td className="py-3 pl-6 text-xs text-[#43594A]">Verified ₹ commission ledger</td>
               </tr>
             </tfoot>
-          </table>
-        </div>
-      </section>
-
-      {/* Demo Referrals Showcase */}
-      <section className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
-        <div className="flex flex-col gap-2 border-b border-[#DCE6D6] pb-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2 text-[#0F2417]">
-              <Users className="h-4 w-4 text-[#145A1A]" />
-              <h2 className="text-base font-semibold">{t(language, 'demoReferralsTitle')}</h2>
-            </div>
-            <p className="mt-1 text-xs text-[#43594A]">
-              Sample multi-level referral chain showing exact Rupee commission generated when patients and members order.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-[#0F2417]">
-            <Wallet className="h-4 w-4 text-[#145A1A]" />
-            <span>Demo Chain Total Earned:</span>
-            <span className="font-mono text-sm font-bold text-[#145A1A] tabular-nums">
-              {formatINR(totalDemoEarnings)}
-            </span>
-          </div>
-        </div>
-
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-[#C7D7C0] text-xs text-[#43594A]">
-                <th className="py-2 font-medium">Partner Name</th>
-                <th className="py-2 font-medium">Member ID &amp; City</th>
-                <th className="py-2 font-medium">MLM Level</th>
-                <th className="py-2 font-medium">Session / Product Purchased</th>
-                <th className="py-2 text-right font-medium">Order (₹)</th>
-                <th className="py-2 text-right font-medium">Your Commission (₹)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#DCE6D6]">
-              {DEMO_REFERRAL_EXAMPLES.map((demo) => (
-                <tr key={demo.id} className="hover:bg-[#E9F0E4]">
-                  <td className="py-3 text-xs font-semibold text-[#0F2417]">
-                    {demo.name}
-                    <span className="block text-[11px] font-normal text-[#43594A]">{demo.joinedLabel}</span>
-                  </td>
-                  <td className="py-3 text-xs text-[#43594A]">
-                    <span className="font-mono font-medium text-[#145A1A]">{demo.memberCode}</span>
-                    <span className="mx-1.5" aria-hidden="true">·</span>
-                    <span>{demo.city}</span>
-                  </td>
-                  <td className="py-3 font-mono text-xs font-semibold text-[#0F2417]">
-                    Level {demo.level} ({demo.commissionRatePct}%)
-                  </td>
-                  <td className="py-3 text-xs text-[#2E4B38]">{demo.itemBought}</td>
-                  <td className="py-3 text-right font-mono text-xs text-[#0F2417] tabular-nums">
-                    {formatINR(demo.orderAmount)}
-                  </td>
-                  <td className="py-3 text-right font-mono text-xs font-bold text-[#166534] tabular-nums">
-                    +{formatINR(demo.yourDirectCommission)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
           </table>
         </div>
       </section>

@@ -317,7 +317,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                 >
                   <span className="inline-flex items-center gap-1.5 truncate">
                     <ShoppingCart className="h-3 w-3 shrink-0 text-[#145A1A]" />
-                    <span className="truncate">Shop Ayurvedic Products</span>
+                    <span className="truncate">Explore Wellness Store</span>
                   </span>
                   <ArrowRight className="h-3 w-3 shrink-0 text-[#145A1A]" />
                 </button>
@@ -450,9 +450,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
               fallbackTitle="Sandhya Herbs Center"
               className="h-full w-full object-cover"
             />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0A3D12]/90 via-[#0A3D12]/40 to-transparent px-2 py-1 text-white">
-              <p className="font-display text-[10px] font-extrabold text-[#FACC15]">SANDHYAHERBS</p>
-              <p className="text-[8px] text-[#ECFDF5]">Health &amp; Wellness Centre</p>
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#254D32]/95 via-[#254D32]/55 to-transparent px-2 py-1.5 text-white">
+              <p className="font-brand text-[10.5px] font-black text-[#D8A473]">SandhyaHerbs</p>
+              <p className="text-[7px] font-semibold tracking-[0.22em] text-[#DCE7DD]">AYURVEDIC WELLNESS</p>
             </div>
           </div>
 

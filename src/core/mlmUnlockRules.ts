@@ -1,4 +1,4 @@
-import type { GenealogyNode, MlmLevelTier } from './types';
+import type { CommissionEntry, GenealogyNode, MlmLevelTier } from './types';
 
 export function formatUnlockRequirementText(requiredDirects: number): {
   en: string;
@@ -83,3 +83,101 @@ export function getOpenLevelsSummary(
     nextRequiredDirects,
   };
 }
+
+export interface RealLevelStat extends MlmLevelTier {
+  membersCount: number;
+  activeMembersCount: number;
+  levelSales: number;
+  earnedInr: number;
+}
+
+export function computeRealLevelStats(
+  uid: string | undefined,
+  levels: MlmLevelTier[],
+  genealogyNodes: GenealogyNode[],
+  commissions: CommissionEntry[],
+): RealLevelStat[] {
+  const sorted = [...levels].sort((a, b) => a.level - b.level);
+  const maxLevel = sorted.reduce((m, l) => Math.max(m, l.level), 10);
+
+  const nodesByLevel = new Map<number, GenealogyNode[]>();
+  const levelByMemberCode = new Map<string, number>();
+
+  if (uid && genealogyNodes.length > 0) {
+    const childrenMap = new Map<string, GenealogyNode[]>();
+    for (const node of genealogyNodes) {
+      const parentUid = node.sponsorUid || node.parentNodeId || '';
+      if (!parentUid || parentUid === node.uid) continue;
+      const arr = childrenMap.get(parentUid) || [];
+      arr.push(node);
+      childrenMap.set(parentUid, arr);
+    }
+
+    const visited = new Set<string>([uid]);
+    let frontier: GenealogyNode[] = (childrenMap.get(uid) || []).filter((n) => !visited.has(n.uid));
+    for (const n of frontier) visited.add(n.uid);
+
+    for (let depth = 1; depth <= maxLevel && frontier.length > 0; depth += 1) {
+      nodesByLevel.set(depth, frontier);
+      const nextFrontier: GenealogyNode[] = [];
+      for (const member of frontier) {
+        if (member.memberCode) {
+          levelByMemberCode.set(member.memberCode.toUpperCase(), depth);
+        }
+        const kids = childrenMap.get(member.uid) || [];
+        for (const kid of kids) {
+          if (!visited.has(kid.uid)) {
+            visited.add(kid.uid);
+            nextFrontier.push(kid);
+          }
+        }
+      }
+      frontier = nextFrontier;
+    }
+  }
+
+  const earnedByLevel = new Map<number, number>();
+  if (uid && commissions.length > 0) {
+    for (const entry of commissions) {
+      if (entry.type !== 'direct' || entry.status === 'rejected') continue;
+      const amt = Number(entry.amount || 0);
+      if (amt <= 0) continue;
+
+      let lvlNum: number | null = null;
+      const idMatch = /^com-(?:act-)?l(\d+)-/i.exec(entry.id || '');
+      if (idMatch) {
+        lvlNum = Number(idMatch[1]);
+      } else {
+        const descMatch = /\bLevel\s+(\d+)\b/i.exec(entry.description || '');
+        if (descMatch) {
+          lvlNum = Number(descMatch[1]);
+        } else if (/^Direct\b/i.test(entry.description || '')) {
+          lvlNum = 1;
+        } else if (entry.sourceMemberCode) {
+          lvlNum = levelByMemberCode.get(entry.sourceMemberCode.toUpperCase()) ?? 1;
+        } else {
+          lvlNum = 1;
+        }
+      }
+
+      if (lvlNum >= 1 && lvlNum <= maxLevel) {
+        earnedByLevel.set(lvlNum, (earnedByLevel.get(lvlNum) || 0) + amt);
+      }
+    }
+  }
+
+  return sorted.map((tier) => {
+    const members = nodesByLevel.get(tier.level) || [];
+    const activeMembersCount = members.filter((m) => m.status === 'active').length;
+    const levelSales = members.reduce((sum, m) => sum + Number(m.personalSales || 0), 0);
+    const earnedInr = earnedByLevel.get(tier.level) || 0;
+    return {
+      ...tier,
+      membersCount: members.length,
+      activeMembersCount,
+      levelSales,
+      earnedInr,
+    };
+  });
+}
+

@@ -116,12 +116,16 @@ export const DesktopGenealogy: React.FC = () => {
       const found = genealogyNodes.find((n) => n.uid === rootUid);
       if (found) return found;
     }
+    if (profile?.uid) {
+      const mine = genealogyNodes.find((n) => n.uid === profile.uid);
+      if (mine) return mine;
+    }
     return (
       genealogyNodes.find((n) => n.leg === 'root' || !n.parentNodeId) ||
       genealogyNodes[0] ||
       null
     );
-  }, [genealogyNodes, rootUid]);
+  }, [genealogyNodes, profile?.uid, rootUid]);
 
   const activeInspect = selectedNode || effectiveRoot;
   const activeDirects = useMemo(
@@ -264,7 +268,14 @@ export const DesktopGenealogy: React.FC = () => {
               />
             </div>
           ) : (
-            <p className="text-center text-sm text-[#43594A]">No network members loaded.</p>
+            <div className="py-10 text-center">
+              <p className="text-sm font-medium text-[#2E4B38]">
+                No partners in the network yet.
+              </p>
+              <p className="mt-1 text-xs text-[#43594A]">
+                Real registered members and their direct referrals appear here automatically.
+              </p>
+            </div>
           )}
         </div>
 

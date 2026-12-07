@@ -139,13 +139,13 @@ export const IsolatedAdminPortal: React.FC = () => {
   if (!authUser) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,#0F3D22_0%,#071F10_70%)] p-6 text-white">
-        <div className="w-full max-w-md rounded-3xl border border-[#2C6B43] bg-[#0B2E19] p-8 shadow-2xl">
+        <div className="w-full max-w-md rounded-3xl border border-[#346444] bg-sandhya-banner p-8 shadow-2xl">
           <div className="flex items-center gap-3">
-            <SandhyaBrandMark className="h-10 w-10 shrink-0" />
+            <SandhyaBrandMark className="h-12 w-12 shrink-0" />
             <div>
-              <p className="font-display text-lg font-bold text-[#FACC15]">Sandhya Herbs</p>
-              <p className="text-xs text-[#C4DAC0]">
-                Isolated Admin Portal · <span className="font-mono">{PRIMARY_DOMAIN}/admin</span>
+              <p className="font-brand text-xl font-black text-[#D8A473]">SandhyaHerbs</p>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-[#DCE7DD]">
+                Isolated Admin Portal · <span className="font-mono tracking-normal lowercase">{PRIMARY_DOMAIN}/admin</span>
               </p>
             </div>
           </div>
@@ -473,16 +473,16 @@ export const IsolatedAdminPortal: React.FC = () => {
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#F4F8EF_0%,#E9F0E4_62%,#E1EBD8_100%)] text-[#0F2417]">
       {/* Isolated Admin Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#195331] bg-[#0B311A] text-white">
+      <header className="sticky top-0 z-30 border-b border-[#346444] bg-sandhya-banner text-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
-            <SandhyaBrandMark className="h-8 w-8 shrink-0" />
+            <SandhyaBrandMark className="h-9 w-9 shrink-0" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-display text-sm font-bold text-[#FACC15] sm:text-base">
-                  Sandhya Herbs · {isAdmin ? 'Main Admin' : 'Sub-Admin'}
+                <span className="font-brand text-sm font-black text-[#D8A473] sm:text-base">
+                  SandhyaHerbs · {isAdmin ? 'Main Admin' : 'Sub-Admin'}
                 </span>
-                <span className="rounded bg-[#175732] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#FACC15]">
+                <span className="rounded bg-[#193723] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#D8A473]">
                   {isAdmin ? 'Super Admin (Full Power)' : 'Sub-Admin (Limited Power)'}
                 </span>
                 {isSubAdmin && canApprovePayments && (

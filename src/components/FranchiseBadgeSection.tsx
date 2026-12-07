@@ -22,28 +22,28 @@ export const FranchiseBadgeSection: React.FC<FranchiseBadgeSectionProps> = ({
 
   const openDistrictsCount = franchiseDistricts.filter((d) => d.status === 'open').length;
   const vacantDistrictsCount = franchiseDistricts.filter((d) => d.status === 'vacant').length;
-  const levelsCount = franchiseLevels.length || 6;
+  const levelsCount = franchiseLevels.length || 5;
 
   return (
     <section
-      aria-label="SANDHYAHERBS Franchise Program"
+      aria-label="SandhyaHerbs Franchise Program"
       className={compact ? 'mx-2 mt-3.5' : ''}
     >
-      {/* Franchise Storefront Facade Card matching reference Cream + Deep Green (#11581E) + Gold (#D4A926) */}
-      <div className="overflow-hidden rounded-2xl border-2 border-[#11581E] bg-[#FFFBF0] shadow-sm">
-        {/* Top Clinic Fascia Strip (Reference Signboard Look) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#D4A926] bg-[#11581E] px-4 py-2 text-white">
+      {/* Franchise Storefront Facade Card matching Cream + Deep Botanical Green (#254D32) + Tan Gold (#D8A473) */}
+      <div className="overflow-hidden rounded-2xl border-2 border-[#254D32] bg-[#FFFBF0] shadow-sm">
+        {/* Top Clinic Fascia Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#D8A473] bg-sandhya-banner px-4 py-2 text-white">
           <div className="flex items-center gap-2 min-w-0">
-            <Award className="h-4 w-4 shrink-0 text-[#FACC15]" />
-            <span className="truncate font-display text-xs font-extrabold tracking-wide text-[#FACC15]">
-              SANDHYAHERBS
+            <Award className="h-4 w-4 shrink-0 text-[#D8A473]" />
+            <span className="truncate font-brand text-xs font-black tracking-wide text-[#D8A473]">
+              SandhyaHerbs
             </span>
-            <span aria-hidden="true" className="text-[#D4A926]">·</span>
-            <span className="truncate text-[11px] font-semibold text-[#ECFDF5]">
-              {isHi ? 'फिजियोथेरेपी और वेलनेस फ्रैंचाइज़ी सेंटर' : 'Physiotherapy Wellness Clinic Franchise'}
+            <span aria-hidden="true" className="text-[#D8A473]">·</span>
+            <span className="truncate text-[10.5px] font-semibold uppercase tracking-[0.18em] text-[#DCE7DD]">
+              {isHi ? 'फिजियोथेरेपी और वेलनेस फ्रैंचाइज़ी सेंटर' : 'AYURVEDIC WELLNESS FRANCHISE'}
             </span>
           </div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#FDE047] shrink-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#D8A473] shrink-0">
             {isHi ? 'Authorized Outlet' : 'Partner Badge'}
           </span>
         </div>
@@ -57,27 +57,27 @@ export const FranchiseBadgeSection: React.FC<FranchiseBadgeSectionProps> = ({
           >
             {/* Left Crest Emblem + Clinic Headline & Slogan */}
             <div className="flex items-start gap-3.5 min-w-0 flex-1">
-              <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl border-2 border-[#D4A926] bg-white p-1.5 shadow-2xs sm:h-16 sm:w-16">
+              <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl border-2 border-[#D8A473] bg-sandhya-banner p-1.5 shadow-2xs sm:h-16 sm:w-16">
                 <SandhyaBrandMark className="h-full w-full" />
               </div>
 
               <div className="min-w-0 flex-1">
                 <h2
-                  className={`font-display font-extrabold tracking-tight text-[#11581E] ${
+                  className={`font-brand font-black tracking-tight text-[#254D32] ${
                     compact ? 'text-base leading-snug' : 'text-xl sm:text-2xl'
                   }`}
                 >
                   {isHi
-                    ? 'अपने शहर में SANDHYAHERBS सेंटर शुरू करें'
-                    : 'Open Your Own SANDHYAHERBS Wellness Centre'}
+                    ? 'अपने शहर में SandhyaHerbs सेंटर शुरू करें'
+                    : 'Open Your Own SandhyaHerbs Wellness Centre'}
                 </h2>
                 <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-[#7A5910]">
                   <span>Healthy Body, Happy Life – Your Health, Our Priority!</span>
                 </p>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#2F3E31] max-w-2xl">
                   {isHi
-                    ? 'टियर-3 शहर मॉडल — 6-लेवल फ्रैंचाइज़ी इनकम, जिला-वार मैप स्लॉट, और पूरा क्लिनिक सेटअप सपोर्ट।'
-                    : 'Tier-3 small-town clinic & herbal outlet look with 6-level franchise income, district map slots, and complete clinic branding support.'}
+                    ? `टियर-3 शहर मॉडल — ${levelsCount}-लेवल फ्रैंचाइज़ी इनकम, जिला-वार मैप स्लॉट, और पूरा क्लिनिक सेटअप सपोर्ट।`
+                    : `Tier-3 small-town clinic & herbal outlet look with ${levelsCount}-level franchise income, district map slots, and complete clinic branding support.`}
                 </p>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold text-[#11581E]">

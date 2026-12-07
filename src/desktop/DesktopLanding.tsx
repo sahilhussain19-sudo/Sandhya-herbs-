@@ -39,7 +39,7 @@ import {
 } from '../core/referenceSections';
 import { HERO_SLIDES } from '../core/seedData';
 import { ResilientImage } from '../components/ResilientImage';
-import { SandhyaBrandLockup } from '../components/SandhyaLogo';
+import { SandhyaBrandLockup, SandhyaBrandMark } from '../components/SandhyaLogo';
 import { JointCarePackagesBoard } from '../components/JointCarePackagesBoard';
 import { SignupReviewBox } from '../components/SignupCredentialsCard';
 import { FranchiseBadgeSection } from '../components/FranchiseBadgeSection';
@@ -233,9 +233,10 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-6 py-3.5">
           <a
             href="#top"
-            className="font-display text-lg font-extrabold tracking-tight text-[#11581E] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 font-brand text-lg font-black tracking-tight text-[#254D32] whitespace-nowrap shrink-0"
           >
-            SANDHYAHERBS
+            <SandhyaBrandMark className="h-7 w-7 shrink-0" />
+            <span>SandhyaHerbs</span>
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#374151]">
@@ -307,19 +308,19 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
         </div>
       </header>
 
-      {/* Contact & Appointment Sub-bar matching Reference */}
-      <div className="border-b border-[#E6EBE1] bg-[#FAFBF8]">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-2.5">
+      {/* Reference Botanical Brand Banner (#254D32) */}
+      <div className="border-b border-[#346444] bg-sandhya-banner text-[#DCE7DD]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-3.5">
           <div className="flex flex-wrap items-center gap-6">
             <SandhyaBrandLockup />
 
-            <div className="hidden h-7 w-px bg-[#DCE4D5] sm:block" />
+            <div className="hidden h-8 w-px bg-white/15 sm:block" />
 
-            <div className="hidden items-center gap-2 text-xs text-[#111827] lg:flex">
-              <MapPin className="h-4 w-4 text-[#145A1A]" />
+            <div className="hidden items-center gap-2 text-xs text-[#DCE7DD] lg:flex">
+              <MapPin className="h-4 w-4 text-[#D8A473]" />
               <span>
-                <strong>Our Center</strong>{' '}
-                <span className="text-[#4B5563]">· Dhanbad, Jharkhand</span>
+                <strong className="text-white">Our Center</strong>{' '}
+                <span className="text-[#C4D7C8]">· Dhanbad, Jharkhand</span>
               </span>
             </div>
           </div>
@@ -328,15 +329,15 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
             <button
               type="button"
               onClick={onOpenCart}
-              className="relative inline-flex items-center gap-2 rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] px-3.5 py-2 text-xs font-semibold text-[#111827] hover:bg-[#F4F7F0] transition-colors whitespace-nowrap shrink-0"
+              className="relative inline-flex items-center gap-2 rounded-lg border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 transition-colors whitespace-nowrap shrink-0"
             >
-              <ShoppingBag className="h-4 w-4 text-[#145A1A]" />
+              <ShoppingBag className="h-4 w-4 text-[#D8A473]" />
               Bag ({cartCount})
             </button>
             <button
               type="button"
               onClick={() => jumpToCatalog('service')}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#145A1A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E4413] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#D8A473] px-4 py-2 text-xs font-bold text-[#173420] hover:bg-[#E2B487] transition-colors whitespace-nowrap shrink-0"
             >
               <Calendar className="h-4 w-4" />
               Book Appointment
@@ -474,7 +475,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                   >
                     <span className="inline-flex items-center gap-2">
                       <ShoppingCart className="h-4 w-4 text-[#145A1A]" />
-                      Shop Ayurvedic Products
+                      Explore Wellness Store
                     </span>
                     <ArrowRight className="h-4 w-4 text-[#145A1A]" />
                   </button>
@@ -777,7 +778,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                           autoComplete="username"
                           value={loginIdentifier}
                           onChange={(e) => setLoginIdentifier(e.target.value)}
-                          placeholder="9876543210 or KC-1001"
+                          placeholder="9876543210 or Partner ID"
                           className="mt-1 h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-3 text-sm text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
                         />
                       </div>
@@ -962,12 +963,12 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                 fallbackTitle="Sandhya Herbs Clinic"
                 className="h-full w-full object-cover"
               />
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0A3D12]/90 via-[#0A3D12]/45 to-transparent p-4 text-white">
-                <p className="font-display text-lg font-extrabold tracking-tight text-[#FACC15]">
-                  SANDHYAHERBS
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#254D32]/95 via-[#254D32]/55 to-transparent p-4 text-white">
+                <p className="font-brand text-lg font-black tracking-tight text-[#D8A473]">
+                  SandhyaHerbs
                 </p>
-                <p className="text-xs text-[#ECFDF5]">
-                  Health &amp; Wellness Centre · Healthy Body, Happy Life – Your Health, Our Priority!
+                <p className="text-[11px] font-semibold tracking-[0.22em] text-[#DCE7DD]">
+                  AYURVEDIC WELLNESS · Healthy Body, Happy Life
                 </p>
               </div>
             </div>
@@ -1166,27 +1167,25 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
         </section>
       </main>
 
-      {/* Deep Forest Footer with Language Switcher */}
-      <footer className="mt-12 border-t-2 border-[#D4A926] bg-[#11581E] text-white">
+      {/* Deep Botanical Forest Footer (#254D32) */}
+      <footer className="mt-12 border-t-2 border-[#D8A473] bg-sandhya-banner text-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-display text-base font-extrabold tracking-tight text-[#FACC15]">
-              SANDHYAHERBS · Health &amp; Wellness Centre
-            </p>
-            <p className="mt-1 text-xs text-[#ECFDF5]/90">
+            <SandhyaBrandLockup />
+            <p className="mt-2.5 text-xs text-[#DCE7DD]/90">
               Healthy Body, Happy Life – Your Health, Our Priority! · Mon–Sat 10:00 AM – 7:00 PM
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1 rounded-lg bg-[#145A1A] p-1">
+            <div className="flex items-center gap-1 rounded-lg bg-[#193723] p-1">
               {SUPPORTED_LANGUAGES.map((code) => (
                 <button
                   key={code}
                   type="button"
                   onClick={() => setLanguage(code)}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                    language === code ? 'bg-[#FACC15] text-[#0A3D12]' : 'text-[#ECFDF5] hover:text-white'
+                    language === code ? 'bg-[#D8A473] text-[#173420]' : 'text-[#DCE7DD] hover:text-white'
                   }`}
                 >
                   {LANGUAGE_LABELS[code]}

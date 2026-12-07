@@ -230,9 +230,6 @@ const FALLBACK_PRICES: Record<string, { price: number; directCommission: number;
   'prd-complete-joint-care-kit': { price: 1499, directCommission: 180, type: 'product' },
   'prd-joint-relief-oil': { price: 799, directCommission: 96, type: 'product' },
   'prd-gond-siyaah-row': { price: 899, directCommission: 108, type: 'product' },
-  'prd-tens-ems-pro': { price: 4200, directCommission: 630, type: 'product' },
-  'prd-lumbar-traction': { price: 2950, directCommission: 420, type: 'product' },
-  'prd-herbal-recovery': { price: 890, directCommission: 110, type: 'product' },
   'pkg-1500-starter': { price: 1500, directCommission: 180, type: 'product' },
   ...Object.fromEntries(
     JOINT_CARE_PACKAGES.map((pkg) => [
@@ -303,9 +300,9 @@ async function startServer() {
         db
           .select()
           .from(franchiseLevels)
-          .where(and(gte(franchiseLevels.level, 1), lte(franchiseLevels.level, 6)))
+          .where(and(gte(franchiseLevels.level, 1), lte(franchiseLevels.level, 5)))
           .orderBy(asc(franchiseLevels.level))
-          .limit(6),
+          .limit(5),
         db
           .select()
           .from(genealogyNodes)
@@ -426,9 +423,9 @@ async function startServer() {
         .from(genealogyNodes)
         .where(inArray(genealogyNodes.status, ['active', 'pending', 'suspended']));
 
-      let sponsorUid = 'kc-root-director';
-      let sponsorCode = sponsorInput || 'KC-1001';
-      let sponsorDisplayName = 'Root Director';
+      let sponsorUid = '';
+      let sponsorCode = '';
+      let sponsorDisplayName = '';
 
       if (sponsorInput) {
         const matched = activeNodes.find((n) => n.memberCode.toUpperCase() === sponsorInput);
@@ -452,7 +449,7 @@ async function startServer() {
             displayName: cleanName,
             role: 'member',
             memberCode,
-            sponsorUid,
+            sponsorUid: sponsorUid || null,
             sponsorCode,
             rank: 'Associate',
             status: 'pending',
@@ -480,7 +477,9 @@ async function startServer() {
           id: `notif-${newUid}-welcome`,
           userId: newUid,
           title: 'Welcome to Sandhya Herbs',
-          body: `Your partner ID ${memberCode} is registered (Pending Activation) under ${sponsorDisplayName} (${sponsorCode}). Activate via Wallet or Deposit.`,
+          body: sponsorCode
+            ? `Your partner ID ${memberCode} is registered (Pending Activation) under ${sponsorDisplayName} (${sponsorCode}). Activate via Wallet or Deposit.`
+            : `Your partner ID ${memberCode} is registered (Pending Activation). Activate via Wallet or Deposit.`,
           category: 'system',
           read: false,
         });
@@ -1649,7 +1648,7 @@ async function startServer() {
             displayName: matchedUser.displayName,
             status: matchedUser.status,
             rank: matchedUser.rank,
-            sponsorCode: matchedUser.sponsorCode || 'KC-1001',
+            sponsorCode: matchedUser.sponsorCode || '',
           },
         });
         return;
@@ -1662,7 +1661,7 @@ async function startServer() {
           .where(eq(genealogyNodes.memberCode, upperCode))
           .limit(1);
         if (node) {
-          let sponsorCode = 'KC-1001';
+          let sponsorCode = '';
           if (node.sponsorUid) {
             const [spNode] = await db
               .select()
@@ -2857,11 +2856,12 @@ async function startServer() {
         res.status(403).json({ error: 'Unlocked Super Admin session required.' });
         return;
       }
-      const incoming = ((req.body as { levels?: Array<Record<string, unknown>> }).levels || []).slice(0, 6);
+      const incoming = ((req.body as { levels?: Array<Record<string, unknown>> }).levels || []).slice(0, 5);
       await db.transaction(async (tx) => {
+        await tx.delete(franchiseLevels).where(gt(franchiseLevels.level, 5));
         for (const lvl of incoming) {
           const levelNum = Math.round(Number(lvl.level));
-          if (levelNum < 1 || levelNum > 6) continue;
+          if (levelNum < 1 || levelNum > 5) continue;
           const id = `fr-level-${levelNum}`;
           const values = {
             id,
@@ -2942,7 +2942,7 @@ async function startServer() {
           const tiers = await tx
             .select()
             .from(franchiseLevels)
-            .where(and(gte(franchiseLevels.level, 1), lte(franchiseLevels.level, 6)))
+            .where(and(gte(franchiseLevels.level, 1), lte(franchiseLevels.level, 5)))
             .orderBy(asc(franchiseLevels.level));
           const [cfg] = await tx.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
           const packageFee = Math.max(10000, Number(cfg?.franchisePackageFeeInr) || 500000);
@@ -2955,7 +2955,7 @@ async function startServer() {
           let currentSponsorUid: string | undefined = byCode.get(inq.sponsorCode.trim().toUpperCase())?.uid;
           const visited = new Set<string>([inq.userId]);
 
-          for (let levelNum = 1; levelNum <= 6 && currentSponsorUid; levelNum += 1) {
+          for (let levelNum = 1; levelNum <= 5 && currentSponsorUid; levelNum += 1) {
             if (visited.has(currentSponsorUid)) break;
             visited.add(currentSponsorUid);
 

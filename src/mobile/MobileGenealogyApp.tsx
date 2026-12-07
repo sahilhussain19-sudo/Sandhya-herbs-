@@ -100,8 +100,12 @@ export const MobileGenealogyApp: React.FC = () => {
       const found = genealogyNodes.find((n) => n.uid === rootUid);
       if (found) return found;
     }
+    if (profile?.uid) {
+      const mine = genealogyNodes.find((n) => n.uid === profile.uid);
+      if (mine) return mine;
+    }
     return genealogyNodes.find((n) => n.leg === 'root' || !n.parentNodeId) || genealogyNodes[0] || null;
-  }, [genealogyNodes, rootUid]);
+  }, [genealogyNodes, profile?.uid, rootUid]);
 
   const sheetDirects = useMemo(
     () => (sheetNode ? nodesByParent.get(sheetNode.uid) || [] : []),
@@ -227,7 +231,12 @@ export const MobileGenealogyApp: React.FC = () => {
             />
           </div>
         ) : (
-          <p className="py-8 text-center text-xs text-[#43594A]">Loading unilevel tree...</p>
+          <div className="py-8 text-center">
+            <p className="text-xs font-semibold text-[#2E4B38]">No partners in the network yet.</p>
+            <p className="mt-1 text-[11px] text-[#43594A]">
+              Real registered partners and referrals appear here automatically.
+            </p>
+          </div>
         )}
       </div>
 

@@ -47,7 +47,7 @@ export const SignupReviewBox: React.FC<SignupReviewBoxProps> = ({
   const [copied, setCopied] = useState(false);
 
   const phone10 = draft.phone.replace(/\D/g, '').slice(-10);
-  const sponsorDisplay = draft.sponsorCode.trim().toUpperCase() || 'KC-1001';
+  const sponsorDisplay = draft.sponsorCode.trim().toUpperCase() || 'Direct';
 
   const handleCopyDraft = async () => {
     const text = [
@@ -242,10 +242,10 @@ export const SignupReceiptModal: React.FC = () => {
       className="fixed inset-0 z-50 flex items-end justify-center bg-[#071F10]/65 p-0 backdrop-blur-xs sm:items-center sm:p-4"
     >
       <div className="w-full max-w-md overflow-hidden rounded-t-3xl border border-[#C7D7C0] bg-[#FCFDFA] shadow-2xl sm:rounded-3xl">
-        <div className="border-b border-[#1A5934] bg-[#0B311A] px-5 py-4 text-white">
+        <div className="border-b border-[#346444] bg-sandhya-banner px-5 py-4 text-white">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <SandhyaBrandMark className="h-8 w-8 shrink-0" />
+              <SandhyaBrandMark className="h-9 w-9 shrink-0" />
               <div className="min-w-0">
                 <h2 id="signup-receipt-title" className="truncate font-display text-base font-bold text-white">
                   {forTeamMember
@@ -256,8 +256,8 @@ export const SignupReceiptModal: React.FC = () => {
                       ? 'आपका खाता स्थायी रूप से सेव हो गया'
                       : 'Account Saved Permanently'}
                 </h2>
-                <p className="truncate text-[11px] text-[#C6DBC0]">
-                  Sandhya Herbs · sandhyaherbs.in
+                <p className="truncate text-[11px] text-[#DCE7DD]">
+                  <span className="font-brand font-bold text-[#D8A473]">SandhyaHerbs</span> · sandhyaherbs.in
                 </p>
               </div>
             </div>

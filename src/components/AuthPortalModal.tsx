@@ -23,7 +23,6 @@ import {
 } from 'lucide-react';
 import { type RegisteredPartnerSummary, useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
-import { DEMO_GENEALOGY_SEED } from '../core/seedData';
 import { SandhyaBrandMark } from './SandhyaLogo';
 import { SignupReviewBox } from './SignupCredentialsCard';
 
@@ -91,12 +90,7 @@ export const AuthPortalModal: React.FC = () => {
 
   const matchedSponsor = useMemo(() => {
     if (!normalizedCode) return null;
-    const pool = genealogyNodes.length > 0 ? genealogyNodes : DEMO_GENEALOGY_SEED;
-    return (
-      pool.find((n) => n.memberCode.toUpperCase() === normalizedCode) ||
-      DEMO_GENEALOGY_SEED.find((n) => n.memberCode.toUpperCase() === normalizedCode) ||
-      null
-    );
+    return genealogyNodes.find((n) => n.memberCode.toUpperCase() === normalizedCode) || null;
   }, [genealogyNodes, normalizedCode]);
 
   if (!authModalOpen || authUser) return null;
@@ -241,16 +235,16 @@ export const AuthPortalModal: React.FC = () => {
     >
       <div className="relative w-full max-w-md overflow-hidden rounded-t-3xl border border-[#C7D7C0] bg-[#FCFDFA] shadow-2xl sm:rounded-3xl">
         {/* Clean Header */}
-        <div className="border-b border-[#E6EBE1] bg-[#0B311A] px-5 py-4 text-white sm:px-6">
+        <div className="border-b border-[#346444] bg-sandhya-banner px-5 py-4 text-white sm:px-6">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <SandhyaBrandMark className="h-8 w-8 shrink-0" />
-              <div className="min-w-0">
-                <h2 id="auth-portal-title" className="truncate font-display text-base font-extrabold tracking-tight text-white">
-                  SANDHYAHERBS
+            <div className="flex items-center gap-3 min-w-0">
+              <SandhyaBrandMark className="h-10 w-10 shrink-0" />
+              <div className="min-w-0 leading-none">
+                <h2 id="auth-portal-title" className="truncate font-brand text-lg font-black tracking-[-0.01em] text-[#D8A473]">
+                  SandhyaHerbs
                 </h2>
-                <p className="truncate text-[11px] text-[#E3F1DF]">
-                  {isHi ? 'हेल्थ एंड वेलनेस सेंटर' : 'Health & Wellness Centre'}
+                <p className="mt-1 truncate text-[9px] font-semibold uppercase tracking-[0.28em] text-[#DCE7DD]">
+                  AYURVEDIC WELLNESS
                 </p>
               </div>
             </div>
@@ -258,7 +252,7 @@ export const AuthPortalModal: React.FC = () => {
               type="button"
               onClick={closeAuthModal}
               aria-label="Close authentication modal"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#D1E3CC] hover:bg-white/10 hover:text-white"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#DCE7DD] hover:bg-white/10 hover:text-white"
             >
               <X className="h-5 w-5" />
             </button>
@@ -522,7 +516,7 @@ export const AuthPortalModal: React.FC = () => {
                           type="text"
                           value={sponsorCode}
                           onChange={(e) => setSponsorCode(e.target.value.toUpperCase())}
-                          placeholder="e.g. KC-1001"
+                          placeholder={isHi ? 'वैकल्पिक पार्टनर कोड' : 'Optional partner code'}
                           className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 font-mono text-sm uppercase text-[#111827] focus:border-[#145A1A] focus:outline-none"
                         />
                       </div>
@@ -615,7 +609,7 @@ export const AuthPortalModal: React.FC = () => {
                     autoComplete="username"
                     value={loginIdentifier}
                     onChange={(e) => setLoginIdentifier(e.target.value)}
-                    placeholder="e.g. 9876543210 or KC-1001"
+                    placeholder={isHi ? 'जैसे 9876543210 या Partner ID' : 'e.g. 9876543210 or Partner ID'}
                     className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] pl-9 pr-3 text-base text-[#111827] focus:border-[#145A1A] focus:bg-white focus:outline-none sm:text-sm"
                   />
                 </div>

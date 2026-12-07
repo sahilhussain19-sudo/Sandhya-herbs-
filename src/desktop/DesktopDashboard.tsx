@@ -419,7 +419,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
             <p className="text-[#43594A]">
               Your Sponsor:{' '}
               <span className="font-mono font-semibold text-[#14532D]">
-                {profile.sponsorCode || 'KC-1001'}
+                {profile.sponsorCode || 'Direct'}
               </span>
             </p>
           </div>

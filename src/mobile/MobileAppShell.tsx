@@ -66,14 +66,14 @@ export const MobileAppShell: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#FAFBF8] text-[#111827]">
-      {/* Compact 52px Mobile Top App Bar matching Reference Header */}
-      <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between border-b border-[#E6EBE1] bg-[#FCFDFA]/95 px-2 text-[#111827] backdrop-blur-md pt-safe">
+      {/* Compact 56px Mobile Top App Bar matching Reference Brand Banner */}
+      <header className="sticky top-0 z-30 flex h-[56px] items-center justify-between border-b border-[#346444] bg-sandhya-banner px-2 text-[#DCE7DD] shadow-xs pt-safe">
         <div className="flex items-center gap-1 min-w-0">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open menu"
-            className="flex h-11 w-10 shrink-0 items-center justify-center rounded-xl text-[#111827] active:bg-[#EEF3E8]"
+            className="flex h-11 w-10 shrink-0 items-center justify-center rounded-xl text-[#DCE7DD] active:bg-white/10"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -81,14 +81,14 @@ export const MobileAppShell: React.FC = () => {
           <button
             type="button"
             onClick={() => setTab('home')}
-            className="flex items-center gap-1.5 min-w-0 text-left"
+            className="flex items-center gap-2 min-w-0 text-left"
           >
             {tab === 'home' ? (
               <SandhyaBrandLockup compact />
             ) : (
               <>
-                <SandhyaBrandMark className="h-7 w-7 shrink-0" />
-                <p className="truncate font-display text-sm font-bold text-[#11581E]">
+                <SandhyaBrandMark className="h-8 w-8 shrink-0" />
+                <p className="truncate font-brand text-sm font-black text-[#D8A473]">
                   {tabTitle[tab]}
                 </p>
               </>
@@ -101,7 +101,7 @@ export const MobileAppShell: React.FC = () => {
             type="button"
             onClick={openSearch}
             aria-label="Search treatments and products"
-            className="flex h-11 w-8 items-center justify-center rounded-xl text-[#111827] active:bg-[#EEF3E8]"
+            className="flex h-11 w-8 items-center justify-center rounded-xl text-[#DCE7DD] active:bg-white/10"
           >
             <Search className="h-[18px] w-[18px]" />
           </button>
@@ -110,11 +110,11 @@ export const MobileAppShell: React.FC = () => {
             type="button"
             onClick={() => setNotifOpen(true)}
             aria-label="Activity alerts"
-            className="relative flex h-11 w-9 items-center justify-center rounded-xl text-[#111827] active:bg-[#EEF3E8]"
+            className="relative flex h-11 w-9 items-center justify-center rounded-xl text-[#DCE7DD] active:bg-white/10"
           >
             <Bell className="h-[19px] w-[19px]" />
             {unreadCount > 0 && (
-              <span className="absolute right-1 top-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#145A1A] px-1 font-mono text-[9px] font-bold text-white">
+              <span className="absolute right-1 top-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#D8A473] px-1 font-mono text-[9px] font-bold text-[#173420]">
                 {unreadCount}
               </span>
             )}
@@ -124,7 +124,7 @@ export const MobileAppShell: React.FC = () => {
             type="button"
             onClick={() => setCartOpen(true)}
             aria-label="Checkout bag"
-            className="relative flex h-11 w-9 items-center justify-center rounded-xl text-[#111827] active:bg-[#EEF3E8]"
+            className="relative flex h-11 w-9 items-center justify-center rounded-xl text-[#DCE7DD] active:bg-white/10"
           >
             <ShoppingCart className="h-[19px] w-[19px]" />
             <span className="absolute right-0.5 top-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 font-mono text-[9px] font-bold text-white">
@@ -237,19 +237,20 @@ export const MobileAppShell: React.FC = () => {
       {/* Navigation Drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 flex bg-[#071F10]/55 backdrop-blur-xs">
-          <div className="flex h-full w-72 flex-col justify-between border-r border-[#DCE5D5] bg-[#FCFDFA] p-5">
+          <div className="flex h-full w-72 flex-col justify-between border-r border-[#DCE5D5] bg-[#FCFDFA]">
             <div>
-              <div className="flex items-center justify-between border-b border-[#E6EBE1] pb-4">
+              <div className="flex items-center justify-between border-b border-[#346444] bg-sandhya-banner px-4 py-4">
                 <SandhyaBrandLockup compact />
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
                   aria-label="Close menu"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl text-[#4B5563]"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl text-[#DCE7DD] hover:bg-white/10"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
+              <div className="px-5 pb-5">
 
               {!authUser ? (
                 <div className="mt-3 grid grid-cols-2 gap-2">
@@ -287,7 +288,7 @@ export const MobileAppShell: React.FC = () => {
                 {(
                   [
                     { id: 'home', label: 'Home' },
-                    { id: 'franchise', label: `⭐ ${t(language, 'navFranchise')} (6-Level & Map)` },
+                    { id: 'franchise', label: `⭐ ${t(language, 'navFranchise')} (5-Level & Map)` },
                     { id: 'services', label: 'Physiotherapy Services' },
                     { id: 'shop', label: 'Wellness Store' },
                     { id: 'tree', label: t(language, 'navNetwork') },
@@ -312,9 +313,10 @@ export const MobileAppShell: React.FC = () => {
                   </button>
                 ))}
               </div>
+              </div>
             </div>
 
-            <div className="space-y-3 border-t border-[#E6EBE1] pt-4">
+            <div className="space-y-3 border-t border-[#E6EBE1] p-5">
               <div>
                 <p className="mb-1.5 text-[11px] font-semibold text-[#4B5563]">
                   {t(language, 'languageLabel')}
