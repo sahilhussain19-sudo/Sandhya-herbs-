@@ -33,6 +33,7 @@ import type {
   FranchiseDistrictSlot,
   FranchiseInquiry,
   FranchiseLevelTier,
+  FranchisePayoutDetail,
   GenealogyNode,
   HeroSlide,
   JoiningPackage,
@@ -104,6 +105,7 @@ interface AppContextValue {
   genealogyNodes: GenealogyNode[];
   orders: OrderRecord[];
   commissions: CommissionEntry[];
+  franchisePayoutDetails: FranchisePayoutDetail[];
   depositRequests: DepositRequest[];
   withdrawalRequests: WithdrawalRequest[];
   notifications: NotificationAlert[];
@@ -356,6 +358,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [genealogyNodes, setGenealogyNodes] = useState<GenealogyNode[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [commissions, setCommissions] = useState<CommissionEntry[]>([]);
+  const [franchisePayoutDetails, setFranchisePayoutDetails] = useState<FranchisePayoutDetail[]>([]);
   const [depositRequests, setDepositRequests] = useState<DepositRequest[]>([]);
   const [withdrawalRequests, setWithdrawalRequests] = useState<WithdrawalRequest[]>([]);
   const [notifications, setNotifications] = useState<NotificationAlert[]>([]);
@@ -521,6 +524,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         genealogyNodes: GenealogyNode[];
         orders: OrderRecord[];
         commissions: CommissionEntry[];
+        franchisePayoutDetails?: FranchisePayoutDetail[];
         depositRequests: DepositRequest[];
         withdrawalRequests: WithdrawalRequest[];
         notifications: NotificationAlert[];
@@ -539,6 +543,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (data.orders) setOrders(data.orders);
       if (data.commissions) setCommissions(data.commissions);
+      if (Array.isArray(data.franchisePayoutDetails)) {
+        setFranchisePayoutDetails(data.franchisePayoutDetails);
+      }
       if (data.depositRequests) setDepositRequests(data.depositRequests);
       if (data.withdrawalRequests) setWithdrawalRequests(data.withdrawalRequests);
       if (data.monthlyReports && data.monthlyReports.length > 0) setMonthlyReports(data.monthlyReports);
@@ -687,6 +694,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAdminRoleOverride(null);
         setOrders([]);
         setCommissions([]);
+        setFranchisePayoutDetails([]);
         setDepositRequests([]);
         setWithdrawalRequests([]);
         setNotifications([]);
@@ -1112,6 +1120,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAllSubAdmins([]);
     setOrders([]);
     setCommissions([]);
+    setFranchisePayoutDetails([]);
     setDepositRequests([]);
     setWithdrawalRequests([]);
     setNotifications([]);
@@ -1832,6 +1841,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     genealogyNodes,
     orders,
     commissions,
+    franchisePayoutDetails,
     depositRequests,
     withdrawalRequests,
     notifications,

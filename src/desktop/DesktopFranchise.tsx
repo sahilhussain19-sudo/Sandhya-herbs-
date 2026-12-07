@@ -7,16 +7,24 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
+  Eye,
   Layers,
   MapPin,
   ShieldCheck,
   Sparkles,
   Stethoscope,
   Users,
+  X,
 } from 'lucide-react';
-import { ResilientImage } from '../components/ResilientImage';
+import { FranchiseClinicCarousel } from '../components/FranchiseClinicCarousel';
 import { useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
+import {
+  formatFranchisePayoutDate,
+  groupFranchisePayoutsByLevel,
+  OUTLET_REFERENCE_PATH,
+  resolveFranchisePayouts,
+} from '../core/franchisePayoutUtils';
 import { formatINR } from '../core/i18n';
 import { IndiaStateMap } from '../core/IndiaStateMap';
 import {
@@ -48,6 +56,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
     franchiseLevels,
     franchiseInquiries,
     commissions,
+    franchisePayoutDetails,
     openAuthModal,
     submitFranchiseInquiry,
     getReferralLink,
@@ -55,9 +64,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
   } = useApp();
 
   const packageFee = systemConfig.franchisePackageFeeInr || 500000;
-  const outlookImage =
-    systemConfig.franchiseOutlookImageUrl ||
-    '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg';
+  const outlookImage = systemConfig.franchiseOutlookImageUrl || OUTLET_REFERENCE_PATH;
 
   const activeLevels = useMemo(() => {
     const list = franchiseLevels.length > 0 ? franchiseLevels : DEFAULT_FRANCHISE_LEVELS;
@@ -66,6 +73,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
 
   const [selectedStateCode, setSelectedStateCode] = useState<string>('JH');
   const [selectedDistrictId, setSelectedDistrictId] = useState<string | null>('jh-dhanbad');
+  const [detailLevelModal, setDetailLevelModal] = useState<number | null>(null);
 
   const totalFiveLevelRatePct = useMemo(
     () =>
@@ -74,25 +82,25 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
       ) / 100,
     [activeLevels],
   );
-  const totalFiveLevelPerCentreInr = useMemo(
-    () =>
-      activeLevels.reduce(
-        (sum, lvl) => sum + Math.round((packageFee * (Number(lvl.commissionRatePct) || 0)) / 100),
-        0,
-      ),
-    [activeLevels, packageFee],
+
+  const realFranchisePayouts = useMemo(
+    () => resolveFranchisePayouts(franchisePayoutDetails, commissions, packageFee),
+    [franchisePayoutDetails, commissions, packageFee],
   );
 
-  const realFranchiseCommissions = useMemo(
-    () =>
-      commissions.filter(
-        (c) => c.id.startsWith('com-fr-') || c.description.startsWith('Franchise Level'),
-      ),
-    [commissions],
+  const levelBreakdown = useMemo(
+    () => groupFranchisePayoutsByLevel(activeLevels, realFranchisePayouts),
+    [activeLevels, realFranchisePayouts],
   );
+
   const totalRealFranchiseEarned = useMemo(
-    () => realFranchiseCommissions.reduce((sum, c) => sum + (Number(c.amount) || 0), 0),
-    [realFranchiseCommissions],
+    () => realFranchisePayouts.reduce((sum, p) => sum + (Number(p.earnedAmount) || 0), 0),
+    [realFranchisePayouts],
+  );
+
+  const selectedLevelDetail = useMemo(
+    () => levelBreakdown.find((b) => b.levelTier.level === detailLevelModal) || null,
+    [levelBreakdown, detailLevelModal],
   );
 
   // Application form state
@@ -218,10 +226,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
                 Separate Franchise Model · Strictly 5-Level ₹ Income
               </p>
 
-              <h1
-                style={{ fontSize: 'clamp(1.85rem, 3.2vw, 2.75rem)', textWrap: 'balance' }}
-                className="mt-3 font-display font-bold leading-tight text-[#111827]"
-              >
+              <h1 className="mt-3 font-display text-3xl font-bold leading-tight text-[#111827] lg:text-[2.55rem]">
                 Open a Certified <span className="text-[#145A1A]">Physiotherapy &amp; Ayurveda</span> Centre in Your District
               </h1>
 
@@ -266,49 +271,9 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
             </div>
           </div>
 
-          {/* Physiotherapy Centre Outlook Photo Gallery */}
-          <div className="space-y-3 lg:col-span-7">
-            <div className="relative overflow-hidden rounded-2xl border border-[#DCE5D5] bg-[#E8EFE3]">
-              <ResilientImage
-                src={outlookImage}
-                alt="Sandhya Herbs Physiotherapy Centre Exterior Outlook"
-                fallbackTitle="Sandhya Herbs Physiotherapy Centre Outlook"
-                className="aspect-[16/9] w-full object-cover"
-              />
-              <div className="border-t border-[#DCE5D5] bg-[#0A3D12] px-4 py-2.5 text-white flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#FACC15]">
-                  Official Physiotherapy &amp; Rehab Centre Exterior Outlook
-                </span>
-                <span className="text-[11px] text-[#ECFDF5]">
-                  Standardized Brand Facade &amp; Reception Architecture
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="overflow-hidden rounded-xl border border-[#DCE5D5] bg-[#FCFDFA]">
-                <ResilientImage
-                  src="/src/assets/images/clinic_reception_ref_1795795016083.jpg"
-                  alt="Physiotherapy Clinic Reception Interior"
-                  fallbackTitle="Clinic Reception Interior"
-                  className="aspect-[16/9] w-full object-cover"
-                />
-                <p className="px-3 py-2 text-[11px] font-semibold text-[#1F2937]">
-                  Clinic Consultation &amp; Herbal Dispensary Counter
-                </p>
-              </div>
-              <div className="overflow-hidden rounded-xl border border-[#DCE5D5] bg-[#FCFDFA]">
-                <ResilientImage
-                  src="/src/assets/images/hero_physio_clinic_1795497438438.jpg"
-                  alt="Physiotherapy Treatment Room Setup"
-                  fallbackTitle="Physiotherapy Treatment Zone"
-                  className="aspect-[16/9] w-full object-cover"
-                />
-                <p className="px-3 py-2 text-[11px] font-semibold text-[#1F2937]">
-                  OPD Physiotherapy &amp; Electrotherapy Room Blueprint
-                </p>
-              </div>
-            </div>
+          {/* Physiotherapy Centre Outlet & Treatment Carousel */}
+          <div className="lg:col-span-7">
+            <FranchiseClinicCarousel primaryOutletUrl={outlookImage} />
           </div>
         </section>
 
@@ -357,71 +322,107 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
           </div>
         </section>
 
-        {/* SECTION 3: FRANCHISE REFERRAL BENEFITS — STRICTLY 5 LEVELS ONLY */}
+        {/* SECTION 3: FRANCHISE REFERRAL BENEFITS — REAL 5-LEVEL EARNINGS & DRILLDOWN */}
         <section className="rounded-3xl border border-[#C7D7C0] bg-[#F3F8EE] p-6 lg:p-8">
           <div className="grid gap-8 lg:grid-cols-12">
-            <div className="space-y-4 lg:col-span-7">
-              <div>
-                <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#145A1A]">
-                  <Layers className="h-4 w-4" />
-                  02 · Franchise Sponsor Benefits (Strictly 5 Levels Only)
-                </p>
-                <h2 className="mt-1 font-display text-2xl font-bold text-[#111827]">
-                  Franchise Referral Income — Strictly 5 Levels Only
-                </h2>
-                <p className="mt-1.5 text-xs text-[#374151]">
-                  Separate from the 10-level product plan. Franchise sponsorship pays direct Rupee (₹) commission across 5 Admin-controlled levels on approved franchise onboarding.
-                </p>
+            <div className="space-y-4 lg:col-span-8">
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#145A1A]">
+                    <Layers className="h-4 w-4" />
+                    02 · Real 5-Level Franchise Income Tracker
+                  </p>
+                  <h2 className="mt-1 font-display text-2xl font-bold text-[#111827]">
+                    Your 5-Level Real Franchise Earnings
+                  </h2>
+                  <p className="mt-1.5 text-xs text-[#374151]">
+                    Shows only your verified real Rupees (₹) earned across 5 Admin-controlled levels. Click View Details on any level to inspect which Partner ID opened a franchise, the franchise amount, and your earned commission.
+                  </p>
+                </div>
               </div>
 
-              <div className="overflow-hidden rounded-2xl border border-[#DCE5D5] bg-[#FCFDFA]">
+              <div className="overflow-x-auto rounded-2xl border border-[#DCE5D5] bg-[#FCFDFA]">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#DCE5D5] bg-[#0A3D12] text-white">
                       <th className="px-4 py-3 font-semibold">Level</th>
-                      <th className="px-4 py-3 font-semibold">Sponsor Tier &amp; Benefit</th>
                       <th className="px-4 py-3 text-right font-semibold">Rate (%)</th>
-                      <th className="px-4 py-3 text-right font-semibold">Per Franchise (₹)</th>
+                      <th className="px-4 py-3 font-semibold">Earned From Partner IDs</th>
+                      <th className="px-4 py-3 text-right font-semibold">Your Real Income (₹)</th>
+                      <th className="px-4 py-3 text-right font-semibold">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E6EBE1]">
-                    {activeLevels.map((lvl) => {
-                      const rupeePerFranchise = Math.round(
-                        (packageFee * lvl.commissionRatePct) / 100,
-                      );
-                      return (
-                        <tr key={lvl.id} className="hover:bg-[#F5F9F0]">
-                          <td className="px-4 py-3 font-mono font-bold text-[#145A1A]">
-                            Level {lvl.level}
-                          </td>
-                          <td className="px-4 py-3">
-                            <p className="font-semibold text-[#111827]">
-                              {lvl.tierLabel}
-                            </p>
-                            <p className="text-[11px] text-[#4B5563]">
-                              {lvl.benefitSummary}
-                            </p>
-                          </td>
-                          <td className="px-4 py-3 text-right font-mono font-bold text-[#15803D]">
-                            {lvl.commissionRatePct}%
-                          </td>
-                          <td className="px-4 py-3 text-right font-mono font-bold text-[#111827]">
-                            {formatINR(rupeePerFranchise)}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {levelBreakdown.map(({ levelTier, totalEarned, entries, partnerIds }) => (
+                      <tr key={levelTier.id} className="hover:bg-[#F5F9F0]">
+                        <td className="px-4 py-3.5 align-top">
+                          <p className="font-mono font-bold text-[#145A1A]">
+                            Level {levelTier.level}
+                          </p>
+                          <p className="text-[11px] text-[#4B5563]">{levelTier.tierLabel}</p>
+                        </td>
+                        <td className="px-4 py-3.5 text-right align-top font-mono font-bold text-[#15803D]">
+                          {levelTier.commissionRatePct}%
+                        </td>
+                        <td className="px-4 py-3.5 align-top">
+                          {!authUser ? (
+                            <span className="text-[11px] text-[#6B7280]">Sign in to view IDs</span>
+                          ) : entries.length === 0 ? (
+                            <span className="text-[11px] text-[#6B7280]">No payout at this level yet</span>
+                          ) : (
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap gap-1">
+                                {partnerIds.slice(0, 3).map((code) => (
+                                  <span
+                                    key={code}
+                                    className="inline-flex rounded-md border border-[#C7D7C0] bg-[#ECFDF5] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#145A1A]"
+                                  >
+                                    {code}
+                                  </span>
+                                ))}
+                                {partnerIds.length > 3 && (
+                                  <span className="text-[10.5px] font-semibold text-[#4B5563]">
+                                    +{partnerIds.length - 3} more
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10.5px] text-[#4B5563]">
+                                {entries.length} approved franchise{entries.length === 1 ? '' : 's'}
+                              </p>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right align-top font-mono font-bold text-[#111827]">
+                          {authUser ? formatINR(totalEarned) : '₹0'}
+                        </td>
+                        <td className="px-4 py-3.5 text-right align-top">
+                          <button
+                            type="button"
+                            onClick={() => setDetailLevelModal(levelTier.level)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#145A1A]/30 bg-[#F4F8EF] px-2.5 py-1.5 text-[11px] font-bold text-[#145A1A] hover:bg-[#145A1A] hover:text-white transition-colors whitespace-nowrap"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            View Details
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                   <tfoot>
                     <tr className="border-t border-[#C7D7C0] bg-[#ECF2E8] font-bold text-[#0F2417]">
                       <td className="px-4 py-3 font-mono text-[#145A1A]">L1–L5 Total</td>
-                      <td className="px-4 py-3 text-xs">Combined 5-Level Franchise Payout Pool</td>
                       <td className="px-4 py-3 text-right font-mono text-[#15803D]">
                         {totalFiveLevelRatePct}%
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-[#145A1A]">
-                        {formatINR(totalFiveLevelPerCentreInr)}
+                      <td className="px-4 py-3 text-xs text-[#374151]">
+                        {authUser
+                          ? `${realFranchisePayouts.length} Verified Franchise Payout${realFranchisePayouts.length === 1 ? '' : 's'}`
+                          : 'Real Payout Total'}
                       </td>
+                      <td className="px-4 py-3 text-right font-mono text-[#145A1A]">
+                        {formatINR(totalRealFranchiseEarned)}
+                      </td>
+                      <td className="px-4 py-3" />
                     </tr>
                   </tfoot>
                 </table>
@@ -429,7 +430,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
             </div>
 
             {/* Right: Real Database Franchise Overview & Actual Earned Commissions */}
-            <div className="flex flex-col justify-between rounded-2xl border border-[#145A1A]/25 bg-[#0A3D12] p-6 text-white lg:col-span-5">
+            <div className="flex flex-col justify-between rounded-2xl border border-[#145A1A]/25 bg-[#0A3D12] p-6 text-white lg:col-span-4">
               <div className="space-y-4">
                 <div className="flex items-center gap-2 text-[#FACC15]">
                   <ShieldCheck className="h-5 w-5" />
@@ -438,7 +439,7 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
                   </h3>
                 </div>
                 <p className="text-xs text-[#D1FAE5]">
-                  Real rates and verified payouts only — all 5 level percentages and approvals are controlled directly by Admin.
+                  100% real data only — Admin controls all 5 level percentages and approvals. Zero estimate or projection figures.
                 </p>
 
                 <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#0D4A18] p-4">
@@ -452,10 +453,10 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
                   </div>
                   <div>
                     <p className="text-[10.5px] uppercase tracking-wider text-[#A7F3D0]">
-                      5-Level Pool Rate
+                      5-Level Total Rate
                     </p>
                     <p className="mt-0.5 font-mono text-base font-bold text-white">
-                      {totalFiveLevelRatePct}% ({formatINR(totalFiveLevelPerCentreInr)})
+                      {totalFiveLevelRatePct}%
                     </p>
                   </div>
                   <div>
@@ -479,49 +480,65 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
                 {authUser ? (
                   <div className="space-y-2 rounded-xl bg-[#072B0D] p-4">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-[#A7F3D0]">Your Franchise Payouts</span>
-                      <span className="font-mono text-sm font-bold text-[#FACC15]">
-                        {formatINR(totalRealFranchiseEarned)}
+                      <span className="font-semibold text-[#A7F3D0]">Recent ID Payouts</span>
+                      <span className="font-mono text-xs font-bold text-[#FACC15]">
+                        {realFranchisePayouts.length} Entries
                       </span>
                     </div>
-                    {realFranchiseCommissions.length === 0 ? (
+                    {realFranchisePayouts.length === 0 ? (
                       <p className="text-[11px] text-[#D1FAE5]/85">
-                        No approved franchise referral commissions credited yet. Real ₹ commissions appear here once Admin approves a franchise linked to your sponsor code.
+                        ₹0 credited yet. Once an approved district franchise links to your upline levels 1–5, exact Partner ID &amp; income details appear here.
                       </p>
                     ) : (
-                      <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
-                        {realFranchiseCommissions.slice(0, 6).map((c) => (
-                          <div
-                            key={c.id}
-                            className="flex items-center justify-between gap-2 rounded-lg bg-[#0D4A18] px-2.5 py-1.5"
+                      <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
+                        {realFranchisePayouts.slice(0, 6).map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setDetailLevelModal(p.level)}
+                            className="flex w-full items-center justify-between gap-2 rounded-lg bg-[#0D4A18] px-2.5 py-2 text-left hover:bg-[#145A1A] transition-colors"
                           >
-                            <span className="truncate text-[#ECFDF5]">{c.description}</span>
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-white">
+                                L{p.level} · {p.buyerMemberCode}
+                              </p>
+                              <p className="truncate text-[10px] text-[#A7F3D0]">
+                                {p.districtName} · Pkg {formatINR(p.franchiseAmount)}
+                              </p>
+                            </div>
                             <span className="font-mono font-bold text-[#FACC15] shrink-0">
-                              +{formatINR(c.amount)}
+                              +{formatINR(p.earnedAmount)}
                             </span>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-xl bg-[#072B0D] p-4 space-y-2">
+                  <div className="rounded-xl bg-[#072B0D] p-4 space-y-2.5">
                     <p className="text-xs font-semibold text-[#FACC15]">
                       Track Your Verified Franchise Commissions
                     </p>
                     <p className="text-[11px] text-[#D1FAE5]/90">
-                      Sign in to view your submitted district applications and real 5-level commissions credited on Admin approval.
+                      Sign in to inspect your real Level 1–5 income, which Partner ID took each franchise, and its exact package value.
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal('signin')}
+                      className="w-full rounded-lg bg-[#FACC15] px-3 py-2 text-xs font-bold text-[#0F2417] hover:bg-[#FDE047]"
+                    >
+                      Sign In Now
+                    </button>
                   </div>
                 )}
               </div>
 
               <div className="mt-5 border-t border-white/20 pt-4">
                 <p className="text-[11px] uppercase tracking-wider text-[#A7F3D0]">
-                  {authUser ? 'Real Credited Franchise Income' : '5-Level Pool Per Approved Centre'}
+                  Your Total Real Franchise Income
                 </p>
                 <p className="mt-1 font-mono text-2xl font-bold text-[#FACC15]">
-                  {authUser ? formatINR(totalRealFranchiseEarned) : formatINR(totalFiveLevelPerCentreInr)}
+                  {authUser ? formatINR(totalRealFranchiseEarned) : '₹0'}
                 </p>
               </div>
             </div>
@@ -753,6 +770,139 @@ export const DesktopFranchise: React.FC<DesktopFranchiseProps> = ({
           </div>
         </section>
       </main>
+
+      {/* Level Payout Details Drilldown Modal */}
+      {selectedLevelDetail && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Level ${selectedLevelDetail.levelTier.level} Franchise Income Details`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-3xl overflow-hidden rounded-3xl border border-[#C7D7C0] bg-[#FCFDFA] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE5D5] bg-[#0A3D12] px-6 py-4 text-white">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#FACC15]">
+                  Level {selectedLevelDetail.levelTier.level} · {selectedLevelDetail.levelTier.commissionRatePct}% Rate
+                </p>
+                <h3 className="font-display text-lg font-bold">
+                  {selectedLevelDetail.levelTier.tierLabel} — Payout Breakdown
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailLevelModal(null)}
+                aria-label="Close level details"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-white hover:bg-white/25"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="grid gap-3 rounded-2xl border border-[#DCE5D5] bg-[#F3F8EE] p-4 sm:grid-cols-3">
+                <div>
+                  <p className="text-[11px] font-semibold text-[#4B5563]">Commission Rate</p>
+                  <p className="font-mono text-lg font-bold text-[#145A1A]">
+                    {selectedLevelDetail.levelTier.commissionRatePct}%
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold text-[#4B5563]">Franchises Count</p>
+                  <p className="font-mono text-lg font-bold text-[#111827]">
+                    {selectedLevelDetail.entries.length}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold text-[#4B5563]">Your Real Level {selectedLevelDetail.levelTier.level} Income</p>
+                  <p className="font-mono text-lg font-bold text-[#15803D]">
+                    {formatINR(selectedLevelDetail.totalEarned)}
+                  </p>
+                </div>
+              </div>
+
+              {!authUser ? (
+                <div className="rounded-2xl border border-[#DCE5D5] bg-[#F7FAF3] p-6 text-center space-y-3">
+                  <p className="text-sm font-semibold text-[#111827]">
+                    Sign in to view Partner IDs and real franchise payouts for Level {selectedLevelDetail.levelTier.level}.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailLevelModal(null);
+                      openAuthModal('signin');
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#145A1A] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#0E4413]"
+                  >
+                    Sign In
+                  </button>
+                </div>
+              ) : selectedLevelDetail.entries.length === 0 ? (
+                <div className="rounded-2xl border border-[#DCE5D5] bg-[#F7FAF3] p-6 text-center">
+                  <p className="text-sm font-semibold text-[#111827]">
+                    No approved franchise income at Level {selectedLevelDetail.levelTier.level} yet.
+                  </p>
+                  <p className="mt-1 text-xs text-[#4B5563]">
+                    When a member on your Level {selectedLevelDetail.levelTier.level} opens a district franchise and Admin approves it, their Partner ID, franchise package amount, and your earned commission will display here.
+                  </p>
+                </div>
+              ) : (
+                <div className="max-h-80 overflow-auto rounded-2xl border border-[#DCE5D5]">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#DCE5D5] bg-[#F3F8EE] text-[#145A1A]">
+                        <th className="px-4 py-2.5 font-bold">Partner ID</th>
+                        <th className="px-4 py-2.5 font-bold">Franchise Buyer &amp; District</th>
+                        <th className="px-4 py-2.5 text-right font-bold">Franchise Amount</th>
+                        <th className="px-4 py-2.5 text-right font-bold">Rate</th>
+                        <th className="px-4 py-2.5 text-right font-bold">Your Income</th>
+                        <th className="px-4 py-2.5 text-right font-bold">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6EBE1]">
+                      {selectedLevelDetail.entries.map((entry) => (
+                        <tr key={entry.id} className="hover:bg-[#F7FAF3]">
+                          <td className="px-4 py-3 font-mono font-bold text-[#145A1A]">
+                            {entry.buyerMemberCode}
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-[#111827]">{entry.buyerName}</p>
+                            <p className="text-[11px] text-[#4B5563]">
+                              {entry.districtName}, {entry.stateName}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-semibold text-[#111827]">
+                            {formatINR(entry.franchiseAmount)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono text-[#15803D]">
+                            {entry.ratePct || selectedLevelDetail.levelTier.commissionRatePct}%
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-[#15803D]">
+                            +{formatINR(entry.earnedAmount)}
+                          </td>
+                          <td className="px-4 py-3 text-right text-[11px] text-[#4B5563]">
+                            {formatFranchisePayoutDate(entry.createdAt)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDetailLevelModal(null)}
+                  className="rounded-xl bg-[#145A1A] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#0E4413]"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

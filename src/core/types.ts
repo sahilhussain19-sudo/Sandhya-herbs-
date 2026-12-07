@@ -259,6 +259,20 @@ export interface FranchiseLevelTier {
   updatedAt?: unknown;
 }
 
+export interface FranchisePayoutDetail {
+  id: string;
+  level: number;
+  ratePct: number;
+  earnedAmount: number;
+  franchiseAmount: number;
+  buyerMemberCode: string;
+  buyerName: string;
+  districtName: string;
+  stateName: string;
+  status: 'credited' | 'pending_payout' | 'paid_out' | 'rejected';
+  createdAt: unknown;
+}
+
 export interface FranchiseDistrictSlot {
   id: string;
   stateCode: string;

@@ -24,16 +24,19 @@ import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
 import { countMemberDirects, getOpenLevelsSummary } from '../core/mlmUnlockRules';
 import type { DepositPaymentMode } from '../core/types';
+import { AccountFranchiseIncomeSection } from '../components/AccountFranchiseIncomeSection';
 import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
 
 interface DesktopDashboardProps {
   onOpenMlmPlan?: () => void;
+  onOpenFranchise?: () => void;
   onOpenCart?: () => void;
   onOpenStore?: () => void;
 }
 
 export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   onOpenMlmPlan,
+  onOpenFranchise,
   onOpenCart,
   onOpenStore,
 }) => {
@@ -451,6 +454,8 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
           )}
         </div>
       </div>
+
+      <AccountFranchiseIncomeSection onOpenFranchise={onOpenFranchise} />
 
       <PartnerRegistrationCard />
 

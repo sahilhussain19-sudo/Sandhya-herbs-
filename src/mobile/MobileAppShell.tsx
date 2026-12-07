@@ -158,6 +158,7 @@ export const MobileAppShell: React.FC = () => {
           <MobileDashboardApp
             onOpenMlmPlan={() => setTab('plan')}
             onOpenTree={() => setTab('tree')}
+            onOpenFranchise={() => setTab('franchise')}
             onOpenCart={() => setCartOpen(true)}
             onOpenShop={() => setTab('shop')}
           />

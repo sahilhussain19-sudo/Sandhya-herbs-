@@ -259,7 +259,7 @@ export const DEFAULT_SYSTEM_CONFIG: Omit<SystemConfig, 'updatedAt'> = {
   depositQrUrl: '',
   idActivationFeeInr: 1500,
   franchisePackageFeeInr: 500000,
-  franchiseOutlookImageUrl: '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
+  franchiseOutlookImageUrl: '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png',
   updatedBy: 'system',
 };
 
@@ -430,7 +430,10 @@ export const PRESET_GALLERY_IMAGES = [
   { label: 'Joint Relief Oil 50ml (sandhyaherbs.com)', url: '/assets/products/joint_relief_oil.jpg' },
   { label: 'Gond Siyaah Row 100g (sandhyaherbs.com)', url: '/assets/products/pure_kala_gond_powder.jpg' },
   { label: 'Ayurvedic Wellness Banner', url: '/src/assets/images/banner_ayurveda_ref_1795795015892.jpg' },
-  { label: 'Tier-3 City Franchise Outlet Outlook', url: '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg' },
+  { label: 'SandhyaHerbs Franchise Outlet Facade', url: '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png' },
+  { label: 'Physiotherapy Knee Rehab Session', url: '/src/assets/images/physio_knee_session_1796640600688.jpg' },
+  { label: 'Physiotherapy Spine & Back Session', url: '/assets/physio_back_therapy_clean.jpg' },
+  { label: 'Physiotherapy Neck & Shoulder Care', url: '/src/assets/images/physio_shoulder_cervical_1796640601414.jpg' },
   { label: 'Clinic Reception Interior', url: '/src/assets/images/clinic_reception_ref_1795795016083.jpg' },
 ];
 

@@ -30,7 +30,7 @@ const SEED_SYSTEM_CONFIG = {
   depositQrUrl: '',
   idActivationFeeInr: 1500,
   franchisePackageFeeInr: 500000,
-  franchiseOutlookImageUrl: '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
+  franchiseOutlookImageUrl: '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png',
   updatedBy: 'system',
 };
 
@@ -360,12 +360,17 @@ async function runSeedOnce() {
   } else {
     await db
       .update(systemConfig)
-      .set({ franchiseOutlookImageUrl: '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg' })
+      .set({
+        franchiseOutlookImageUrl:
+          '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png',
+      })
       .where(
-        eq(
-          systemConfig.franchiseOutlookImageUrl,
+        inArray(systemConfig.franchiseOutlookImageUrl, [
           '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg',
-        ),
+          '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
+          '/assets/aistudio/WhatsApp_Image_2026-12-02_at_7.50.42_AM_6a1b1b4d.jpeg',
+          '/assets/sandhya_clinic_outlet_clean.jpg',
+        ]),
       );
   }
 

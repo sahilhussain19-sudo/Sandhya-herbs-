@@ -646,6 +646,7 @@ async function startServer() {
         myNotifs,
         reportRows,
         myFranchiseInquiries,
+        cfgRows,
       ] = await Promise.all([
         db
           .select()
@@ -684,13 +685,90 @@ async function startServer() {
           .where(eq(franchiseInquiries.userId, caller.uid))
           .orderBy(desc(franchiseInquiries.createdAt))
           .limit(50),
+        db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1),
       ]);
+
+      const defaultPkgFee = Math.max(10000, Number(cfgRows[0]?.franchisePackageFeeInr) || 500000);
+      const frCommissions = myCommissions.filter(
+        (c) => c.id.startsWith('com-fr-') || /^Franchise Level \d+/i.test(c.description),
+      );
+      const linkedInqIds = Array.from(
+        new Set(
+          frCommissions
+            .map((c) => c.sourceOrderId)
+            .filter((v): v is string => typeof v === 'string' && v.length > 0),
+        ),
+      );
+
+      const linkedInqRows =
+        linkedInqIds.length > 0
+          ? await db.select().from(franchiseInquiries).where(inArray(franchiseInquiries.id, linkedInqIds))
+          : [];
+      const inquiryById = new Map(linkedInqRows.map((i) => [i.id, i]));
+
+      const buyerUids = Array.from(new Set(linkedInqRows.map((i) => i.userId).filter(Boolean)));
+      const buyerUsers =
+        buyerUids.length > 0
+          ? await db
+              .select({
+                uid: users.uid,
+                memberCode: users.memberCode,
+                displayName: users.displayName,
+              })
+              .from(users)
+              .where(inArray(users.uid, buyerUids))
+          : [];
+      const buyerByUid = new Map(buyerUsers.map((u) => [u.uid, u]));
+
+      const franchisePayoutDetails = frCommissions.map((c) => {
+        const inq = c.sourceOrderId ? inquiryById.get(c.sourceOrderId) : undefined;
+        const buyerUser = inq ? buyerByUid.get(inq.userId) : undefined;
+        const lvlMatch = c.description.match(/Franchise Level (\d+)/i) || c.id.match(/-l(\d+)-/i);
+        const rateMatch = c.description.match(/\((\d+(?:\.\d+)?)%\)/);
+        const pkgMatch = c.description.match(/Pkg\s*₹?([\d,]+)/i);
+        const idMatch = c.description.match(/ID\s+([A-Z0-9-]+)/i);
+        const locMatch = c.description.match(/(?:—|·)\s*([^,—·]+),\s*([A-Za-z\s]+)$/);
+
+        const level = Math.max(1, Math.min(5, Number(lvlMatch?.[1]) || 1));
+        const ratePct = Number(rateMatch?.[1]) || 0;
+        const earnedAmount = Number(c.amount) || 0;
+        const parsedPkg = pkgMatch ? Number(pkgMatch[1].replace(/,/g, '')) : 0;
+        const franchiseAmount =
+          parsedPkg > 0
+            ? parsedPkg
+            : ratePct > 0 && earnedAmount > 0
+              ? Math.round((earnedAmount * 100) / ratePct)
+              : defaultPkgFee;
+
+        const cleanSourceCode = c.sourceMemberCode?.trim() || '';
+        const looksLikeMemberId = cleanSourceCode.length > 0 && cleanSourceCode !== inq?.districtName;
+        const buyerMemberCode =
+          buyerUser?.memberCode ||
+          idMatch?.[1] ||
+          (looksLikeMemberId ? cleanSourceCode : '') ||
+          'Franchise Partner';
+
+        return {
+          id: c.id,
+          level,
+          ratePct,
+          earnedAmount,
+          franchiseAmount,
+          buyerMemberCode,
+          buyerName: inq?.applicantName || buyerUser?.displayName || 'Franchise Owner',
+          districtName: inq?.districtName || locMatch?.[1]?.trim() || cleanSourceCode || 'District Centre',
+          stateName: inq?.stateName || inq?.stateCode || locMatch?.[2]?.trim() || 'India',
+          status: c.status,
+          createdAt: c.createdAt,
+        };
+      });
 
       res.json({
         profile: sanitizePublicUser(userRow),
         genealogyNodes: nodeRows,
         orders: myOrders,
         commissions: myCommissions,
+        franchisePayoutDetails,
         depositRequests: myDeposits,
         withdrawalRequests: myWithdrawals,
         notifications: myNotifs,
@@ -2951,6 +3029,8 @@ async function startServer() {
           const allUserRows = await tx.select().from(users);
           const byCode = new Map(allUserRows.map((u) => [u.memberCode.toUpperCase(), u]));
           const byUid = new Map(allUserRows.map((u) => [u.uid, u]));
+          const applicantUser = byUid.get(inq.userId);
+          const buyerMemberCode = applicantUser?.memberCode || 'FR-PARTNER';
 
           let currentSponsorUid: string | undefined = byCode.get(inq.sponsorCode.trim().toUpperCase())?.uid;
           const visited = new Set<string>([inq.userId]);
@@ -2981,10 +3061,10 @@ async function startServer() {
                 id: `com-fr-${Date.now()}-l${levelNum}-${crypto.randomBytes(2).toString('hex')}`,
                 userId: spUser.uid,
                 sourceOrderId: inq.id,
-                sourceMemberCode: inq.districtName.slice(0, 24),
+                sourceMemberCode: buyerMemberCode,
                 type: 'direct',
                 amount: computedAmount,
-                description: `Franchise Level ${levelNum} (${ratePct}%) commission — ${inq.districtName}, ${inq.stateCode}`.slice(
+                description: `Franchise Level ${levelNum} (${ratePct}%) · ID ${buyerMemberCode} · Pkg ₹${packageFee.toLocaleString('en-IN')} · ${inq.districtName}, ${inq.stateCode}`.slice(
                   0,
                   240,
                 ),
@@ -2996,7 +3076,7 @@ async function startServer() {
                 id: `notif-frl${levelNum}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
                 userId: spUser.uid,
                 title: `Franchise Level ${levelNum} Commission Credited`,
-                body: `₹${computedAmount} (${ratePct}%) credited for ${inq.districtName}, ${inq.stateName} franchise approval.`.slice(
+                body: `₹${computedAmount.toLocaleString('en-IN')} (${ratePct}%) credited from ${buyerMemberCode} (₹${packageFee.toLocaleString('en-IN')} ${inq.districtName}, ${inq.stateName} franchise).`.slice(
                   0,
                   300,
                 ),
@@ -3557,7 +3637,8 @@ async function startServer() {
         idActivationFeeInr: Math.max(100, Math.min(500000, Math.round(Number(cfg.idActivationFeeInr ?? 1500)))),
         franchisePackageFeeInr: Math.max(10000, Math.round(Number(cfg.franchisePackageFeeInr ?? 500000))),
         franchiseOutlookImageUrl: String(
-          cfg.franchiseOutlookImageUrl || '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
+          cfg.franchiseOutlookImageUrl ||
+            '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png',
         ).slice(0, 500),
         updatedBy: req.user!.uid,
         updatedAt: new Date(),

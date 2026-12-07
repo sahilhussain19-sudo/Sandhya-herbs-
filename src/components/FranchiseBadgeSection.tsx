@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowRight, Award, MapPin, ShieldCheck } from 'lucide-react';
 import { useApp } from '../core/AppContext';
+import { OUTLET_REFERENCE_PATH } from '../core/franchisePayoutUtils';
 import { ResilientImage } from './ResilientImage';
 import { SandhyaBrandMark } from './SandhyaLogo';
 
@@ -16,9 +17,13 @@ export const FranchiseBadgeSection: React.FC<FranchiseBadgeSectionProps> = ({
   const { systemConfig, franchiseDistricts, franchiseLevels, language } = useApp();
   const isHi = language === 'hi';
 
+  const rawOutlet = systemConfig.franchiseOutlookImageUrl;
   const outletImg =
-    systemConfig.franchiseOutlookImageUrl ||
-    '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg';
+    rawOutlet &&
+    !rawOutlet.includes('WhatsApp_Image_2026-12-02_at_7.50.42_AM') &&
+    !rawOutlet.includes('sandhya_clinic_outlet_clean.jpg')
+      ? rawOutlet
+      : OUTLET_REFERENCE_PATH;
 
   const openDistrictsCount = franchiseDistricts.filter((d) => d.status === 'open').length;
   const vacantDistrictsCount = franchiseDistricts.filter((d) => d.status === 'vacant').length;
@@ -101,10 +106,10 @@ export const FranchiseBadgeSection: React.FC<FranchiseBadgeSectionProps> = ({
                 compact ? 'justify-between border-t border-[#E6DEC5] pt-3' : 'sm:flex-row'
               }`}
             >
-              <div className="h-16 w-24 shrink-0 overflow-hidden rounded-xl border-2 border-[#D4A926] bg-[#11581E]/10 sm:h-20 sm:w-28">
+              <div className="h-20 w-24 shrink-0 overflow-hidden rounded-xl border-2 border-[#D4A926] bg-[#11581E]/10 sm:h-24 sm:w-28">
                 <ResilientImage
                   src={outletImg}
-                  alt="SANDHYAHERBS Tier-3 Franchise Outlet Center"
+                  alt="SANDHYAHERBS Franchise Outlet Center"
                   fallbackTitle="Franchise Outlet"
                   className="h-full w-full object-cover"
                 />

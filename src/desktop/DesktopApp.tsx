@@ -197,6 +197,7 @@ export const DesktopApp: React.FC = () => {
               {route === 'dashboard' && (
                 <DesktopDashboard
                   onOpenMlmPlan={() => setRoute('plan')}
+                  onOpenFranchise={() => setRoute('franchise')}
                   onOpenCart={() => setCartOpen(true)}
                   onOpenStore={() => setRoute('landing')}
                 />

@@ -25,6 +25,7 @@ import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
 import { countMemberDirects, getOpenLevelsSummary } from '../core/mlmUnlockRules';
 import type { DepositPaymentMode } from '../core/types';
+import { AccountFranchiseIncomeSection } from '../components/AccountFranchiseIncomeSection';
 import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
 
 const ProgressRing: React.FC<{
@@ -76,6 +77,7 @@ const ProgressRing: React.FC<{
 interface MobileDashboardAppProps {
   onOpenMlmPlan?: () => void;
   onOpenTree?: () => void;
+  onOpenFranchise?: () => void;
   onOpenCart?: () => void;
   onOpenShop?: () => void;
 }
@@ -83,6 +85,7 @@ interface MobileDashboardAppProps {
 export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
   onOpenMlmPlan,
   onOpenTree,
+  onOpenFranchise,
   onOpenCart,
   onOpenShop,
 }) => {
@@ -630,6 +633,8 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
           </div>
         </section>
       )}
+
+      <AccountFranchiseIncomeSection compact onOpenFranchise={onOpenFranchise} />
 
       {/* Commission Ledger Tap List */}
       <section className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">

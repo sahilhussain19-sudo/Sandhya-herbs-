@@ -4,12 +4,15 @@ import {
   Award,
   Check,
   Copy,
+  Eye,
   Layers,
   MessageSquareShare,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { useApp } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
+import { formatFranchisePayoutDate } from '../core/franchisePayoutUtils';
 import { formatINR, t } from '../core/i18n';
 import {
   computeRealLevelStats,
@@ -39,6 +42,7 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
   } = useApp();
 
   const [copiedType, setCopiedType] = useState<'link' | 'invite' | null>(null);
+  const [detailLevel, setDetailLevel] = useState<number | null>(null);
 
   const referralCode = profile?.memberCode || '';
   const referralUrl = getReferralLink(referralCode);
@@ -54,6 +58,11 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
   const realLevels = useMemo(
     () => computeRealLevelStats(profile?.uid, mlmLevels, genealogyNodes, commissions),
     [commissions, genealogyNodes, mlmLevels, profile?.uid],
+  );
+
+  const selectedLevelDetail = useMemo(
+    () => realLevels.find((r) => r.level === detailLevel) || null,
+    [realLevels, detailLevel],
   );
 
   const activeRanks = useMemo(
@@ -299,6 +308,7 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
                 <th className="py-2.5 text-right font-medium">Level Sales (₹)</th>
                 <th className="py-2.5 text-right font-medium">Real Income (₹)</th>
                 <th className="py-2.5 pl-6 font-medium">Directs Needed &amp; Status</th>
+                <th className="py-2.5 pl-4 text-right font-medium">Details</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#DCE6D6]">
@@ -339,6 +349,16 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
                         )}
                       </div>
                     </td>
+                    <td className="py-3 pl-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setDetailLevel(row.level)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#145A1A]/30 bg-[#FCFDFA] px-2.5 py-1 text-[11px] font-semibold text-[#145A1A] hover:bg-[#145A1A] hover:text-white transition-colors whitespace-nowrap"
+                      >
+                        <Eye className="h-3 w-3" />
+                        {language === 'hi' ? 'विवरण देखें' : 'View Detail'}
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
@@ -357,7 +377,9 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
                 <td className="py-3 text-right font-mono text-sm font-bold text-[#145A1A] tabular-nums">
                   {formatINR(totalRealIncome)}
                 </td>
-                <td className="py-3 pl-6 text-xs text-[#43594A]">Verified ₹ commission ledger</td>
+                <td colSpan={2} className="py-3 pl-6 text-xs text-[#43594A]">
+                  Verified ₹ commission ledger
+                </td>
               </tr>
             </tfoot>
           </table>
@@ -407,6 +429,163 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
           </table>
         </div>
       </section>
+
+      {/* Level Payout Details Modal */}
+      {selectedLevelDetail && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Level ${selectedLevelDetail.level} Income Details`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-3xl overflow-hidden rounded-3xl border border-[#C7D7C0] bg-[#FCFDFA] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE5D5] bg-[#0A3D12] px-6 py-4 text-white">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#FACC15]">
+                  Level {selectedLevelDetail.level} · {selectedLevelDetail.commissionRatePct}% Rate
+                </p>
+                <h3 className="font-display text-lg font-bold">
+                  {language === 'hi' ? selectedLevelDetail.tierLabelHi : selectedLevelDetail.tierLabel}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailLevel(null)}
+                aria-label="Close level details"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-white hover:bg-white/25"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[75vh] overflow-y-auto p-6 space-y-5">
+              <div className="grid gap-3 rounded-2xl border border-[#DCE5D5] bg-[#F3F8EE] p-4 sm:grid-cols-3">
+                <div>
+                  <p className="text-[11px] font-semibold text-[#4B5563]">Commission Rate</p>
+                  <p className="font-mono text-lg font-bold text-[#145A1A] tabular-nums">
+                    {selectedLevelDetail.commissionRatePct}%
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold text-[#4B5563]">Team Members</p>
+                  <p className="font-mono text-lg font-bold text-[#111827] tabular-nums">
+                    {selectedLevelDetail.membersCount}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold text-[#4B5563]">Real Level {selectedLevelDetail.level} Income</p>
+                  <p className="font-mono text-lg font-bold text-[#15803D] tabular-nums">
+                    {formatINR(selectedLevelDetail.earnedInr)}
+                  </p>
+                </div>
+              </div>
+
+              {!authUser ? (
+                <div className="rounded-2xl border border-[#DCE5D5] bg-[#F7FAF3] p-6 text-center space-y-3">
+                  <p className="text-sm font-semibold text-[#111827]">
+                    Sign in to view which Partner ID generated your Level {selectedLevelDetail.level} commissions.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailLevel(null);
+                      openAuthModal('signin');
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#145A1A] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#0E4413]"
+                  >
+                    Sign In
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#145A1A]">
+                      Commission Received From Partner IDs ({selectedLevelDetail.payouts.length})
+                    </h4>
+                    {selectedLevelDetail.payouts.length === 0 ? (
+                      <div className="rounded-2xl border border-[#DCE5D5] bg-[#F7FAF3] p-5 text-center">
+                        <p className="text-xs font-semibold text-[#111827]">
+                          No commission credited at Level {selectedLevelDetail.level} yet.
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#4B5563]">
+                          When a partner at Level {selectedLevelDetail.level} places a product order or activates an ID, their Partner ID and your credited ₹ income appear here.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto rounded-2xl border border-[#DCE5D5]">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-[#DCE5D5] bg-[#F3F8EE] text-[#145A1A]">
+                              <th className="px-4 py-2.5 font-bold">Partner ID</th>
+                              <th className="px-4 py-2.5 font-bold">Partner Name</th>
+                              <th className="px-4 py-2.5 font-bold">Activity / Order</th>
+                              <th className="px-4 py-2.5 text-right font-bold">Your Income</th>
+                              <th className="px-4 py-2.5 text-right font-bold">Date</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E6EBE1]">
+                            {selectedLevelDetail.payouts.map((p) => (
+                              <tr key={p.id} className="hover:bg-[#F7FAF3]">
+                                <td className="px-4 py-2.5 font-mono font-bold text-[#145A1A]">
+                                  {p.sourceMemberCode}
+                                </td>
+                                <td className="px-4 py-2.5 font-medium text-[#111827]">
+                                  {p.sourceMemberName}
+                                </td>
+                                <td className="px-4 py-2.5 text-[#4B5563]">{p.description}</td>
+                                <td className="px-4 py-2.5 text-right font-mono font-bold text-[#15803D] tabular-nums">
+                                  +{formatINR(p.amount)}
+                                </td>
+                                <td className="px-4 py-2.5 text-right text-[11px] text-[#4B5563]">
+                                  {formatFranchisePayoutDate(p.createdAt)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {selectedLevelDetail.members.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#145A1A]">
+                        Registered Team IDs at Level {selectedLevelDetail.level} ({selectedLevelDetail.members.length})
+                      </h4>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {selectedLevelDetail.members.map((m) => (
+                          <div
+                            key={m.uid}
+                            className="flex items-center justify-between rounded-xl border border-[#DCE5D5] bg-[#F7FAF3] px-3.5 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-[#111827]">{m.displayName}</p>
+                              <p className="font-mono text-[11px] font-bold text-[#145A1A]">{m.memberCode}</p>
+                            </div>
+                            <span className="font-mono text-[11px] font-bold text-[#4B5563] tabular-nums">
+                              Sales: {formatINR(m.personalSales)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDetailLevel(null)}
+                  className="rounded-xl bg-[#145A1A] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#0E4413]"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

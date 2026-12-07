@@ -84,11 +84,23 @@ export function getOpenLevelsSummary(
   };
 }
 
+export interface MlmLevelPayoutDetail {
+  id: string;
+  sourceMemberCode: string;
+  sourceMemberName: string;
+  amount: number;
+  description: string;
+  status: CommissionEntry['status'];
+  createdAt: unknown;
+}
+
 export interface RealLevelStat extends MlmLevelTier {
   membersCount: number;
   activeMembersCount: number;
   levelSales: number;
   earnedInr: number;
+  members: GenealogyNode[];
+  payouts: MlmLevelPayoutDetail[];
 }
 
 export function computeRealLevelStats(
@@ -102,6 +114,13 @@ export function computeRealLevelStats(
 
   const nodesByLevel = new Map<number, GenealogyNode[]>();
   const levelByMemberCode = new Map<string, number>();
+  const memberByCode = new Map<string, GenealogyNode>();
+
+  for (const node of genealogyNodes) {
+    if (node.memberCode) {
+      memberByCode.set(node.memberCode.toUpperCase(), node);
+    }
+  }
 
   if (uid && genealogyNodes.length > 0) {
     const childrenMap = new Map<string, GenealogyNode[]>();
@@ -137,9 +156,17 @@ export function computeRealLevelStats(
   }
 
   const earnedByLevel = new Map<number, number>();
+  const payoutsByLevel = new Map<number, MlmLevelPayoutDetail[]>();
+
   if (uid && commissions.length > 0) {
     for (const entry of commissions) {
       if (entry.type !== 'direct' || entry.status === 'rejected') continue;
+      if (
+        (entry.id || '').startsWith('com-fr-') ||
+        /^Franchise Level \d+/i.test(entry.description || '')
+      ) {
+        continue;
+      }
       const amt = Number(entry.amount || 0);
       if (amt <= 0) continue;
 
@@ -162,6 +189,20 @@ export function computeRealLevelStats(
 
       if (lvlNum >= 1 && lvlNum <= maxLevel) {
         earnedByLevel.set(lvlNum, (earnedByLevel.get(lvlNum) || 0) + amt);
+        const fromMatch = /\bfrom\s+([A-Z0-9-]+)/i.exec(entry.description || '');
+        const cleanCode = (entry.sourceMemberCode || fromMatch?.[1] || '').trim().toUpperCase();
+        const linkedMember = cleanCode ? memberByCode.get(cleanCode) : undefined;
+        const list = payoutsByLevel.get(lvlNum) || [];
+        list.push({
+          id: entry.id,
+          sourceMemberCode: cleanCode || 'Direct Order',
+          sourceMemberName: linkedMember?.displayName || 'Partner Order',
+          amount: amt,
+          description: entry.description || `Level ${lvlNum} Commission`,
+          status: entry.status,
+          createdAt: entry.createdAt,
+        });
+        payoutsByLevel.set(lvlNum, list);
       }
     }
   }
@@ -171,12 +212,15 @@ export function computeRealLevelStats(
     const activeMembersCount = members.filter((m) => m.status === 'active').length;
     const levelSales = members.reduce((sum, m) => sum + Number(m.personalSales || 0), 0);
     const earnedInr = earnedByLevel.get(tier.level) || 0;
+    const payouts = payoutsByLevel.get(tier.level) || [];
     return {
       ...tier,
       membersCount: members.length,
       activeMembersCount,
       levelSales,
       earnedInr,
+      members,
+      payouts,
     };
   });
 }

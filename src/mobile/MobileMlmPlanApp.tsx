@@ -4,12 +4,15 @@ import {
   Award,
   Check,
   Copy,
+  Eye,
   Layers,
   MessageSquareShare,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { useApp } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
+import { formatFranchisePayoutDate } from '../core/franchisePayoutUtils';
 import { formatINR, t } from '../core/i18n';
 import {
   computeRealLevelStats,
@@ -39,6 +42,7 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
   } = useApp();
 
   const [copiedType, setCopiedType] = useState<'link' | 'invite' | null>(null);
+  const [detailLevel, setDetailLevel] = useState<number | null>(null);
 
   const referralCode = profile?.memberCode || '';
   const referralUrl = getReferralLink(referralCode);
@@ -54,6 +58,11 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
   const realLevels = useMemo(
     () => computeRealLevelStats(profile?.uid, mlmLevels, genealogyNodes, commissions),
     [commissions, genealogyNodes, mlmLevels, profile?.uid],
+  );
+
+  const selectedLevelDetail = useMemo(
+    () => realLevels.find((r) => r.level === detailLevel) || null,
+    [realLevels, detailLevel],
   );
 
   const activeRanks = useMemo(
@@ -236,8 +245,8 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
             const reqDirects = Math.max(0, Number(row.requiredDirects ?? 0));
             const isOpen = authUser ? isLevelUnlockedForDirects(row, myDirectCount) : reqDirects === 0;
             return (
-              <div key={row.level} className="flex items-center justify-between py-3">
-                <div className="min-w-0 pr-2">
+              <div key={row.level} className="flex items-center justify-between gap-2 py-3">
+                <div className="min-w-0 pr-1">
                   <div className="flex items-center gap-1.5">
                     <p className="text-xs font-bold text-[#0F2417]">
                       Level {row.level} · {row.commissionRatePct}%
@@ -261,10 +270,18 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
                     {language === 'hi' ? row.unlockRequirementHi : row.unlockRequirement}
                   </p>
                 </div>
-                <div className="shrink-0 text-right">
+                <div className="shrink-0 flex flex-col items-end gap-1.5">
                   <span className="font-mono text-xs font-bold text-[#166534] tabular-nums">
                     {formatINR(row.earnedInr)}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setDetailLevel(row.level)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#145A1A]/30 bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#145A1A] active:scale-[0.97] whitespace-nowrap"
+                  >
+                    <Eye className="h-3 w-3" />
+                    {language === 'hi' ? 'विवरण देखें' : 'View Detail'}
+                  </button>
                 </div>
               </div>
             );
@@ -303,6 +320,157 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
           ))}
         </div>
       </section>
+
+      {/* Mobile Bottom Sheet Modal: View Level Details */}
+      {selectedLevelDetail && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Level ${selectedLevelDetail.level} Income Details`}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-xs"
+        >
+          <div className="max-h-[85vh] w-full max-w-lg overflow-hidden rounded-t-3xl border-t border-[#C7D7C0] bg-[#FCFDFA] shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0A3D12] px-4 py-3.5 text-white">
+              <div>
+                <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#FACC15]">
+                  Level {selectedLevelDetail.level} · {selectedLevelDetail.commissionRatePct}% Rate
+                </p>
+                <h3 className="font-display text-sm font-bold">
+                  {language === 'hi' ? selectedLevelDetail.tierLabelHi : selectedLevelDetail.tierLabel}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailLevel(null)}
+                aria-label="Close level details"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[70vh] overflow-y-auto p-4 space-y-3">
+              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#DCE5D5] bg-[#F3F8EE] p-3 text-center">
+                <div>
+                  <p className="text-[10px] text-[#4B5563]">Rate</p>
+                  <p className="font-mono text-sm font-bold text-[#145A1A]">
+                    {selectedLevelDetail.commissionRatePct}%
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-[#4B5563]">Members</p>
+                  <p className="font-mono text-sm font-bold text-[#111827]">
+                    {selectedLevelDetail.membersCount}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-[#4B5563]">Your Income</p>
+                  <p className="font-mono text-sm font-bold text-[#15803D]">
+                    {formatINR(selectedLevelDetail.earnedInr)}
+                  </p>
+                </div>
+              </div>
+
+              {!authUser ? (
+                <div className="rounded-2xl border border-[#DCE5D5] bg-[#F7FAF3] p-5 text-center space-y-2.5">
+                  <p className="text-xs font-semibold text-[#111827]">
+                    Sign in to see which Partner ID generated your Level {selectedLevelDetail.level} commissions.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailLevel(null);
+                      openAuthModal('signin');
+                    }}
+                    className="inline-flex items-center justify-center rounded-xl bg-[#145A1A] px-5 py-2.5 text-xs font-bold text-white"
+                  >
+                    Sign In
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#145A1A]">
+                      Commission From Partner IDs ({selectedLevelDetail.payouts.length})
+                    </p>
+                    {selectedLevelDetail.payouts.length === 0 ? (
+                      <div className="rounded-2xl border border-[#DCE5D5] bg-[#F7FAF3] p-4 text-center">
+                        <p className="text-xs font-semibold text-[#111827]">
+                          No commission earned at Level {selectedLevelDetail.level} yet.
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#4B5563]">
+                          When a partner at Level {selectedLevelDetail.level} buys products or activates an ID, their Partner ID and your credited ₹ income appear here.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {selectedLevelDetail.payouts.map((p) => (
+                          <div
+                            key={p.id}
+                            className="rounded-2xl border border-[#DCE5D5] bg-white p-3 space-y-1.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <span className="inline-block rounded-md bg-[#ECFDF5] px-2 py-0.5 font-mono text-[11px] font-bold text-[#145A1A]">
+                                  ID: {p.sourceMemberCode}
+                                </span>
+                                <p className="mt-1 text-xs font-bold text-[#111827]">
+                                  {p.sourceMemberName}
+                                </p>
+                              </div>
+                              <span className="font-mono text-sm font-bold text-[#15803D] tabular-nums">
+                                +{formatINR(p.amount)}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#4B5563]">{p.description}</p>
+                            <p className="text-[10px] text-[#6B7280]">
+                              {formatFranchisePayoutDate(p.createdAt)} · {p.status.replace('_', ' ')}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {selectedLevelDetail.members.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#145A1A]">
+                        Registered Team IDs ({selectedLevelDetail.members.length})
+                      </p>
+                      <div className="space-y-1.5">
+                        {selectedLevelDetail.members.map((m) => (
+                          <div
+                            key={m.uid}
+                            className="flex items-center justify-between rounded-xl border border-[#DCE5D5] bg-[#F7FAF3] px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-[#111827]">{m.displayName}</p>
+                              <p className="font-mono text-[10.5px] font-bold text-[#145A1A]">
+                                {m.memberCode}
+                              </p>
+                            </div>
+                            <span className="font-mono text-[11px] font-bold text-[#4B5563] tabular-nums">
+                              {formatINR(m.personalSales)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setDetailLevel(null)}
+                className="flex h-11 w-full items-center justify-center rounded-xl bg-[#145A1A] text-xs font-bold text-white"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
