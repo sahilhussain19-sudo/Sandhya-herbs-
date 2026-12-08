@@ -22,7 +22,7 @@ import {
   UserCheck,
   UserPlus,
 } from 'lucide-react';
-import { useApp } from '../core/AppContext';
+import { parseSponsorInput, useApp } from '../core/AppContext';
 import { formatINR, t } from '../core/i18n';
 import {
   REFERENCE_HOW_IT_WORKS,
@@ -57,6 +57,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
     loginWithGooglePortal,
     logout,
     incomingReferralCode,
+    resolveSponsorLookup,
   } = useApp();
 
   const activeSlides = heroSlides.filter((s) => s.active !== false);
@@ -70,6 +71,12 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(true);
   const [sponsorInput, setSponsorInput] = useState(incomingReferralCode);
+  const [verifiedSponsor, setVerifiedSponsor] = useState<{
+    found: boolean;
+    memberCode?: string;
+    displayName?: string;
+    checkedCode?: string;
+  } | null>(null);
   const [signupReviewMode, setSignupReviewMode] = useState(false);
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -77,6 +84,31 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
   const [signingIn, setSigningIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const touchStartXRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (incomingReferralCode) {
+      setSponsorInput((prev) => prev || parseSponsorInput(incomingReferralCode));
+    }
+  }, [incomingReferralCode]);
+
+  useEffect(() => {
+    const clean = parseSponsorInput(sponsorInput);
+    if (!clean || clean.length < 4) {
+      setVerifiedSponsor(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const res = await resolveSponsorLookup(clean);
+      if (!cancelled) {
+        setVerifiedSponsor({ ...res, checkedCode: clean });
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [resolveSponsorLookup, sponsorInput]);
 
   useEffect(() => {
     if (slidesToDisplay.length <= 1) return;
@@ -133,6 +165,18 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
       if (cleanEmail && !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
         setLoginError(language === 'hi' ? 'कृपया सही ईमेल पता डालें या खाली छोड़ दें।' : 'Please enter a valid email address or leave blank.');
         return;
+      }
+      const cleanSponsor = parseSponsorInput(sponsorInput);
+      if (cleanSponsor) {
+        const check = await resolveSponsorLookup(cleanSponsor);
+        if (!check.found) {
+          setLoginError(
+            language === 'hi'
+              ? 'यह स्पॉन्सर / रेफरल कोड नहीं मिला। सही Partner ID (KC-...) या अपलाइन मोबाइल नंबर डालें।'
+              : 'Referral / Sponsor Code not found. Enter a valid Partner ID (KC-...) or upline mobile.',
+          );
+          return;
+        }
       }
       setSignupReviewMode(true);
       return;
@@ -646,8 +690,19 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                   </button>
                 </div>
                 {sponsorInput.trim() && (
-                  <p className="rounded-lg border border-[#145A1A]/25 bg-[#EBF4E4] px-2.5 py-1.5 text-[11px] font-semibold text-[#145A1A]">
-                    Referral Code Applied: <span className="font-mono">{sponsorInput.trim().toUpperCase()}</span>
+                  <p
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
+                      verifiedSponsor?.checkedCode === parseSponsorInput(sponsorInput) &&
+                      !verifiedSponsor?.found
+                        ? 'border-amber-300 bg-amber-50 text-amber-900'
+                        : 'border-[#145A1A]/25 bg-[#EBF4E4] text-[#145A1A]'
+                    }`}
+                  >
+                    {verifiedSponsor?.found
+                      ? `Upline: ${verifiedSponsor.displayName} (${verifiedSponsor.memberCode})`
+                      : verifiedSponsor?.checkedCode === parseSponsorInput(sponsorInput)
+                        ? 'Referral code not found — check Partner ID or mobile'
+                        : `Referral Code Applied: ${parseSponsorInput(sponsorInput)}`}
                   </p>
                 )}
                 <input
@@ -699,8 +754,8 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                   <input
                     type="text"
                     value={sponsorInput}
-                    onChange={(e) => setSponsorInput(e.target.value.toUpperCase())}
-                    placeholder={`${t(language, 'sponsorLabel')}`}
+                    onChange={(e) => setSponsorInput(parseSponsorInput(e.target.value))}
+                    placeholder={language === 'hi' ? 'रेफरल कोड / मोबाइल नंबर' : 'Sponsor ID (KC-...) or Mobile'}
                     className="h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FCFDFA] px-3.5 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:outline-none"
                   />
                   <input

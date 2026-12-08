@@ -13,6 +13,7 @@ import {
   systemConfig,
   users,
 } from './schema.ts';
+import { syncUsersToGenealogyNodes } from './users.ts';
 
 let seedPromise: Promise<void> | null = null;
 
@@ -529,6 +530,8 @@ async function runSeedOnce() {
         });
     }
   }
+
+  await syncUsersToGenealogyNodes();
 }
 
 export async function ensureSeedData(): Promise<void> {

@@ -30,11 +30,13 @@ import {
 import { ensureSeedData, SEED_FRANCHISE_DISTRICTS } from './src/db/seedDefaults.ts';
 import {
   attachUnilevelDirectSlot,
+  ensureUserAndDirectsSyncedInGenealogy,
   getOrCreateGoogleUser,
   getUserByUid,
   makeServerMemberCode,
   makeServerMonthKey,
   makeServerMonthLabel,
+  resolveSponsorReference,
   sanitizePublicUser,
 } from './src/db/users.ts';
 import {
@@ -385,6 +387,31 @@ async function startServer() {
     }
   });
 
+  // Lightweight public sponsor verification (returns Partner ID & display name only; no PII)
+  app.get('/api/auth/resolve-sponsor', async (req: Request, res: Response) => {
+    try {
+      await ensureSeedData();
+      const rawCode = typeof req.query.code === 'string' ? req.query.code.trim().slice(0, 200) : '';
+      if (!rawCode) {
+        res.json({ found: false });
+        return;
+      }
+      const resolved = await resolveSponsorReference(rawCode);
+      if (!resolved) {
+        res.json({ found: false });
+        return;
+      }
+      res.json({
+        found: true,
+        memberCode: resolved.memberCode,
+        displayName: resolved.displayName,
+      });
+    } catch (err) {
+      console.error('Sponsor lookup failed:', err);
+      res.status(500).json({ found: false, error: 'Unable to verify referral code right now.' });
+    }
+  });
+
   // Partner registration directly into PostgreSQL (works for self-signup AND upline registering downline users)
   app.post('/api/auth/register-partner', async (req: Request, res: Response) => {
     try {
@@ -458,14 +485,9 @@ async function startServer() {
         callerSponsorCode = callerRow?.memberCode || '';
       }
 
-      const sponsorInput =
-        typeof body.sponsorCode === 'string' && body.sponsorCode.trim()
-          ? body.sponsorCode
-              .trim()
-              .toUpperCase()
-              .replace(/[^A-Z0-9_-]/g, '')
-              .slice(0, 24)
-          : callerSponsorCode;
+      const explicitSponsorRaw = typeof body.sponsorCode === 'string' ? body.sponsorCode.trim() : '';
+      const hasExplicitSponsorInput = explicitSponsorRaw.length > 0;
+      const effectiveSponsorInput = hasExplicitSponsorInput ? explicitSponsorRaw : callerSponsorCode;
 
       const language: 'en' | 'hi' | 'hg' =
         body.language === 'hi' || body.language === 'hg' ? body.language : 'en';
@@ -479,27 +501,18 @@ async function startServer() {
       let sponsorCode = '';
       let sponsorDisplayName = '';
 
-      if (sponsorInput) {
-        const [matchedNode] = await db
-          .select()
-          .from(genealogyNodes)
-          .where(eq(genealogyNodes.memberCode, sponsorInput))
-          .limit(1);
-        if (matchedNode && matchedNode.uid !== newUid) {
-          sponsorUid = matchedNode.uid;
-          sponsorCode = matchedNode.memberCode;
-          sponsorDisplayName = matchedNode.displayName;
-        } else {
-          const [matchedUser] = await db
-            .select()
-            .from(users)
-            .where(eq(users.memberCode, sponsorInput))
-            .limit(1);
-          if (matchedUser && matchedUser.uid !== newUid) {
-            sponsorUid = matchedUser.uid;
-            sponsorCode = matchedUser.memberCode;
-            sponsorDisplayName = matchedUser.displayName;
-          }
+      if (effectiveSponsorInput) {
+        const resolvedSponsor = await resolveSponsorReference(effectiveSponsorInput, newUid);
+        if (resolvedSponsor) {
+          sponsorUid = resolvedSponsor.uid;
+          sponsorCode = resolvedSponsor.memberCode;
+          sponsorDisplayName = resolvedSponsor.displayName;
+        } else if (hasExplicitSponsorInput) {
+          res.status(400).json({
+            error:
+              'Referral / Sponsor Code not found. Please enter a valid Partner ID (e.g. KC-...) or upline 10-digit mobile number, or leave it blank.',
+          });
+          return;
         }
       }
 
@@ -779,6 +792,8 @@ async function startServer() {
           email: caller.email,
           displayName: caller.name,
         });
+      } else {
+        await ensureUserAndDirectsSyncedInGenealogy(userRow);
       }
 
       const [

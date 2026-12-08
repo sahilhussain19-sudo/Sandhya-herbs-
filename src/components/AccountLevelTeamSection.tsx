@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Eye, Users, X } from 'lucide-react';
+import { ArrowRight, Eye, RefreshCw, Users, X } from 'lucide-react';
 import { useApp } from '../core/AppContext';
 import { formatFranchisePayoutDate } from '../core/franchisePayoutUtils';
 import { formatINR } from '../core/i18n';
@@ -20,9 +20,29 @@ export const AccountLevelTeamSection: React.FC<AccountLevelTeamSectionProps> = (
   compact = false,
   onOpenMlmPlan,
 }) => {
-  const { authUser, profile, mlmLevels, genealogyNodes, commissions, language } = useApp();
+  const {
+    authUser,
+    profile,
+    mlmLevels,
+    genealogyNodes,
+    commissions,
+    language,
+    refreshWorkspace,
+    showToast,
+  } = useApp();
   const [detailLevel, setDetailLevel] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleManualSync = async () => {
+    setRefreshing(true);
+    try {
+      await refreshWorkspace();
+      showToast(language === 'hi' ? 'टीम रिकॉर्ड अपडेट हो गया।' : 'Team records synced.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const realLevels = useMemo(
     () => computeRealLevelStats(profile?.uid, mlmLevels, genealogyNodes, commissions),
@@ -88,9 +108,20 @@ export const AccountLevelTeamSection: React.FC<AccountLevelTeamSectionProps> = (
                 See every registered referral per level — including Non-Active members who have not purchased yet.
               </p>
             </div>
-            <span className="shrink-0 rounded-md bg-[#E9F0E4] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#14532D]">
-              {totals.total} Team
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={() => void handleManualSync()}
+                aria-label="Refresh team records"
+                className="inline-flex items-center gap-1 rounded-md border border-[#C7D7C0] bg-[#FCFDFA] px-2 py-1 text-[10px] font-semibold text-[#14532D] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} />
+              </button>
+              <span className="shrink-0 rounded-md bg-[#E9F0E4] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#14532D]">
+                {totals.total} Team
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#0B311A] p-3 text-center text-white">
@@ -212,6 +243,15 @@ export const AccountLevelTeamSection: React.FC<AccountLevelTeamSectionProps> = (
                   {formatINR(totals.earned)}
                 </span>
               </div>
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={() => void handleManualSync()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2 text-xs font-semibold text-[#14532D] hover:bg-[#E9F0E4] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                {refreshing ? 'Syncing...' : 'Refresh'}
+              </button>
               {onOpenMlmPlan && (
                 <button
                   type="button"

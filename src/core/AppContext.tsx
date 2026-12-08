@@ -291,6 +291,10 @@ interface AppContextValue {
   adminDeleteSubAdmin: (subAdminUid: string) => Promise<void>;
   incomingReferralCode: string;
   getReferralLink: (code?: string) => string;
+  refreshWorkspace: () => Promise<void>;
+  resolveSponsorLookup: (
+    rawCode: string,
+  ) => Promise<{ found: boolean; memberCode?: string; displayName?: string }>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -309,6 +313,29 @@ function checkIsAdminUrl(): boolean {
 }
 
 const REFERRAL_STORAGE_KEY = 'sandhya_referral_code';
+
+export function parseSponsorInput(rawInput: string): string {
+  const trimmed = (rawInput || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed) || /[?&](?:ref|sponsor)=/i.test(trimmed)) {
+    try {
+      const normalizedUrl = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://sandhyaherbs.in/${trimmed.startsWith('?') ? trimmed : `?${trimmed}`}`;
+      const parsed = new URL(normalizedUrl);
+      const refVal = parsed.searchParams.get('ref') || parsed.searchParams.get('sponsor') || '';
+      if (refVal.trim()) {
+        return refVal.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+      }
+    } catch {
+      const match = trimmed.match(/(?:ref|sponsor)=([a-zA-Z0-9_-]+)/i);
+      if (match?.[1]) {
+        return match[1].trim().toUpperCase().slice(0, 24);
+      }
+    }
+  }
+  return trimmed.toUpperCase();
+}
 
 function extractReferralCodeFromUrl(): string {
   if (typeof window === 'undefined') return '';
@@ -758,17 +785,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [incomingReferralCode, language, refreshMemberState, restorePartnerSession]);
 
-  // Periodic background sync when authenticated
+  const refreshWorkspace = useCallback(async () => {
+    await Promise.all([refreshMemberState(), refreshPublicBootstrap()]);
+    if (adminPortalOpen && adminSessionToken) {
+      await refreshAdminDashboard();
+    }
+  }, [adminPortalOpen, adminSessionToken, refreshAdminDashboard, refreshMemberState, refreshPublicBootstrap]);
+
+  const resolveSponsorLookup = useCallback(
+    async (
+      rawCode: string,
+    ): Promise<{ found: boolean; memberCode?: string; displayName?: string }> => {
+      const parsed = parseSponsorInput(rawCode);
+      if (!parsed) return { found: false };
+      const localMatch = genealogyNodes.find(
+        (n) =>
+          n.memberCode.toUpperCase() === parsed ||
+          (!parsed.startsWith('KC-') && n.memberCode.toUpperCase() === `KC-${parsed}`),
+      );
+      if (localMatch) {
+        return {
+          found: true,
+          memberCode: localMatch.memberCode,
+          displayName: localMatch.displayName,
+        };
+      }
+      try {
+        const res = await apiFetch<{
+          found: boolean;
+          memberCode?: string;
+          displayName?: string;
+        }>(`/api/auth/resolve-sponsor?code=${encodeURIComponent(parsed)}`, {
+          requireAuthHeader: false,
+        });
+        return res;
+      } catch {
+        return { found: false };
+      }
+    },
+    [apiFetch, genealogyNodes],
+  );
+
+  // Periodic background sync + instant window focus/visibility sync when authenticated
   useEffect(() => {
     if (!authReady || !authUser) return;
-    const timer = window.setInterval(() => {
+    const syncAll = () => {
       refreshMemberState();
       refreshPublicBootstrap();
       if (adminPortalOpen && adminSessionToken) {
         refreshAdminDashboard();
       }
-    }, 20000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(syncAll, 20000);
+    const onFocus = () => syncAll();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncAll();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [
     adminPortalOpen,
     adminSessionToken,
@@ -1001,12 +1082,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('Please enter a valid email address or leave email blank.');
       }
 
-      const cleanSponsor = (
+      const cleanSponsor = parseSponsorInput(
         sponsorCode?.trim() ||
-        (authUser ? profile?.memberCode : '') ||
-        incomingReferralCode ||
-        ''
-      ).toUpperCase();
+          (authUser ? profile?.memberCode : '') ||
+          incomingReferralCode ||
+          '',
+      );
 
       const data = await apiFetch<
         RegisteredPartnerSummary & { token?: string; user?: UserProfile }
@@ -1030,7 +1111,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         phone: data.phone || phoneDigits.slice(-10),
         loginEmail: data.loginEmail,
         hasCustomEmail: Boolean(data.hasCustomEmail),
-        sponsorCode: data.sponsorCode || cleanSponsor || '',
+        sponsorCode: data.sponsorCode || '',
         leg: data.leg || 'direct',
       };
 
@@ -1988,6 +2069,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     adminDeleteSubAdmin,
     incomingReferralCode,
     getReferralLink,
+    refreshWorkspace,
+    resolveSponsorLookup,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

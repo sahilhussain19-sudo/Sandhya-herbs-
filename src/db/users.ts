@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, ilike, or } from 'drizzle-orm';
 import { db } from './index.ts';
 import { genealogyNodes, notifications, users } from './schema.ts';
 import { BOOTSTRAP_ADMIN_EMAIL } from '../middleware/auth.ts';
@@ -26,6 +26,323 @@ export function sanitizePublicUser<T extends { passwordHash?: string | null }>(
   return safe;
 }
 
+export function extractSponsorInputToken(rawInput: string): string {
+  const trimmed = (rawInput || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed) || /[?&](?:ref|sponsor)=/i.test(trimmed)) {
+    try {
+      const normalizedUrl = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://sandhyaherbs.in/${trimmed.startsWith('?') ? trimmed : `?${trimmed}`}`;
+      const parsed = new URL(normalizedUrl);
+      const refVal = parsed.searchParams.get('ref') || parsed.searchParams.get('sponsor') || '';
+      if (refVal.trim()) {
+        return refVal.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+      }
+    } catch {
+      const match = trimmed.match(/(?:ref|sponsor)=([a-zA-Z0-9_-]+)/i);
+      if (match?.[1]) {
+        return match[1].trim().toUpperCase().slice(0, 24);
+      }
+    }
+  }
+  return trimmed.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+}
+
+export interface ResolvedSponsorInfo {
+  uid: string;
+  memberCode: string;
+  displayName: string;
+}
+
+export async function resolveSponsorReference(
+  rawInput: string,
+  excludeUid?: string,
+): Promise<ResolvedSponsorInfo | null> {
+  const rawTrimmed = (rawInput || '').trim();
+  if (!rawTrimmed) return null;
+
+  const token = extractSponsorInputToken(rawTrimmed);
+  const candidates = new Set<string>();
+  if (token) {
+    candidates.add(token);
+    if (!token.startsWith('KC-') && /^[A-Z0-9]{4,12}$/.test(token)) {
+      candidates.add(`KC-${token}`);
+    }
+  }
+
+  for (const code of candidates) {
+    const [matchedUser] = await db
+      .select({
+        uid: users.uid,
+        memberCode: users.memberCode,
+        displayName: users.displayName,
+      })
+      .from(users)
+      .where(ilike(users.memberCode, code))
+      .limit(1);
+    if (matchedUser && matchedUser.uid !== excludeUid) {
+      return {
+        uid: matchedUser.uid,
+        memberCode: matchedUser.memberCode,
+        displayName: matchedUser.displayName,
+      };
+    }
+
+    const [matchedNode] = await db
+      .select({
+        uid: genealogyNodes.uid,
+        memberCode: genealogyNodes.memberCode,
+        displayName: genealogyNodes.displayName,
+      })
+      .from(genealogyNodes)
+      .where(ilike(genealogyNodes.memberCode, code))
+      .limit(1);
+    if (matchedNode && matchedNode.uid !== excludeUid) {
+      return {
+        uid: matchedNode.uid,
+        memberCode: matchedNode.memberCode,
+        displayName: matchedNode.displayName,
+      };
+    }
+  }
+
+  // Fallback: match 10-digit mobile number if entered instead of Partner ID
+  if (!/[a-zA-Z]/.test(rawTrimmed)) {
+    const digits = rawTrimmed.replace(/\D/g, '');
+    if (digits.length >= 10) {
+      const phone10 = digits.slice(-10);
+      const [phoneUser] = await db
+        .select({
+          uid: users.uid,
+          memberCode: users.memberCode,
+          displayName: users.displayName,
+        })
+        .from(users)
+        .where(eq(users.phone, phone10))
+        .limit(1);
+      if (phoneUser && phoneUser.uid !== excludeUid) {
+        return {
+          uid: phoneUser.uid,
+          memberCode: phoneUser.memberCode,
+          displayName: phoneUser.displayName,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+export async function ensureUserAndDirectsSyncedInGenealogy(
+  uplineUser: {
+    uid: string;
+    memberCode: string;
+    displayName: string;
+    rank: string;
+    sponsorUid: string | null;
+    sponsorCode: string | null;
+    leftSales: number;
+    rightSales: number;
+    personalSales: number;
+    status: string;
+    createdAt?: Date;
+  },
+): Promise<void> {
+  const syncSingleUser = async (u: typeof uplineUser, resolvedSponsorUidOverride?: string) => {
+    const effectiveSponsorUid =
+      resolvedSponsorUidOverride !== undefined
+        ? resolvedSponsorUidOverride
+        : u.sponsorUid || '';
+    const slot = attachUnilevelDirectSlot(effectiveSponsorUid);
+    const joinedMonth = u.createdAt
+      ? `${u.createdAt.getFullYear()}-${String(u.createdAt.getMonth() + 1).padStart(2, '0')}`
+      : makeServerMonthKey();
+
+    const [existingNode] = await db
+      .select()
+      .from(genealogyNodes)
+      .where(eq(genealogyNodes.uid, u.uid))
+      .limit(1);
+
+    if (!existingNode) {
+      await db
+        .insert(genealogyNodes)
+        .values({
+          uid: u.uid,
+          memberCode: u.memberCode,
+          displayName: u.displayName,
+          rank: u.rank || 'Associate',
+          sponsorUid: effectiveSponsorUid,
+          parentNodeId: slot.parentNodeId,
+          leg: slot.leg,
+          leftSales: u.leftSales || 0,
+          rightSales: u.rightSales || 0,
+          personalSales: u.personalSales || 0,
+          status: u.status || 'pending',
+          joinedMonth,
+        })
+        .onConflictDoNothing({ target: genealogyNodes.uid });
+      return;
+    }
+
+    const patch: Partial<typeof genealogyNodes.$inferInsert> = {};
+    if (effectiveSponsorUid && !existingNode.sponsorUid) {
+      patch.sponsorUid = effectiveSponsorUid;
+      patch.parentNodeId = effectiveSponsorUid;
+      patch.leg = 'direct';
+    }
+    if (existingNode.status !== u.status) patch.status = u.status;
+    if (existingNode.rank !== u.rank) patch.rank = u.rank;
+    if (existingNode.displayName !== u.displayName) patch.displayName = u.displayName;
+    if (Object.keys(patch).length > 0) {
+      patch.updatedAt = new Date();
+      await db.update(genealogyNodes).set(patch).where(eq(genealogyNodes.uid, u.uid));
+    }
+  };
+
+  await syncSingleUser(uplineUser);
+
+  const directUserRows = await db
+    .select()
+    .from(users)
+    .where(
+      or(
+        eq(users.sponsorUid, uplineUser.uid),
+        ilike(users.sponsorCode, uplineUser.memberCode),
+      ),
+    )
+    .limit(1000);
+
+  for (const child of directUserRows) {
+    if (child.uid === uplineUser.uid) continue;
+    if (!child.sponsorUid) {
+      await db
+        .update(users)
+        .set({
+          sponsorUid: uplineUser.uid,
+          sponsorCode: uplineUser.memberCode,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.uid, child.uid));
+    }
+    await syncSingleUser(child, uplineUser.uid);
+  }
+}
+
+export async function syncUsersToGenealogyNodes(): Promise<void> {
+  try {
+    const [allUsers, allNodes] = await Promise.all([
+      db.select().from(users),
+      db.select().from(genealogyNodes),
+    ]);
+
+    const userByUid = new Map(allUsers.map((u) => [u.uid, u]));
+    const userByCode = new Map(
+      allUsers
+        .filter((u) => Boolean(u.memberCode))
+        .map((u) => [u.memberCode.trim().toUpperCase(), u]),
+    );
+    const nodeByUid = new Map(allNodes.map((n) => [n.uid, n]));
+    const nodeByCode = new Map(
+      allNodes
+        .filter((n) => Boolean(n.memberCode))
+        .map((n) => [n.memberCode.trim().toUpperCase(), n]),
+    );
+
+    for (const u of allUsers) {
+      let resolvedSponsorUid = u.sponsorUid || '';
+      let resolvedSponsorCode = (u.sponsorCode || '').trim().toUpperCase();
+
+      if (!resolvedSponsorUid && resolvedSponsorCode) {
+        const spUser = userByCode.get(resolvedSponsorCode);
+        const spNode = nodeByCode.get(resolvedSponsorCode);
+        if (spUser && spUser.uid !== u.uid) {
+          resolvedSponsorUid = spUser.uid;
+          resolvedSponsorCode = spUser.memberCode;
+        } else if (spNode && spNode.uid !== u.uid) {
+          resolvedSponsorUid = spNode.uid;
+          resolvedSponsorCode = spNode.memberCode;
+        }
+      }
+
+      if (resolvedSponsorUid === u.uid) {
+        resolvedSponsorUid = '';
+        resolvedSponsorCode = '';
+      }
+
+      if (resolvedSponsorUid && (!u.sponsorUid || u.sponsorCode !== resolvedSponsorCode)) {
+        const spUser = userByUid.get(resolvedSponsorUid);
+        const finalCode = resolvedSponsorCode || spUser?.memberCode || '';
+        await db
+          .update(users)
+          .set({
+            sponsorUid: resolvedSponsorUid,
+            sponsorCode: finalCode,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.uid, u.uid));
+      }
+
+      const existingNode = nodeByUid.get(u.uid);
+      const slot = attachUnilevelDirectSlot(resolvedSponsorUid);
+      const joinedMonth = u.createdAt
+        ? `${u.createdAt.getFullYear()}-${String(u.createdAt.getMonth() + 1).padStart(2, '0')}`
+        : makeServerMonthKey();
+
+      if (!existingNode) {
+        await db
+          .insert(genealogyNodes)
+          .values({
+            uid: u.uid,
+            memberCode: u.memberCode,
+            displayName: u.displayName,
+            rank: u.rank || 'Associate',
+            sponsorUid: resolvedSponsorUid,
+            parentNodeId: slot.parentNodeId,
+            leg: slot.leg,
+            leftSales: u.leftSales || 0,
+            rightSales: u.rightSales || 0,
+            personalSales: u.personalSales || 0,
+            status: u.status || 'pending',
+            joinedMonth,
+          })
+          .onConflictDoNothing({ target: genealogyNodes.uid });
+      } else {
+        const effectiveSponsorUid =
+          resolvedSponsorUid || existingNode.sponsorUid || existingNode.parentNodeId || '';
+        const patch: Partial<typeof genealogyNodes.$inferInsert> = {};
+        if (effectiveSponsorUid && existingNode.sponsorUid !== effectiveSponsorUid) {
+          patch.sponsorUid = effectiveSponsorUid;
+        }
+        if (effectiveSponsorUid && !existingNode.parentNodeId) {
+          patch.parentNodeId = effectiveSponsorUid;
+          patch.leg = 'direct';
+        }
+        if (existingNode.status !== u.status) patch.status = u.status;
+        if (existingNode.rank !== u.rank) patch.rank = u.rank;
+        if (existingNode.displayName !== u.displayName) patch.displayName = u.displayName;
+        if (Object.keys(patch).length > 0) {
+          patch.updatedAt = new Date();
+          await db.update(genealogyNodes).set(patch).where(eq(genealogyNodes.uid, u.uid));
+        }
+      }
+    }
+
+    // Repair any standalone genealogy nodes where parentNodeId is populated without sponsorUid
+    for (const node of allNodes) {
+      if (!node.sponsorUid && node.parentNodeId && node.parentNodeId !== node.uid) {
+        await db
+          .update(genealogyNodes)
+          .set({ sponsorUid: node.parentNodeId, leg: 'direct', updatedAt: new Date() })
+          .where(eq(genealogyNodes.uid, node.uid));
+      }
+    }
+  } catch (err) {
+    console.warn('Skipping users->genealogy sync warning:', err);
+  }
+}
+
 export async function getUserByUid(uid: string) {
   try {
     const rows = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
@@ -49,49 +366,51 @@ export async function getOrCreateGoogleUser(params: {
   const isBootstrapAdmin = cleanEmail === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
   const existing = await getUserByUid(params.uid);
   if (existing) {
+    let activeRow = existing;
     if (isBootstrapAdmin && existing.role !== 'admin') {
       const updated = await db
         .update(users)
         .set({ role: 'admin', rank: 'Diamond', updatedAt: new Date() })
         .where(eq(users.uid, params.uid))
         .returning();
-      return updated[0] || existing;
+      activeRow = updated[0] || existing;
     }
-    return existing;
+
+    if (!isBootstrapAdmin && !activeRow.sponsorUid && params.sponsorCode?.trim()) {
+      const resolved = await resolveSponsorReference(params.sponsorCode, activeRow.uid);
+      if (resolved) {
+        const updated = await db
+          .update(users)
+          .set({
+            sponsorUid: resolved.uid,
+            sponsorCode: resolved.memberCode,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.uid, activeRow.uid))
+          .returning();
+        activeRow = updated[0] || activeRow;
+      }
+    }
+
+    await ensureUserAndDirectsSyncedInGenealogy(activeRow);
+    return activeRow;
   }
 
   const memberCode = makeServerMemberCode(params.uid);
   const cleanName = (params.displayName || (isBootstrapAdmin ? 'Main Admin' : 'Wellness Partner'))
     .trim()
     .slice(0, 120);
-  const sponsorInput = (params.sponsorCode || '')
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9_-]/g, '')
-    .slice(0, 24);
 
   let sponsorUid = '';
   let sponsorCode = '';
   let sponsorDisplayName = '';
 
-  const activeNodes = await db.select().from(genealogyNodes);
-  if (!isBootstrapAdmin && sponsorInput) {
-    const matched = activeNodes.find((n) => n.memberCode.toUpperCase() === sponsorInput);
-    if (matched && matched.uid !== params.uid) {
-      sponsorUid = matched.uid;
-      sponsorCode = matched.memberCode;
-      sponsorDisplayName = matched.displayName;
-    } else {
-      const [userSponsor] = await db
-        .select()
-        .from(users)
-        .where(eq(users.memberCode, sponsorInput))
-        .limit(1);
-      if (userSponsor && userSponsor.uid !== params.uid) {
-        sponsorUid = userSponsor.uid;
-        sponsorCode = userSponsor.memberCode;
-        sponsorDisplayName = userSponsor.displayName;
-      }
+  if (!isBootstrapAdmin && params.sponsorCode?.trim()) {
+    const resolved = await resolveSponsorReference(params.sponsorCode, params.uid);
+    if (resolved) {
+      sponsorUid = resolved.uid;
+      sponsorCode = resolved.memberCode;
+      sponsorDisplayName = resolved.displayName;
     }
   }
 
@@ -175,3 +494,4 @@ export function attachUnilevelDirectSlot(sponsorUid: string): {
     leg: sponsorUid ? 'direct' : 'root',
   };
 }
+

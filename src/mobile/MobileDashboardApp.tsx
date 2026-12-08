@@ -10,6 +10,7 @@ import {
   Layers,
   MessageSquareShare,
   QrCode,
+  RefreshCw,
   Search,
   ShieldCheck,
   ShoppingBag,
@@ -110,8 +111,10 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
     openAuthModal,
     logout,
     getReferralLink,
+    refreshWorkspace,
     showToast,
   } = useApp();
+  const [refreshingTeam, setRefreshingTeam] = useState(false);
 
   // Withdrawal sheet state
   const [withdrawOpen, setWithdrawOpen] = useState(false);
@@ -577,9 +580,28 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                     Non-Active: {nonActiveDirectCount}
                   </span>
                 </div>
-                <span className="text-[#43594A]">
-                  Sponsor: <strong className="font-mono text-[#14532D]">{profile.sponsorCode || 'Direct'}</strong>
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[#43594A]">
+                    Sponsor: <strong className="font-mono text-[#14532D]">{profile.sponsorCode || 'Direct'}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={refreshingTeam}
+                    onClick={async () => {
+                      setRefreshingTeam(true);
+                      try {
+                        await refreshWorkspace();
+                        showToast('Team list synced.');
+                      } finally {
+                        setRefreshingTeam(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-2 py-1 text-[10.5px] font-semibold text-[#14532D] active:scale-[0.97] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${refreshingTeam ? 'animate-spin' : ''}`} />
+                    {refreshingTeam ? '...' : 'Refresh'}
+                  </button>
+                </div>
               </div>
               {directReferrals.length === 0 ? (
                 <p className="mt-1 text-[11px] text-[#43594A]">

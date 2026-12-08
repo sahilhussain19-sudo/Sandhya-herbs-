@@ -21,7 +21,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { type RegisteredPartnerSummary, useApp } from '../core/AppContext';
+import { parseSponsorInput, type RegisteredPartnerSummary, useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
 import { SandhyaBrandMark } from './SandhyaLogo';
 import { SignupReviewBox } from './SignupCredentialsCard';
@@ -38,6 +38,7 @@ export const AuthPortalModal: React.FC = () => {
     loginWithGooglePortal,
     genealogyNodes,
     incomingReferralCode,
+    resolveSponsorLookup,
     language,
     showToast,
   } = useApp();
@@ -50,10 +51,14 @@ export const AuthPortalModal: React.FC = () => {
   const [showPassword, setShowPassword] = useState(true);
   const [sponsorCode, setSponsorCode] = useState(authModalPrefillSponsor || incomingReferralCode);
   const [registerForOther, setRegisterForOther] = useState(false);
-  const [showOptionalFields, setShowOptionalFields] = useState(
-    Boolean(authModalPrefillSponsor || incomingReferralCode),
-  );
+  const [showOptionalFields, setShowOptionalFields] = useState(false);
   const [reviewingDraft, setReviewingDraft] = useState(false);
+  const [verifiedSponsor, setVerifiedSponsor] = useState<{
+    found: boolean;
+    memberCode?: string;
+    displayName?: string;
+    checkedCode?: string;
+  } | null>(null);
 
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -71,10 +76,9 @@ export const AuthPortalModal: React.FC = () => {
   useEffect(() => {
     if (authModalOpen) {
       setTab(authModalMode);
-      const nextCode = (authModalPrefillSponsor || incomingReferralCode || '').toUpperCase();
+      const nextCode = parseSponsorInput(authModalPrefillSponsor || incomingReferralCode || '');
       if (nextCode) {
         setSponsorCode(nextCode);
-        setShowOptionalFields(true);
       }
       setErrorMsg(null);
       setCreatedOther(null);
@@ -82,16 +86,51 @@ export const AuthPortalModal: React.FC = () => {
     }
   }, [authModalOpen, authModalMode, authModalPrefillSponsor, incomingReferralCode]);
 
-  const normalizedCode = sponsorCode.trim().toUpperCase();
+  const normalizedCode = parseSponsorInput(sponsorCode);
   const phoneDigits = phone.replace(/\D/g, '').slice(-10);
   const isPhoneValid = phoneDigits.length === 10;
   const isPasswordValid = password.length >= 6;
   const isHi = language === 'hi';
 
-  const matchedSponsor = useMemo(() => {
+  const localMatchedSponsor = useMemo(() => {
     if (!normalizedCode) return null;
-    return genealogyNodes.find((n) => n.memberCode.toUpperCase() === normalizedCode) || null;
+    return (
+      genealogyNodes.find(
+        (n) =>
+          n.memberCode.toUpperCase() === normalizedCode ||
+          (!normalizedCode.startsWith('KC-') && n.memberCode.toUpperCase() === `KC-${normalizedCode}`),
+      ) || null
+    );
   }, [genealogyNodes, normalizedCode]);
+
+  useEffect(() => {
+    if (!normalizedCode || normalizedCode.length < 4) {
+      setVerifiedSponsor(null);
+      return;
+    }
+    if (localMatchedSponsor) {
+      setVerifiedSponsor({
+        found: true,
+        memberCode: localMatchedSponsor.memberCode,
+        displayName: localMatchedSponsor.displayName,
+        checkedCode: normalizedCode,
+      });
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const res = await resolveSponsorLookup(normalizedCode);
+      if (!cancelled) {
+        setVerifiedSponsor({ ...res, checkedCode: normalizedCode });
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [localMatchedSponsor, normalizedCode, resolveSponsorLookup]);
+
+  const matchedSponsor = localMatchedSponsor || (verifiedSponsor?.found ? verifiedSponsor : null);
 
   if (!authModalOpen || authUser) return null;
 
@@ -104,7 +143,7 @@ export const AuthPortalModal: React.FC = () => {
     setPhone(digitsOnly.slice(0, 10));
   };
 
-  const handleSignUp = (e: React.FormEvent) => {
+  const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setCreatedOther(null);
@@ -125,6 +164,18 @@ export const AuthPortalModal: React.FC = () => {
     if (cleanEmail && !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
       setErrorMsg(isHi ? 'कृपया सही ईमेल पता डालें या खाली छोड़ दें।' : 'Please enter a valid email address or leave blank.');
       return;
+    }
+
+    if (normalizedCode) {
+      const check = await resolveSponsorLookup(normalizedCode);
+      if (!check.found) {
+        setErrorMsg(
+          isHi
+            ? 'यह स्पॉन्सर / रेफरल कोड नहीं मिला। सही Partner ID (जैसे KC-...) या अपलाइन का 10 अंकों का मोबाइल नंबर डालें।'
+            : 'Referral / Sponsor Code not found. Enter a valid Partner ID (e.g. KC-...) or upline 10-digit mobile number.',
+        );
+        return;
+      }
     }
 
     setReviewingDraft(true);
@@ -352,20 +403,50 @@ export const AuthPortalModal: React.FC = () => {
               </div>
 
               {normalizedCode && (
-                <div className="rounded-xl border border-[#145A1A]/25 bg-[#EBF4E4] px-3.5 py-2.5">
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 ${
+                    verifiedSponsor?.checkedCode === normalizedCode && !matchedSponsor
+                      ? 'border-amber-300 bg-amber-50'
+                      : 'border-[#145A1A]/25 bg-[#EBF4E4]'
+                  }`}
+                >
                   <div className="flex items-start gap-2">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#145A1A]" />
+                    {verifiedSponsor?.checkedCode === normalizedCode && !matchedSponsor ? (
+                      <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                    ) : (
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#145A1A]" />
+                    )}
                     <div className="min-w-0 text-xs">
-                      <p className="font-bold text-[#145A1A]">
+                      <p
+                        className={`font-bold ${
+                          verifiedSponsor?.checkedCode === normalizedCode && !matchedSponsor
+                            ? 'text-amber-900'
+                            : 'text-[#145A1A]'
+                        }`}
+                      >
                         {isHi ? 'स्पॉन्सर कोड:' : 'Referral Code:'}{' '}
-                        <span className="font-mono text-[#0B311A]">{normalizedCode}</span>
+                        <span className="font-mono">
+                          {matchedSponsor?.memberCode || normalizedCode}
+                        </span>
                       </p>
-                      <p className="mt-0.5 text-[11px] text-[#2E4B38]">
+                      <p
+                        className={`mt-0.5 text-[11px] ${
+                          verifiedSponsor?.checkedCode === normalizedCode && !matchedSponsor
+                            ? 'text-amber-800'
+                            : 'text-[#2E4B38]'
+                        }`}
+                      >
                         {matchedSponsor
-                          ? `${matchedSponsor.displayName} (${matchedSponsor.memberCode})`
-                          : isHi
-                            ? 'नया खाता इस रेफरल कोड के अंतर्गत जुड़ेगा।'
-                            : 'New Partner ID will be linked under this referrer.'}
+                          ? isHi
+                            ? `सत्यापित अपलाइन: ${matchedSponsor.displayName} (${matchedSponsor.memberCode})`
+                            : `Verified Upline: ${matchedSponsor.displayName} (${matchedSponsor.memberCode})`
+                          : verifiedSponsor?.checkedCode === normalizedCode
+                            ? isHi
+                              ? 'यह कोड नहीं मिला — सही Partner ID (KC-...) या अपलाइन का मोबाइल नंबर जांचें।'
+                              : 'Not found yet — check Partner ID (KC-...) or upline 10-digit mobile.'
+                            : isHi
+                              ? 'नया खाता इस रेफरल कोड के अंतर्गत जुड़ेगा।'
+                              : 'Checking referrer code...'}
                       </p>
                     </div>
                   </div>
@@ -488,56 +569,58 @@ export const AuthPortalModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Optional Referral / Team Leg / Email Accordion */}
+              {/* Always-Visible Sponsor / Referral Code Field */}
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="modal-signup-sponsor" className="block text-xs font-semibold text-[#111827]">
+                    {isHi ? 'स्पॉन्सर / रेफरल कोड (Partner ID या मोबाइल)' : 'Sponsor / Referral Code (Partner ID or Mobile)'}
+                  </label>
+                  <span className="text-[10.5px] font-medium text-[#5A7261]">
+                    {isHi ? 'अपलाइन से जुड़ने हेतु' : 'Links to upline'}
+                  </span>
+                </div>
+                <div className="relative mt-1">
+                  <GitBranch className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#5A7261]" />
+                  <input
+                    id="modal-signup-sponsor"
+                    type="text"
+                    value={sponsorCode}
+                    onChange={(e) => setSponsorCode(parseSponsorInput(e.target.value))}
+                    placeholder={isHi ? 'जैसे KC-1234 या अपलाइन मोबाइल नंबर' : 'e.g. KC-1234 or upline mobile'}
+                    className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] pl-9 pr-3 font-mono text-sm uppercase text-[#111827] focus:border-[#145A1A] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Optional Email Accordion */}
               <div className="rounded-xl border border-[#DCE5D5] bg-[#F7FAF3]">
                 <button
                   type="button"
                   onClick={() => setShowOptionalFields((prev) => !prev)}
-                  className="flex min-h-[42px] w-full items-center justify-between px-3.5 py-2 text-left text-xs font-semibold text-[#1B4323]"
+                  className="flex min-h-[40px] w-full items-center justify-between px-3.5 py-2 text-left text-xs font-semibold text-[#1B4323]"
                 >
                   <span>
-                    {isHi
-                      ? 'रेफरल कोड, टीम साइड या ईमेल (वैकल्पिक)'
-                      : 'Add Referral Code, Team Side or Email (Optional)'}
+                    {isHi ? 'ईमेल जोड़ें (वैकल्पिक)' : 'Add Email Address (Optional)'}
                   </span>
                   {showOptionalFields ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                 </button>
 
                 {showOptionalFields && (
-                  <div className="space-y-3 border-t border-[#DCE5D5] p-3.5">
-                    <div>
-                      <label htmlFor="modal-signup-sponsor" className="block text-xs font-semibold text-[#111827]">
-                        {isHi ? 'रेफरल / स्पॉन्सर कोड' : 'Sponsor / Referral Code'}
-                      </label>
-                      <div className="relative mt-1">
-                        <GitBranch className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A7261]" />
-                        <input
-                          id="modal-signup-sponsor"
-                          type="text"
-                          value={sponsorCode}
-                          onChange={(e) => setSponsorCode(e.target.value.toUpperCase())}
-                          placeholder={isHi ? 'वैकल्पिक पार्टनर कोड' : 'Optional partner code'}
-                          className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 font-mono text-sm uppercase text-[#111827] focus:border-[#145A1A] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="modal-signup-email" className="block text-xs font-semibold text-[#111827]">
-                        {isHi ? 'ईमेल पता (वैकल्पिक)' : 'Email Address (Optional)'}
-                      </label>
-                      <div className="relative mt-1">
-                        <Mail className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A7261]" />
-                        <input
-                          id="modal-signup-email"
-                          type="email"
-                          autoComplete="email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder={isHi ? 'वैकल्पिक' : 'Optional — mobile login works either way'}
-                          className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
-                        />
-                      </div>
+                  <div className="border-t border-[#DCE5D5] p-3.5">
+                    <label htmlFor="modal-signup-email" className="block text-xs font-semibold text-[#111827]">
+                      {isHi ? 'ईमेल पता (वैकल्पिक)' : 'Email Address (Optional)'}
+                    </label>
+                    <div className="relative mt-1">
+                      <Mail className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A7261]" />
+                      <input
+                        id="modal-signup-email"
+                        type="email"
+                        autoComplete="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder={isHi ? 'वैकल्पिक' : 'Optional — mobile login works either way'}
+                        className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
+                      />
                     </div>
                   </div>
                 )}

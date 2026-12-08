@@ -10,6 +10,7 @@ import {
   Layers,
   MessageSquareShare,
   QrCode,
+  RefreshCw,
   Search,
   ShieldCheck,
   ShoppingBag,
@@ -60,8 +61,10 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
     activateIdWithWallet,
     openAuthModal,
     getReferralLink,
+    refreshWorkspace,
     showToast,
   } = useApp();
+  const [refreshingTeam, setRefreshingTeam] = useState(false);
 
   const [walletActionTab, setWalletActionTab] = useState<'activate' | 'withdraw' | 'deposit'>(() =>
     profile?.status === 'pending' ? 'activate' : 'activate',
@@ -444,12 +447,31 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
                     {mlmLevels.length}
                   </span>
                 </div>
-                <p className="text-[#43594A]">
-                  Your Sponsor:{' '}
-                  <span className="font-mono font-semibold text-[#14532D]">
-                    {profile.sponsorCode || 'Direct'}
-                  </span>
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-[#43594A]">
+                    Your Sponsor:{' '}
+                    <span className="font-mono font-semibold text-[#14532D]">
+                      {profile.sponsorCode || 'Direct'}
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    disabled={refreshingTeam}
+                    onClick={async () => {
+                      setRefreshingTeam(true);
+                      try {
+                        await refreshWorkspace();
+                        showToast('Team list synced.');
+                      } finally {
+                        setRefreshingTeam(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 py-1 text-[11px] font-semibold text-[#14532D] hover:bg-[#E9F0E4] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${refreshingTeam ? 'animate-spin' : ''}`} />
+                    {refreshingTeam ? 'Syncing...' : 'Refresh'}
+                  </button>
+                </div>
               </div>
               {directReferrals.length === 0 ? (
                 <p className="mt-1.5 text-xs text-[#43594A]">
