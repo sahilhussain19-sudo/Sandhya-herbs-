@@ -15,16 +15,18 @@ import { useApp } from './AppContext';
 import { copyToClipboard } from './clipboard';
 import { formatINR } from './i18n';
 import { computeRealLevelStats } from './mlmUnlockRules';
-import type { AdminMemberDetailsPayload } from './types';
+import type { AdminMemberDetailsPayload, UserProfile } from './types';
 
 interface AdminMemberInspectorModalProps {
   targetUid: string | null;
+  memberPreview?: UserProfile | null;
   onClose: () => void;
   onSwitchMember?: (uid: string) => void;
 }
 
 export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps> = ({
   targetUid,
+  memberPreview = null,
   onClose,
   onSwitchMember,
 }) => {
@@ -69,7 +71,12 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Unable to load user details.');
+          const msg = err instanceof Error ? err.message : 'Unable to load user details.';
+          setError(
+            msg.includes('404')
+              ? 'Backend API route missing (404). Please restart backend on VPS: pm2 restart sandhyaherbs'
+              : msg,
+          );
         }
       })
       .finally(() => {
@@ -79,6 +86,8 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
       cancelled = true;
     };
   }, [targetUid, adminFetchMemberDetails]);
+
+  const activeMember = details?.member || memberPreview;
 
   const levelStats = useMemo(() => {
     if (!details) return [];
@@ -112,7 +121,7 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!details) return;
+    if (!activeMember) return;
     if (newPassword.length < 6) {
       setError('Password kam se kam 6 characters ka hona chahiye.');
       return;
@@ -120,27 +129,37 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
     setResetBusy(true);
     setError(null);
     try {
-      await adminResetMemberPassword(details.member.uid, newPassword);
+      await adminResetMemberPassword(activeMember.uid, newPassword);
       setLastSetPassword(newPassword);
       setNewPassword('');
-      const refreshed = await adminFetchMemberDetails(details.member.uid);
+      const refreshed = await adminFetchMemberDetails(activeMember.uid);
       setDetails(refreshed);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update password.');
+      const msg = err instanceof Error ? err.message : 'Failed to update password.';
+      setError(
+        msg.includes('404')
+          ? 'Backend API route missing (404). Please run: pm2 restart sandhyaherbs'
+          : msg,
+      );
     } finally {
       setResetBusy(false);
     }
   };
 
   const handleLoginAsUser = async () => {
-    if (!details) return;
+    if (!activeMember) return;
     setImpersonating(true);
     setError(null);
     try {
-      await adminImpersonateMember(details.member.uid);
+      await adminImpersonateMember(activeMember.uid);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to login as user.');
+      const msg = err instanceof Error ? err.message : 'Unable to login as user.';
+      setError(
+        msg.includes('404')
+          ? 'Backend API route missing (404). Please run: pm2 restart sandhyaherbs'
+          : msg,
+      );
       setImpersonating(false);
     }
   };
@@ -161,11 +180,13 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
               Admin Member Inspector
             </p>
             <h3 className="truncate text-base font-bold">
-              {details ? `${details.member.displayName} (${details.member.memberCode})` : 'Loading Member...'}
+              {activeMember
+                ? `${activeMember.displayName} (${activeMember.memberCode})`
+                : 'Loading Member...'}
             </h3>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {details && (
+            {activeMember && (
               <button
                 type="button"
                 disabled={impersonating}
@@ -189,15 +210,15 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-          {loading && !details ? (
+          {loading && !details && !memberPreview ? (
             <div className="py-12 text-center text-sm text-[#43594A]">
               Loading full partner record, team referrals &amp; wallet history...
             </div>
-          ) : error && !details ? (
+          ) : error && !details && !memberPreview ? (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-medium text-rose-800">
               {error}
             </div>
-          ) : details ? (
+          ) : activeMember ? (
             <>
               {error && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
@@ -213,12 +234,12 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
                     <button
                       type="button"
                       onClick={async () => {
-                        await copyToClipboard(details.member.memberCode);
-                        showToast(`Partner ID ${details.member.memberCode} copied.`);
+                        await copyToClipboard(activeMember.memberCode);
+                        showToast(`Partner ID ${activeMember.memberCode} copied.`);
                       }}
                       className="inline-flex items-center gap-1 font-mono font-bold text-[#14532D] hover:underline"
                     >
-                      {details.member.memberCode}
+                      {activeMember.memberCode}
                       <Copy className="h-3 w-3" />
                     </button>
                   </div>
@@ -226,17 +247,17 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
                     <span className="text-[#43594A]">Mobile Number:</span>
                     <span className="inline-flex items-center gap-1 font-mono font-semibold text-[#0F2417]">
                       <Phone className="h-3 w-3 text-[#14532D]" />
-                      {details.member.phone || 'Not added'}
+                      {activeMember.phone || 'Not added'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[#43594A]">Login Email / ID:</span>
-                    <span className="truncate font-mono text-[#0F2417]">{details.member.email}</span>
+                    <span className="truncate font-mono text-[#0F2417]">{activeMember.email}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[#43594A]">Sponsor / Upline:</span>
                     <span className="font-mono font-semibold text-[#0F2417]">
-                      {details.member.sponsorCode || 'Root / Direct'}
+                      {activeMember.sponsorCode || 'Root / Direct'}
                     </span>
                   </div>
                 </div>
@@ -246,34 +267,34 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
                     <span className="text-[#43594A]">Account Status:</span>
                     <span
                       className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase ${
-                        details.member.status === 'active'
+                        activeMember.status === 'active'
                           ? 'bg-emerald-100 text-emerald-800'
-                          : details.member.status === 'suspended'
+                          : activeMember.status === 'suspended'
                             ? 'bg-rose-100 text-rose-800'
                             : 'bg-amber-100 text-amber-800'
                       }`}
                     >
-                      {details.member.status === 'active' ? 'Active' : details.member.status === 'pending' ? 'Non-Active (Pending)' : 'Suspended'}
+                      {activeMember.status === 'active' ? 'Active' : activeMember.status === 'pending' ? 'Non-Active (Pending)' : 'Suspended'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[#43594A]">Rank / Role:</span>
                     <span className="font-semibold text-[#0F2417]">
-                      {details.member.rank} · {details.member.role}
+                      {activeMember.rank} · {activeMember.role}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[#43594A]">Password Status:</span>
                     <span className="inline-flex items-center gap-1 font-semibold text-[#14532D]">
                       <ShieldCheck className="h-3.5 w-3.5" />
-                      {details.hasPassword ? 'Set (Encrypted)' : 'Google / Not Set'}
+                      {details ? (details.hasPassword ? 'Set (Encrypted)' : 'Google / Not Set') : 'Encrypted (scrypt)'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[#43594A]">Joined On:</span>
                     <span className="font-mono text-[11px] text-[#0F2417]">
-                      {details.member.createdAt
-                        ? new Date(String(details.member.createdAt)).toLocaleDateString('en-IN')
+                      {activeMember.createdAt
+                        ? new Date(String(activeMember.createdAt)).toLocaleDateString('en-IN')
                         : '—'}
                     </span>
                   </div>
@@ -285,34 +306,38 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
                 <div className="rounded-xl border border-[#C7D7C0] bg-white p-3">
                   <p className="text-[11px] text-[#43594A]">Wallet Balance</p>
                   <p className="mt-0.5 font-mono text-base font-bold text-[#14532D] tabular-nums">
-                    {formatINR(details.member.walletBalance)}
+                    {formatINR(activeMember.walletBalance)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-[#C7D7C0] bg-white p-3">
                   <p className="text-[11px] text-[#43594A]">Total Earned</p>
                   <p className="mt-0.5 font-mono text-base font-bold text-[#0F2417] tabular-nums">
-                    {formatINR(details.member.totalEarned)}
+                    {formatINR(activeMember.totalEarned)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-[#C7D7C0] bg-white p-3">
                   <p className="text-[11px] text-[#43594A]">Direct Referrals</p>
                   <p className="mt-0.5 font-mono text-base font-bold text-[#0F2417] tabular-nums">
-                    {summary.directTotal}
+                    {details ? summary.directTotal : '—'}
                   </p>
-                  <p className="text-[10px] text-[#43594A]">
-                    <span className="text-emerald-700 font-semibold">{summary.directActive} Active</span> ·{' '}
-                    <span className="text-amber-700 font-semibold">{summary.directPending} Non-Active</span>
-                  </p>
+                  {details && (
+                    <p className="text-[10px] text-[#43594A]">
+                      <span className="text-emerald-700 font-semibold">{summary.directActive} Active</span> ·{' '}
+                      <span className="text-amber-700 font-semibold">{summary.directPending} Non-Active</span>
+                    </p>
+                  )}
                 </div>
                 <div className="rounded-xl border border-[#C7D7C0] bg-white p-3">
                   <p className="text-[11px] text-[#43594A]">Total 10-Level Team</p>
                   <p className="mt-0.5 font-mono text-base font-bold text-[#0F2417] tabular-nums">
-                    {summary.teamTotal}
+                    {details ? summary.teamTotal : '—'}
                   </p>
-                  <p className="text-[10px] text-[#43594A]">
-                    <span className="text-emerald-700 font-semibold">{summary.teamActive} Active</span> ·{' '}
-                    <span className="text-amber-700 font-semibold">{summary.teamPending} Non-Active</span>
-                  </p>
+                  {details && (
+                    <p className="text-[10px] text-[#43594A]">
+                      <span className="text-emerald-700 font-semibold">{summary.teamActive} Active</span> ·{' '}
+                      <span className="text-amber-700 font-semibold">{summary.teamPending} Non-Active</span>
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -342,7 +367,7 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
                       type="button"
                       onClick={async () => {
                         await copyToClipboard(
-                          `Sandhya Herbs Login Details\nID: ${details.member.memberCode}\nMobile: ${details.member.phone || details.member.email}\nPassword: ${lastSetPassword}`,
+                          `Sandhya Herbs Login Details\nID: ${activeMember.memberCode}\nMobile: ${activeMember.phone || activeMember.email}\nPassword: ${lastSetPassword}`,
                         );
                         showToast('Login ID & new password copied.');
                       }}
@@ -382,6 +407,15 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
                   </button>
                 </form>
               </div>
+
+              {!details ? (
+                loading ? (
+                  <div className="rounded-xl border border-[#C7D7C0] bg-white p-6 text-center text-xs text-[#43594A]">
+                    Loading referrals, 10-level team &amp; wallet transactions...
+                  </div>
+                ) : null
+              ) : (
+                <>
 
               {/* Detail Sub-tabs */}
               <div className="flex flex-wrap items-center gap-2 border-b border-[#DCE6D6] pb-2">
@@ -571,6 +605,8 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
                     </>
                   )}
                 </div>
+              )}
+                </>
               )}
             </>
           ) : null}

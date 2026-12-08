@@ -4178,6 +4178,12 @@ async function startServer() {
     }
   });
 
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({
+      error: 'API route not found on running server. If you recently updated code, run: pm2 restart sandhyaherbs',
+    });
+  });
+
   const distDir = path.resolve(__dirname, 'dist');
   const isProduction = process.env.NODE_ENV === 'production' && fs.existsSync(distDir);
 

@@ -2617,6 +2617,7 @@ export const DesktopAdmin: React.FC = () => {
       {/* Member Details, Password Reset & Login-As-User Modal */}
       <AdminMemberInspectorModal
         targetUid={inspectMemberUid}
+        memberPreview={allMembers.find((m) => m.uid === inspectMemberUid) || null}
         onClose={() => setInspectMemberUid(null)}
         onSwitchMember={(uid) => setInspectMemberUid(uid)}
       />
