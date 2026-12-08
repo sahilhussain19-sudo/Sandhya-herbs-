@@ -25,6 +25,7 @@ import {
   type JointCarePlanPackage,
 } from './jointCarePackages';
 import type {
+  AdminMemberDetailsPayload,
   CartItem,
   CatalogItem,
   CommissionEntry,
@@ -260,6 +261,9 @@ interface AppContextValue {
     status: UserProfile['status'],
     rank?: MemberRank,
   ) => Promise<void>;
+  adminFetchMemberDetails: (targetUid: string) => Promise<AdminMemberDetailsPayload>;
+  adminResetMemberPassword: (targetUid: string, newPassword: string) => Promise<void>;
+  adminImpersonateMember: (targetUid: string) => Promise<void>;
   adminApprovePayout: (commissionId: string) => Promise<void>;
   adminReviewDeposit: (
     depositId: string,
@@ -807,9 +811,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ): Promise<{ found: boolean; memberCode?: string; displayName?: string }> => {
       const parsed = parseSponsorInput(rawCode);
       if (!parsed) return { found: false };
+      const compactParsed = parsed.replace(/-/g, '');
       const localMatch = genealogyNodes.find(
         (n) =>
           n.memberCode.toUpperCase() === parsed ||
+          n.memberCode.toUpperCase().replace(/-/g, '') === compactParsed ||
           (!parsed.startsWith('KC-') && n.memberCode.toUpperCase() === `KC-${parsed}`),
       );
       if (localMatch) {
@@ -1817,6 +1823,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [apiFetch, refreshAdminDashboard, refreshPublicBootstrap, showToast],
   );
 
+  const adminFetchMemberDetails = useCallback(
+    async (targetUid: string): Promise<AdminMemberDetailsPayload> => {
+      return apiFetch<AdminMemberDetailsPayload>(
+        `/api/admin/members/${encodeURIComponent(targetUid)}/details`,
+      );
+    },
+    [apiFetch],
+  );
+
+  const adminResetMemberPassword = useCallback(
+    async (targetUid: string, newPassword: string) => {
+      const res = await apiFetch<{ ok: boolean; memberCode: string; displayName: string }>(
+        `/api/admin/members/${encodeURIComponent(targetUid)}/reset-password`,
+        {
+          method: 'POST',
+          body: { newPassword },
+        },
+      );
+      showToast(`New login password set for ${res.displayName} (${res.memberCode}).`);
+    },
+    [apiFetch, showToast],
+  );
+
+  const adminImpersonateMember = useCallback(
+    async (targetUid: string) => {
+      const data = await apiFetch<{ token: string; user: UserProfile }>(
+        `/api/admin/members/${encodeURIComponent(targetUid)}/impersonate`,
+        { method: 'POST' },
+      );
+
+      bearerTokenRef.current = data.token;
+      setAdminSessionToken(null);
+      setAdminRoleOverride(null);
+      setSubAdminRecord(null);
+      setAllMembers([]);
+      setAllOrders([]);
+      setAllDeposits([]);
+      setAllWithdrawals([]);
+      setAllSubAdmins([]);
+      setAllFranchiseInquiries([]);
+      seenNotifIdsRef.current.clear();
+
+      setProfile(data.user);
+      setAuthUser({
+        uid: data.user.uid,
+        email: data.user.email,
+        displayName: data.user.displayName,
+        authProvider: 'password',
+      });
+
+      if (typeof window !== 'undefined') {
+        try {
+          window.sessionStorage.setItem('sandhya_desktop_route', 'dashboard');
+          window.sessionStorage.setItem('sandhya_mobile_tab', 'wallet');
+        } catch {
+          // ignore storage errors
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.delete('portal');
+        url.hash = '';
+        if (url.pathname.toLowerCase().includes('/admin')) {
+          url.pathname = '/';
+        }
+        window.history.replaceState({}, '', url.toString());
+      }
+
+      setAdminPortalOpen(false);
+      await Promise.all([refreshMemberState(), refreshPublicBootstrap()]);
+      showToast(`Opened account: ${data.user.displayName} (${data.user.memberCode}).`);
+    },
+    [apiFetch, refreshMemberState, refreshPublicBootstrap, showToast],
+  );
+
   const adminApprovePayout = useCallback(
     async (commissionId: string) => {
       await apiFetch(`/api/admin/commissions/${encodeURIComponent(commissionId)}/approve`, {
@@ -2065,6 +2144,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     adminSaveFranchiseLevels,
     adminReviewFranchiseInquiry,
     adminUpdateMemberRole,
+    adminFetchMemberDetails,
+    adminResetMemberPassword,
+    adminImpersonateMember,
     adminApprovePayout,
     adminReviewDeposit,
     adminReviewWithdrawal,

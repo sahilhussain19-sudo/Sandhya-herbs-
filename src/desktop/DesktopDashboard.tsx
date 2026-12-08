@@ -97,6 +97,8 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   const [depError, setDepError] = useState<string | null>(null);
 
   const [copiedType, setCopiedType] = useState<'link' | 'invite' | 'upi' | 'bank' | 'ifsc' | null>(null);
+  const [reqTab, setReqTab] = useState<'deposits' | 'withdrawals'>('deposits');
+  const [reqStatusFilter, setReqStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
 
   if (!authReady) {
     return (
@@ -157,7 +159,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
     setActError(null);
     setActSuccessMsg(null);
     if (!lookupInput.trim()) {
-      setActError('Enter Partner Code (e.g. KC-2045) or 10-digit mobile number.');
+      setActError('Enter Partner ID (e.g. RAHUL-482) or 10-digit mobile number.');
       return;
     }
     setLookupBusy(true);
@@ -643,7 +645,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
                     type="text"
                     value={lookupInput}
                     onChange={(e) => setLookupInput(e.target.value.toUpperCase())}
-                    placeholder="e.g. KC-2045 or 9876543210"
+                    placeholder="e.g. RAHUL-482 or 9876543210"
                     className="flex-1 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2 font-mono text-xs uppercase text-[#0F2417] focus:border-[#14532D] focus:outline-none"
                   />
                   <button
@@ -1037,113 +1039,149 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
           )}
         </div>
 
-        {/* Deposit & Withdrawal Status Tracker */}
+        {/* Deposit & Withdrawal Status Tracker — Compact Filterable Scrollable List */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
-            <div className="flex items-center justify-between gap-2">
+          <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Building2 className="h-4 w-4 text-[#14532D]" />
                 <h3 className="text-base font-semibold text-[#0F2417]">
-                  My Deposit (UTR) &amp; Withdrawal Status
+                  My Deposit (UTR) &amp; Withdrawal List
                 </h3>
               </div>
-              <span className="font-mono text-xs text-[#43594A]">
-                {depositRequests.length} Deposits · {withdrawalRequests.length} Withdrawals
-              </span>
+              <div className="flex items-center gap-1 rounded-lg bg-[#DCE7D6] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setReqTab('deposits')}
+                  className={`rounded-md px-2.5 py-1 font-semibold ${
+                    reqTab === 'deposits' ? 'bg-[#14532D] text-white' : 'text-[#2E4B38]'
+                  }`}
+                >
+                  Deposits ({depositRequests.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReqTab('withdrawals')}
+                  className={`rounded-md px-2.5 py-1 font-semibold ${
+                    reqTab === 'withdrawals' ? 'bg-[#14532D] text-white' : 'text-[#2E4B38]'
+                  }`}
+                >
+                  Withdrawals ({withdrawalRequests.length})
+                </button>
+              </div>
             </div>
 
-            {depositRequests.length === 0 && withdrawalRequests.length === 0 ? (
-              <p className="mt-4 text-sm text-[#43594A]">
-                No deposit UTR submissions or withdrawal requests yet. Use the form on the left to deposit via UTR or withdraw wallet income.
-              </p>
-            ) : (
-              <div className="mt-4 space-y-4">
-                {depositRequests.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[#2E4B38]">
-                      Deposit Requests (UTR Verification)
-                    </p>
-                    <div className="mt-2 divide-y divide-[#DCE6D6] rounded-xl border border-[#C7D7C0] bg-[#FCFDFA]">
-                      {depositRequests.slice(0, 6).map((dep) => (
-                        <div key={dep.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-[#0F2417]">
-                              UTR: <span className="font-mono text-[#14532D]">{dep.utrNumber}</span>{' '}
-                              <span className="uppercase text-[#43594A]">({dep.paymentMode})</span>
-                            </p>
-                            {dep.adminNote && (
-                              <p className="text-[11px] text-[#43594A]">Admin: {dep.adminNote}</p>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="font-mono font-bold text-[#0F2417] tabular-nums">
-                              +{formatINR(dep.amount)}
-                            </span>
-                            <span
-                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${
-                                dep.status === 'approved'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : dep.status === 'rejected'
-                                    ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              {dep.status === 'pending' ? 'Pending UTR Check' : dep.status}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['all', 'pending', 'approved', 'rejected'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setReqStatusFilter(st)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold capitalize ${
+                    reqStatusFilter === st
+                      ? 'bg-[#14532D] text-white'
+                      : 'bg-[#ECF2E8] text-[#2E4B38] hover:bg-[#DCE7D6]'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
 
-                {withdrawalRequests.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[#2E4B38]">
-                      Income Withdrawal Requests
-                    </p>
-                    <div className="mt-2 divide-y divide-[#DCE6D6] rounded-xl border border-[#C7D7C0] bg-[#FCFDFA]">
-                      {withdrawalRequests.slice(0, 6).map((wd) => (
-                        <div key={wd.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-[#0F2417]">
-                              {wd.payoutMethod === 'upi'
-                                ? `UPI: ${wd.upiId}`
-                                : `Bank: ${wd.accountNumber} (${wd.ifscCode})`}
-                            </p>
-                            {(wd.settlementRef || wd.adminNote) && (
-                              <p className="text-[11px] text-[#43594A]">
-                                {wd.settlementRef ? `Ref: ${wd.settlementRef} · ` : ''}
-                                {wd.adminNote}
-                              </p>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="font-mono font-bold text-amber-800 tabular-nums">
-                              -{formatINR(wd.amount)}
-                            </span>
-                            <span
-                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${
-                                wd.status === 'approved'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : wd.status === 'rejected'
-                                    ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              {wd.status === 'approved'
-                                ? 'Paid'
-                                : wd.status === 'rejected'
-                                  ? 'Refunded'
-                                  : 'Pending Admin'}
-                            </span>
-                          </div>
+            {reqTab === 'deposits' ? (
+              (() => {
+                const list = depositRequests.filter((d) =>
+                  reqStatusFilter === 'all' ? true : d.status === reqStatusFilter,
+                );
+                return list.length === 0 ? (
+                  <p className="py-5 text-center text-xs text-[#43594A]">
+                    No deposit UTR requests found. Use the form on the left to submit a UTR.
+                  </p>
+                ) : (
+                  <div className="max-h-[290px] overflow-y-auto divide-y divide-[#DCE6D6] rounded-xl border border-[#C7D7C0] bg-[#FCFDFA]">
+                    {list.map((dep) => (
+                      <div key={dep.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-[#F7FAF3]">
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#0F2417]">
+                            UTR: <span className="font-mono text-[#14532D]">{dep.utrNumber}</span>{' '}
+                            <span className="uppercase text-[10px] text-[#43594A]">({dep.paymentMode})</span>
+                          </p>
+                          {dep.adminNote && (
+                            <p className="truncate text-[10px] text-[#43594A]">{dep.adminNote}</p>
+                          )}
                         </div>
-                      ))}
-                    </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono font-bold text-[#0F2417] tabular-nums">
+                            +{formatINR(dep.amount)}
+                          </span>
+                          <span
+                            className={`rounded px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                              dep.status === 'approved'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : dep.status === 'rejected'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {dep.status === 'pending' ? 'Pending' : dep.status}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                )}
-              </div>
+                );
+              })()
+            ) : (
+              (() => {
+                const list = withdrawalRequests.filter((w) =>
+                  reqStatusFilter === 'all' ? true : w.status === reqStatusFilter,
+                );
+                return list.length === 0 ? (
+                  <p className="py-5 text-center text-xs text-[#43594A]">
+                    No withdrawal requests found.
+                  </p>
+                ) : (
+                  <div className="max-h-[290px] overflow-y-auto divide-y divide-[#DCE6D6] rounded-xl border border-[#C7D7C0] bg-[#FCFDFA]">
+                    {list.map((wd) => (
+                      <div key={wd.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-[#F7FAF3]">
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#0F2417]">
+                            {wd.payoutMethod === 'upi'
+                              ? `UPI: ${wd.upiId}`
+                              : `Bank: ${wd.accountNumber} (${wd.ifscCode})`}
+                          </p>
+                          {(wd.settlementRef || wd.adminNote) && (
+                            <p className="truncate text-[10px] text-[#43594A]">
+                              {wd.settlementRef ? `Ref: ${wd.settlementRef} · ` : ''}
+                              {wd.adminNote}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono font-bold text-amber-800 tabular-nums">
+                            -{formatINR(wd.amount)}
+                          </span>
+                          <span
+                            className={`rounded px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                              wd.status === 'approved'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : wd.status === 'rejected'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {wd.status === 'approved'
+                              ? 'Paid'
+                              : wd.status === 'rejected'
+                                ? 'Refunded'
+                                : 'Pending'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()
             )}
           </div>
 

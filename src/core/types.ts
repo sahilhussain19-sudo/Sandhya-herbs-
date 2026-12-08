@@ -346,3 +346,13 @@ export interface SubAdminRecord {
   updatedAt?: unknown;
 }
 
+export interface AdminMemberDetailsPayload {
+  member: UserProfile;
+  hasPassword: boolean;
+  directReferrals: UserProfile[];
+  genealogyNodes: GenealogyNode[];
+  orders: OrderRecord[];
+  commissions: CommissionEntry[];
+  depositRequests: DepositRequest[];
+  withdrawalRequests: WithdrawalRequest[];
+}

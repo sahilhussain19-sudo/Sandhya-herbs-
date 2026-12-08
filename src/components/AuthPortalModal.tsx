@@ -94,10 +94,12 @@ export const AuthPortalModal: React.FC = () => {
 
   const localMatchedSponsor = useMemo(() => {
     if (!normalizedCode) return null;
+    const compactCode = normalizedCode.replace(/-/g, '');
     return (
       genealogyNodes.find(
         (n) =>
           n.memberCode.toUpperCase() === normalizedCode ||
+          n.memberCode.toUpperCase().replace(/-/g, '') === compactCode ||
           (!normalizedCode.startsWith('KC-') && n.memberCode.toUpperCase() === `KC-${normalizedCode}`),
       ) || null
     );
@@ -171,8 +173,8 @@ export const AuthPortalModal: React.FC = () => {
       if (!check.found) {
         setErrorMsg(
           isHi
-            ? 'यह स्पॉन्सर / रेफरल कोड नहीं मिला। सही Partner ID (जैसे KC-...) या अपलाइन का 10 अंकों का मोबाइल नंबर डालें।'
-            : 'Referral / Sponsor Code not found. Enter a valid Partner ID (e.g. KC-...) or upline 10-digit mobile number.',
+            ? 'यह स्पॉन्सर / रेफरल कोड नहीं मिला। सही Partner ID (जैसे RAHUL-482) या अपलाइन का 10 अंकों का मोबाइल नंबर डालें।'
+            : 'Referral / Sponsor Code not found. Enter a valid Partner ID (e.g. RAHUL-482) or upline 10-digit mobile number.',
         );
         return;
       }
@@ -442,8 +444,8 @@ export const AuthPortalModal: React.FC = () => {
                             : `Verified Upline: ${matchedSponsor.displayName} (${matchedSponsor.memberCode})`
                           : verifiedSponsor?.checkedCode === normalizedCode
                             ? isHi
-                              ? 'यह कोड नहीं मिला — सही Partner ID (KC-...) या अपलाइन का मोबाइल नंबर जांचें।'
-                              : 'Not found yet — check Partner ID (KC-...) or upline 10-digit mobile.'
+                              ? 'यह कोड नहीं मिला — सही Partner ID (जैसे RAHUL-482) या अपलाइन का मोबाइल नंबर जांचें।'
+                              : 'Not found yet — check Partner ID (e.g. RAHUL-482) or upline 10-digit mobile.'
                             : isHi
                               ? 'नया खाता इस रेफरल कोड के अंतर्गत जुड़ेगा।'
                               : 'Checking referrer code...'}
@@ -586,7 +588,7 @@ export const AuthPortalModal: React.FC = () => {
                     type="text"
                     value={sponsorCode}
                     onChange={(e) => setSponsorCode(parseSponsorInput(e.target.value))}
-                    placeholder={isHi ? 'जैसे KC-1234 या अपलाइन मोबाइल नंबर' : 'e.g. KC-1234 or upline mobile'}
+                    placeholder={isHi ? 'जैसे RAHUL-482 या अपलाइन मोबाइल नंबर' : 'e.g. RAHUL-482 or upline mobile'}
                     className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] pl-9 pr-3 font-mono text-sm uppercase text-[#111827] focus:border-[#145A1A] focus:bg-white focus:outline-none"
                   />
                 </div>

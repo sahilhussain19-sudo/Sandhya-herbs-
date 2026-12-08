@@ -1,13 +1,29 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Copy, Download, Image as ImageIcon, Pencil, QrCode, ShieldCheck, Trash2, Upload, XCircle } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Eye,
+  Image as ImageIcon,
+  Pencil,
+  QrCode,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  XCircle,
+} from 'lucide-react';
 import { AdminFranchiseManager } from '../core/AdminFranchiseManager';
+import { AdminMemberInspectorModal } from '../core/AdminMemberInspectorModal';
 import { AdminSecurityManager } from '../core/AdminSecurityManager';
 import { useApp } from '../core/AppContext';
 import { copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
-import { applyDirectUnlockRule, formatUnlockRequirementText } from '../core/mlmUnlockRules';
+import { applyDirectUnlockRule, countMemberDirects, formatUnlockRequirementText } from '../core/mlmUnlockRules';
 import { PRESET_GALLERY_IMAGES } from '../core/seedData';
 import type { HeroSlide, MemberRank, MlmLevelTier, RankReward, UserRole } from '../core/types';
 
@@ -75,12 +91,20 @@ export const MobileAdminApp: React.FC = () => {
   const [ruleDirectsStep, setRuleDirectsStep] = useState('1');
   const [ruleLevelsStep, setRuleLevelsStep] = useState('1');
 
-  // Per-row deposit / withdrawal review inputs
+  // Per-row deposit / withdrawal review inputs & compact filters
   const [depNotes, setDepNotes] = useState<Record<string, string>>({});
   const [wdRefs, setWdRefs] = useState<Record<string, string>>({});
   const [wdNotes, setWdNotes] = useState<Record<string, string>>({});
   const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [depStatusFilter, setDepStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [depSearch, setDepSearch] = useState('');
+  const [expandedDepId, setExpandedDepId] = useState<string | null>(null);
+  const [wdStatusFilter, setWdStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [wdSearch, setWdSearch] = useState('');
+  const [expandedWdId, setExpandedWdId] = useState<string | null>(null);
+  const [memberSearch, setMemberSearch] = useState('');
+  const [inspectMemberUid, setInspectMemberUid] = useState<string | null>(null);
 
   // Hero editor state
   const [editingSlideId, setEditingSlideId] = useState<string | null>(null);
@@ -300,6 +324,72 @@ export const MobileAdminApp: React.FC = () => {
     (canApprovePayments ? pendingDeposits.length : 0) +
     (canApproveWithdrawals ? pendingPayouts.length : 0);
 
+  const filteredDeposits = useMemo(() => {
+    const q = depSearch.trim().toLowerCase();
+    return [...allDeposits]
+      .filter((d) => (depStatusFilter === 'all' ? true : d.status === depStatusFilter))
+      .filter((d) => {
+        if (!q) return true;
+        return (
+          d.userName.toLowerCase().includes(q) ||
+          d.memberCode.toLowerCase().includes(q) ||
+          d.utrNumber.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        if (a.status === 'pending' && b.status !== 'pending') return -1;
+        if (a.status !== 'pending' && b.status === 'pending') return 1;
+        return 0;
+      });
+  }, [allDeposits, depSearch, depStatusFilter]);
+
+  const filteredWithdrawals = useMemo(() => {
+    const q = wdSearch.trim().toLowerCase();
+    return [...allWithdrawals]
+      .filter((w) => (wdStatusFilter === 'all' ? true : w.status === wdStatusFilter))
+      .filter((w) => {
+        if (!q) return true;
+        return (
+          w.userName.toLowerCase().includes(q) ||
+          w.memberCode.toLowerCase().includes(q) ||
+          (w.upiId || '').toLowerCase().includes(q) ||
+          (w.accountNumber || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        if (a.status === 'pending' && b.status !== 'pending') return -1;
+        if (a.status !== 'pending' && b.status === 'pending') return 1;
+        return 0;
+      });
+  }, [allWithdrawals, wdSearch, wdStatusFilter]);
+
+  const filteredMembers = useMemo(() => {
+    const list =
+      allMembers.length > 0
+        ? allMembers
+        : genealogyNodes.map((n) => ({
+            uid: n.uid,
+            displayName: n.displayName,
+            phone: '',
+            email: 'network-node',
+            memberCode: n.memberCode,
+            sponsorCode: '',
+            walletBalance: 0,
+            rank: n.rank,
+            role: 'member' as UserRole,
+            status: n.status,
+          }));
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (m) =>
+        m.displayName.toLowerCase().includes(q) ||
+        m.memberCode.toLowerCase().includes(q) ||
+        (m.phone || '').toLowerCase().includes(q) ||
+        (m.email || '').toLowerCase().includes(q),
+    );
+  }, [allMembers, genealogyNodes, memberSearch]);
+
   const handleReviewDep = async (id: string, decision: 'approved' | 'rejected') => {
     setBusyId(id);
     try {
@@ -515,118 +605,163 @@ export const MobileAdminApp: React.FC = () => {
           </div>
           )}
 
-          {/* Deposit Requests (UTR Check) */}
+          {/* Deposit Requests — Compact Scrollable List */}
           {canApprovePayments && (
-          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
-            <h3 className="text-sm font-bold text-[#0F2417]">
-              Deposit UTR Requests ({pendingDeposits.length} Pending)
-            </h3>
-            {allDeposits.length === 0 ? (
-              <p className="text-xs text-[#43594A]">No member deposit requests yet.</p>
+          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#0F2417]">
+                Deposit UTR List ({pendingDeposits.length} Pending)
+              </h3>
+              <span className="font-mono text-[11px] font-semibold text-[#14532D]">
+                {allDeposits.length} Total
+              </span>
+            </div>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5A7261]" />
+              <input
+                type="text"
+                value={depSearch}
+                onChange={(e) => setDepSearch(e.target.value)}
+                placeholder="Search name, Partner ID or UTR..."
+                className="h-9 w-full rounded-xl border border-[#C7D7C0] bg-white pl-8 pr-3 text-xs"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              {(['all', 'pending', 'approved', 'rejected'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setDepStatusFilter(st)}
+                  className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold capitalize ${
+                    depStatusFilter === st
+                      ? 'bg-[#14532D] text-white'
+                      : 'bg-[#ECF2E8] text-[#2E4B38]'
+                  }`}
+                >
+                  {st === 'pending' ? `Pending (${pendingDeposits.length})` : st}
+                </button>
+              ))}
+            </div>
+
+            {filteredDeposits.length === 0 ? (
+              <p className="py-4 text-center text-xs text-[#43594A]">No deposit requests match.</p>
             ) : (
-              <div className="space-y-2.5">
-                {allDeposits.map((dep) => {
+              <div className="max-h-[380px] overflow-y-auto divide-y divide-[#DCE6D6] rounded-2xl border border-[#C7D7C0] bg-white">
+                {filteredDeposits.map((dep) => {
                   const isOrderDeposit = Boolean(dep.senderNote?.includes('[OrderID:'));
+                  const isExpanded = expandedDepId === dep.id;
                   return (
-                  <div
-                    key={dep.id}
-                    className={`rounded-2xl border p-3.5 text-xs space-y-2 ${
-                      dep.status === 'pending'
-                        ? 'border-amber-300 bg-[#FFFDF4]'
-                        : 'border-[#C7D7C0] bg-[#FCFDFA]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="font-bold text-[#0F2417]">
-                            {dep.userName} ({dep.memberCode})
-                          </p>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
-                              isOrderDeposit ? 'bg-[#14532D] text-[#FACC15]' : 'bg-[#DCE7D6] text-[#14532D]'
+                    <div key={dep.id} className={dep.status === 'pending' ? 'bg-[#FFFDF5]' : 'bg-white'}>
+                      <div className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate font-bold text-[#0F2417]">{dep.userName}</p>
+                            <span className="font-mono text-[10px] font-bold text-[#14532D]">
+                              {dep.memberCode}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#43594A]">
+                            <span className="font-mono font-semibold text-[#0F2417] truncate">
+                              {dep.utrNumber}
+                            </span>
+                            <span className="rounded bg-[#ECF2E8] px-1 text-[9px] font-bold text-[#14532D]">
+                              {isOrderDeposit ? 'Order' : 'Wallet'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="text-right">
+                            <p className="font-mono text-xs font-bold text-[#14532D]">{formatINR(dep.amount)}</p>
+                            <span
+                              className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                dep.status === 'approved'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : dep.status === 'rejected'
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {dep.status}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedDepId(isExpanded ? null : dep.id)}
+                            className={`inline-flex h-8 items-center gap-0.5 rounded-lg px-2 text-[11px] font-semibold ${
+                              dep.status === 'pending'
+                                ? 'bg-[#14532D] text-white'
+                                : 'border border-[#C7D7C0] bg-[#F7FAF3] text-[#14532D]'
                             }`}
                           >
-                            {isOrderDeposit ? 'Order UTR' : 'Wallet Deposit'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#43594A]">{dep.userEmail}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-mono text-sm font-bold text-[#14532D]">{formatINR(dep.amount)}</p>
-                        <span
-                          className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                            dep.status === 'approved'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : dep.status === 'rejected'
-                                ? 'bg-rose-100 text-rose-800'
-                                : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {dep.status}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 rounded-xl bg-[#ECF2E8] px-3 py-2">
-                      <div>
-                        <span className="text-[10px] uppercase text-[#43594A]">UTR ({dep.paymentMode})</span>
-                        <p className="font-mono text-xs font-bold text-[#0F2417]">{dep.utrNumber}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await copyToClipboard(dep.utrNumber);
-                          showToast(`UTR ${dep.utrNumber} copied.`);
-                        }}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-semibold text-[#14532D]"
-                      >
-                        <Copy className="h-3 w-3" /> Copy
-                      </button>
-                    </div>
-
-                    {dep.proofImageUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setPreviewProofUrl(dep.proofImageUrl || null)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#C7D7C0] bg-white px-3 text-[11px] font-semibold text-[#14532D]"
-                      >
-                        <ImageIcon className="h-3.5 w-3.5" /> View Payment Screenshot
-                      </button>
-                    )}
-
-                    {dep.status === 'pending' ? (
-                      <div className="space-y-2 border-t border-[#DCE6D6] pt-2">
-                        <input
-                          type="text"
-                          value={depNotes[dep.id] || ''}
-                          onChange={(e) => setDepNotes((p) => ({ ...p, [dep.id]: e.target.value }))}
-                          placeholder="Remark (e.g. UTR matched)"
-                          className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white px-3 text-xs"
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            disabled={!canApprovePayments || busyId === dep.id}
-                            onClick={() => handleReviewDep(dep.id, 'approved')}
-                            className="flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#14532D] text-xs font-bold text-white"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!canApprovePayments || busyId === dep.id}
-                            onClick={() => handleReviewDep(dep.id, 'rejected')}
-                            className="flex h-10 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700"
-                          >
-                            <XCircle className="h-3.5 w-3.5" /> Reject
+                            {dep.status === 'pending' ? 'Review' : 'Info'}
+                            {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                           </button>
                         </div>
                       </div>
-                    ) : (
-                      dep.adminNote && <p className="text-[11px] text-[#43594A]">Note: {dep.adminNote}</p>
-                    )}
-                  </div>
+
+                      {isExpanded && (
+                        <div className="border-t border-[#DCE6D6] bg-[#F7FAF3] p-3 text-xs space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await copyToClipboard(dep.utrNumber);
+                                showToast(`UTR ${dep.utrNumber} copied.`);
+                              }}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-white border border-[#C7D7C0] px-2.5 text-[11px] font-semibold text-[#14532D]"
+                            >
+                              <Copy className="h-3 w-3" /> Copy UTR ({dep.paymentMode.toUpperCase()})
+                            </button>
+                            {dep.proofImageUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewProofUrl(dep.proofImageUrl || null)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg bg-white border border-[#C7D7C0] px-2.5 text-[11px] font-semibold text-[#14532D]"
+                              >
+                                <ImageIcon className="h-3 w-3" /> Photo
+                              </button>
+                            )}
+                          </div>
+                          {dep.senderNote && (
+                            <p className="text-[11px] text-[#43594A]">{dep.senderNote}</p>
+                          )}
+                          {dep.status === 'pending' ? (
+                            <div className="space-y-2 pt-1">
+                              <input
+                                type="text"
+                                value={depNotes[dep.id] || ''}
+                                onChange={(e) => setDepNotes((p) => ({ ...p, [dep.id]: e.target.value }))}
+                                placeholder="Remark (e.g. UTR matched)"
+                                className="h-9 w-full rounded-xl border border-[#C7D7C0] bg-white px-3 text-xs"
+                              />
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  disabled={!canApprovePayments || busyId === dep.id}
+                                  onClick={() => handleReviewDep(dep.id, 'approved')}
+                                  className="flex h-9 flex-1 items-center justify-center gap-1 rounded-xl bg-[#14532D] text-xs font-bold text-white"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canApprovePayments || busyId === dep.id}
+                                  onClick={() => handleReviewDep(dep.id, 'rejected')}
+                                  className="flex h-9 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" /> Reject
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            dep.adminNote && <p className="text-[11px] text-[#43594A]">Note: {dep.adminNote}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -634,116 +769,170 @@ export const MobileAdminApp: React.FC = () => {
           </div>
           )}
 
-          {/* Withdrawal Requests */}
+          {/* Withdrawal Requests — Compact Scrollable List */}
           {canApproveWithdrawals && (
-          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
-            <h3 className="text-sm font-bold text-[#0F2417]">
-              Income Withdrawal Requests ({pendingPayouts.length} Pending)
-            </h3>
-            {allWithdrawals.length === 0 ? (
-              <p className="text-xs text-[#43594A]">No member withdrawal requests yet.</p>
+          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#0F2417]">
+                Withdrawal List ({pendingPayouts.length} Pending)
+              </h3>
+              <span className="font-mono text-[11px] font-semibold text-[#14532D]">
+                {allWithdrawals.length} Total
+              </span>
+            </div>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5A7261]" />
+              <input
+                type="text"
+                value={wdSearch}
+                onChange={(e) => setWdSearch(e.target.value)}
+                placeholder="Search name, Partner ID, UPI or A/c..."
+                className="h-9 w-full rounded-xl border border-[#C7D7C0] bg-white pl-8 pr-3 text-xs"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              {(['all', 'pending', 'approved', 'rejected'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setWdStatusFilter(st)}
+                  className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold capitalize ${
+                    wdStatusFilter === st
+                      ? 'bg-[#14532D] text-white'
+                      : 'bg-[#ECF2E8] text-[#2E4B38]'
+                  }`}
+                >
+                  {st === 'pending'
+                    ? `Pending (${pendingPayouts.length})`
+                    : st === 'approved'
+                      ? 'Paid'
+                      : st === 'rejected'
+                        ? 'Refunded'
+                        : 'All'}
+                </button>
+              ))}
+            </div>
+
+            {filteredWithdrawals.length === 0 ? (
+              <p className="py-4 text-center text-xs text-[#43594A]">No withdrawal requests match.</p>
             ) : (
-              <div className="space-y-2.5">
-                {allWithdrawals.map((wd) => {
+              <div className="max-h-[380px] overflow-y-auto divide-y divide-[#DCE6D6] rounded-2xl border border-[#C7D7C0] bg-white">
+                {filteredWithdrawals.map((wd) => {
+                  const isExpanded = expandedWdId === wd.id;
                   const copyVal =
                     wd.payoutMethod === 'upi'
                       ? wd.upiId || ''
                       : `${wd.accountHolder || ''} | ${wd.accountNumber || ''} | ${wd.ifscCode || ''}`;
                   return (
-                    <div
-                      key={wd.id}
-                      className={`rounded-2xl border p-3.5 text-xs space-y-2 ${
-                        wd.status === 'pending'
-                          ? 'border-amber-300 bg-[#FFFDF4]'
-                          : 'border-[#C7D7C0] bg-[#FCFDFA]'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-bold text-[#0F2417]">
-                            {wd.userName} ({wd.memberCode})
+                    <div key={wd.id} className={wd.status === 'pending' ? 'bg-[#FFFDF5]' : 'bg-white'}>
+                      <div className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate font-bold text-[#0F2417]">{wd.userName}</p>
+                            <span className="font-mono text-[10px] font-bold text-[#14532D]">
+                              {wd.memberCode}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-[11px] text-[#43594A]">
+                            {wd.payoutMethod.toUpperCase()}:{' '}
+                            {wd.payoutMethod === 'upi' ? wd.upiId : `${wd.accountNumber} · ${wd.ifscCode}`}
                           </p>
-                          <p className="text-[11px] text-[#43594A]">{wd.userEmail}</p>
                         </div>
-                        <div className="text-right">
-                          <p className="font-mono text-sm font-bold text-amber-800">{formatINR(wd.amount)}</p>
-                          <span
-                            className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                              wd.status === 'approved'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : wd.status === 'rejected'
-                                  ? 'bg-rose-100 text-rose-800'
-                                  : 'bg-amber-100 text-amber-800'
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="text-right">
+                            <p className="font-mono text-xs font-bold text-amber-800">{formatINR(wd.amount)}</p>
+                            <span
+                              className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                wd.status === 'approved'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : wd.status === 'rejected'
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {wd.status === 'approved' ? 'Paid' : wd.status === 'rejected' ? 'Refunded' : 'Pending'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedWdId(isExpanded ? null : wd.id)}
+                            className={`inline-flex h-8 items-center gap-0.5 rounded-lg px-2 text-[11px] font-semibold ${
+                              wd.status === 'pending'
+                                ? 'bg-[#14532D] text-white'
+                                : 'border border-[#C7D7C0] bg-[#F7FAF3] text-[#14532D]'
                             }`}
                           >
-                            {wd.status === 'approved' ? 'Paid' : wd.status === 'rejected' ? 'Refunded' : 'Pending'}
-                          </span>
+                            {wd.status === 'pending' ? 'Review' : 'Info'}
+                            {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 rounded-xl bg-[#ECF2E8] px-3 py-2">
-                        <div className="min-w-0">
-                          <span className="text-[10px] uppercase text-[#14532D]">{wd.payoutMethod}</span>
-                          {wd.payoutMethod === 'upi' ? (
-                            <p className="truncate font-mono text-xs font-bold text-[#0F2417]">{wd.upiId}</p>
+                      {isExpanded && (
+                        <div className="border-t border-[#DCE6D6] bg-[#F7FAF3] p-3 text-xs space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-mono text-[11px] text-[#0F2417] truncate">
+                              {wd.payoutMethod === 'upi'
+                                ? wd.upiId
+                                : `${wd.accountHolder} · ${wd.accountNumber} · ${wd.ifscCode}`}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await copyToClipboard(copyVal);
+                                showToast('Payout account details copied.');
+                              }}
+                              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#C7D7C0] bg-white px-2.5 text-[11px] font-semibold text-[#14532D]"
+                            >
+                              <Copy className="h-3 w-3" /> Copy
+                            </button>
+                          </div>
+
+                          {wd.status === 'pending' ? (
+                            <div className="space-y-2 pt-1">
+                              <input
+                                type="text"
+                                value={wdRefs[wd.id] || ''}
+                                onChange={(e) => setWdRefs((p) => ({ ...p, [wd.id]: e.target.value }))}
+                                placeholder="Payout UTR / Settlement Ref"
+                                className="h-9 w-full rounded-xl border border-[#C7D7C0] bg-white px-3 font-mono text-xs"
+                              />
+                              <input
+                                type="text"
+                                value={wdNotes[wd.id] || ''}
+                                onChange={(e) => setWdNotes((p) => ({ ...p, [wd.id]: e.target.value }))}
+                                placeholder="Admin note / rejection reason"
+                                className="h-9 w-full rounded-xl border border-[#C7D7C0] bg-white px-3 text-xs"
+                              />
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  disabled={!canApproveWithdrawals || busyId === wd.id}
+                                  onClick={() => handleReviewWd(wd.id, 'approved')}
+                                  className="flex h-9 flex-1 items-center justify-center gap-1 rounded-xl bg-[#14532D] text-xs font-bold text-white"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Paid
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canApproveWithdrawals || busyId === wd.id}
+                                  onClick={() => handleReviewWd(wd.id, 'rejected')}
+                                  className="flex h-9 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" /> Refund
+                                </button>
+                              </div>
+                            </div>
                           ) : (
-                            <p className="font-mono text-[11px] text-[#0F2417]">
-                              {wd.accountHolder} · {wd.accountNumber} · {wd.ifscCode}
+                            <p className="text-[11px] text-[#43594A]">
+                              {wd.settlementRef ? `Ref: ${wd.settlementRef} · ` : ''}
+                              {wd.adminNote}
                             </p>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await copyToClipboard(copyVal);
-                            showToast('Payout account details copied.');
-                          }}
-                          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-semibold text-[#14532D]"
-                        >
-                          <Copy className="h-3 w-3" /> Copy
-                        </button>
-                      </div>
-
-                      {wd.status === 'pending' ? (
-                        <div className="space-y-2 border-t border-[#DCE6D6] pt-2">
-                          <input
-                            type="text"
-                            value={wdRefs[wd.id] || ''}
-                            onChange={(e) => setWdRefs((p) => ({ ...p, [wd.id]: e.target.value }))}
-                            placeholder="Payout UTR / Settlement Ref"
-                            className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white px-3 font-mono text-xs"
-                          />
-                          <input
-                            type="text"
-                            value={wdNotes[wd.id] || ''}
-                            onChange={(e) => setWdNotes((p) => ({ ...p, [wd.id]: e.target.value }))}
-                            placeholder="Admin note / rejection reason"
-                            className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white px-3 text-xs"
-                          />
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              disabled={!canApproveWithdrawals || busyId === wd.id}
-                              onClick={() => handleReviewWd(wd.id, 'approved')}
-                              className="flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#14532D] text-xs font-bold text-white"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Paid
-                            </button>
-                            <button
-                              type="button"
-                              disabled={!canApproveWithdrawals || busyId === wd.id}
-                              onClick={() => handleReviewWd(wd.id, 'rejected')}
-                              className="flex h-10 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700"
-                            >
-                              <XCircle className="h-3.5 w-3.5" /> Refund
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="text-[11px] text-[#43594A]">
-                          {wd.settlementRef ? `Ref: ${wd.settlementRef} · ` : ''}
-                          {wd.adminNote}
-                        </p>
                       )}
                     </div>
                   );
@@ -1590,62 +1779,110 @@ export const MobileAdminApp: React.FC = () => {
         <div className="space-y-4">
           <AdminSecurityManager />
 
-          <div className="space-y-2.5">
-            {(allMembers.length > 0
-              ? allMembers
-              : genealogyNodes.map((n) => ({
-                  uid: n.uid,
-                  displayName: n.displayName,
-                  memberCode: n.memberCode,
-                  rank: n.rank,
-                  role: 'member' as UserRole,
-                  status: n.status,
-                }))
-            ).map((m) => (
-              <div
-                key={m.uid}
-                className="flex items-center justify-between gap-2 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-3.5"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-[#0F2417]">{m.displayName}</p>
-                  <p className="font-mono text-xs text-[#14532D]">
-                    {m.memberCode} · {m.rank}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <select
-                    disabled={!isAdmin || allMembers.length === 0}
-                    value={m.rank}
-                    onChange={(e) =>
-                      adminUpdateMemberRole(m.uid, m.role, m.status, e.target.value as MemberRank)
-                    }
-                    className="h-10 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2 text-xs font-medium text-[#0F2417]"
+          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#0F2417]">
+                Members ({filteredMembers.length}) — Inspect / Login
+              </h3>
+            </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5A7261]" />
+              <input
+                type="text"
+                value={memberSearch}
+                onChange={(e) => setMemberSearch(e.target.value)}
+                placeholder="Search Name, Partner ID or Mobile..."
+                className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-white pl-9 pr-3 text-xs"
+              />
+            </div>
+
+            <div className="max-h-[420px] overflow-y-auto space-y-2.5">
+              {filteredMembers.map((m) => {
+                const directCnt = countMemberDirects(m.uid, genealogyNodes);
+                return (
+                  <div
+                    key={m.uid}
+                    className="rounded-2xl border border-[#C7D7C0] bg-white p-3.5 space-y-2.5"
                   >
-                    {(['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond'] as MemberRank[]).map((rk) => (
-                      <option key={rk} value={rk}>
-                        {rk}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    disabled={!isAdmin || allMembers.length === 0}
-                    value={m.role}
-                    onChange={(e) =>
-                      adminUpdateMemberRole(m.uid, e.target.value as UserRole, m.status, m.rank)
-                    }
-                    className="h-10 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2 text-xs font-medium text-[#0F2417]"
-                  >
-                    <option value="member">member</option>
-                    <option value="therapist">therapist</option>
-                    <option value="sub_admin" disabled>sub_admin (above)</option>
-                    <option value="admin">admin</option>
-                  </select>
-                </div>
-              </div>
-            ))}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[#0F2417]">{m.displayName}</p>
+                        <p className="font-mono text-xs font-bold text-[#14532D]">
+                          {m.memberCode} · {directCnt} Directs · {formatINR(m.walletBalance)}
+                        </p>
+                        <p className="truncate text-[11px] text-[#43594A]">
+                          {m.phone || m.email}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={allMembers.length === 0}
+                        onClick={() => setInspectMemberUid(m.uid)}
+                        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[#14532D] px-3 text-[11px] font-bold text-white disabled:opacity-40"
+                      >
+                        <Eye className="h-3.5 w-3.5" /> Inspect / Login
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        disabled={!isAdmin || allMembers.length === 0}
+                        value={m.rank}
+                        onChange={(e) =>
+                          adminUpdateMemberRole(m.uid, m.role, m.status, e.target.value as MemberRank)
+                        }
+                        className="h-9 flex-1 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2 text-xs font-medium text-[#0F2417]"
+                      >
+                        {(['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond'] as MemberRank[]).map((rk) => (
+                          <option key={rk} value={rk}>
+                            {rk}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        disabled={!isAdmin || allMembers.length === 0}
+                        value={m.role}
+                        onChange={(e) =>
+                          adminUpdateMemberRole(m.uid, e.target.value as UserRole, m.status, m.rank)
+                        }
+                        className="h-9 flex-1 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2 text-xs font-medium text-[#0F2417]"
+                      >
+                        <option value="member">member</option>
+                        <option value="therapist">therapist</option>
+                        <option value="sub_admin" disabled>sub_admin (above)</option>
+                        <option value="admin">admin</option>
+                      </select>
+                      <select
+                        disabled={!isAdmin || allMembers.length === 0}
+                        value={m.status}
+                        onChange={(e) =>
+                          adminUpdateMemberRole(
+                            m.uid,
+                            m.role,
+                            e.target.value as 'active' | 'pending' | 'suspended',
+                            m.rank,
+                          )
+                        }
+                        className="h-9 flex-1 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2 text-xs font-medium text-[#0F2417]"
+                      >
+                        <option value="active">active</option>
+                        <option value="pending">pending</option>
+                        <option value="suspended">suspended</option>
+                      </select>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
+
+      <AdminMemberInspectorModal
+        targetUid={inspectMemberUid}
+        onClose={() => setInspectMemberUid(null)}
+        onSwitchMember={(uid) => setInspectMemberUid(uid)}
+      />
 
       {previewProofUrl && (
         <div

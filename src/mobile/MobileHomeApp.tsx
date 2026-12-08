@@ -179,8 +179,8 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
         if (!check.found) {
           setLoginError(
             language === 'hi'
-              ? 'यह स्पॉन्सर / रेफरल कोड नहीं मिला। सही Partner ID (KC-...) या अपलाइन मोबाइल नंबर डालें।'
-              : 'Referral / Sponsor Code not found. Enter a valid Partner ID (KC-...) or upline mobile.',
+              ? 'यह स्पॉन्सर / रेफरल कोड नहीं मिला। सही Partner ID (जैसे RAHUL-482) या अपलाइन मोबाइल नंबर डालें।'
+              : 'Referral / Sponsor Code not found. Enter a valid Partner ID (e.g. RAHUL-482) or upline mobile.',
           );
           return;
         }
@@ -811,7 +811,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                     type="text"
                     value={sponsorInput}
                     onChange={(e) => setSponsorInput(parseSponsorInput(e.target.value))}
-                    placeholder={language === 'hi' ? 'रेफरल कोड / मोबाइल नंबर' : 'Sponsor ID (KC-...) or Mobile'}
+                    placeholder={language === 'hi' ? 'रेफरल कोड / मोबाइल नंबर' : 'Sponsor ID (RAHUL-482) or Mobile'}
                     className="h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FCFDFA] px-3.5 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:outline-none"
                   />
                   <input
@@ -839,7 +839,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                   autoComplete="username"
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
-                  placeholder={language === 'hi' ? 'मोबाइल नंबर, KC-... या ईमेल *' : 'Mobile, KC-... or Email *'}
+                  placeholder={language === 'hi' ? 'मोबाइल नंबर, Partner ID या ईमेल *' : 'Mobile, Partner ID or Email *'}
                   className="h-11 w-full rounded-xl border border-[#DCE4D5] bg-[#FCFDFA] px-3.5 text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
                 />
                 <div className="relative">

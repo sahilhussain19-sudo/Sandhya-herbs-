@@ -86,10 +86,12 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
 
   const localMatchedSponsor = useMemo(() => {
     if (!normalizedCode) return null;
+    const compactCode = normalizedCode.replace(/-/g, '');
     return (
       genealogyNodes.find(
         (n) =>
           n.memberCode.toUpperCase() === normalizedCode ||
+          n.memberCode.toUpperCase().replace(/-/g, '') === compactCode ||
           (!normalizedCode.startsWith('KC-') && n.memberCode.toUpperCase() === `KC-${normalizedCode}`),
       ) || null
     );
@@ -158,8 +160,8 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
       if (!check.found) {
         setErrorMsg(
           isHi
-            ? 'यह स्पॉन्सर / रेफरल कोड नहीं मिला। सही Partner ID (जैसे KC-...) या अपलाइन का 10 अंकों का मोबाइल नंबर डालें।'
-            : 'Referral / Sponsor Code not found. Enter a valid Partner ID (e.g. KC-...) or upline 10-digit mobile number.',
+            ? 'यह स्पॉन्सर / रेफरल कोड नहीं मिला। सही Partner ID (जैसे RAHUL-482) या अपलाइन का 10 अंकों का मोबाइल नंबर डालें।'
+            : 'Referral / Sponsor Code not found. Enter a valid Partner ID (e.g. RAHUL-482) or upline 10-digit mobile number.',
         );
         return;
       }
@@ -571,8 +573,8 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
                                   : `Verified Upline: ${matchedSponsor.displayName} (${matchedSponsor.memberCode})`
                                 : verifiedSponsor?.checkedCode === normalizedCode
                                   ? isHi
-                                    ? 'यह कोड नहीं मिला — सही Partner ID (KC-...) या अपलाइन का मोबाइल नंबर जांचें।'
-                                    : 'Not found yet — check Partner ID (KC-...) or upline 10-digit mobile.'
+                                    ? 'यह कोड नहीं मिला — सही Partner ID (जैसे RAHUL-482) या अपलाइन का मोबाइल नंबर जांचें।'
+                                    : 'Not found yet — check Partner ID (e.g. RAHUL-482) or upline 10-digit mobile.'
                                   : isHi
                                     ? 'नया Partner ID इस रेफरल कोड से जुड़ेगा।'
                                     : 'Checking referrer code...'}
@@ -731,7 +733,7 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
                           type="text"
                           value={sponsorCode}
                           onChange={(e) => setSponsorCode(parseSponsorInput(e.target.value))}
-                          placeholder={isHi ? 'जैसे KC-1234 या अपलाइन मोबाइल नंबर' : 'e.g. KC-1234 or upline mobile'}
+                          placeholder={isHi ? 'जैसे RAHUL-482 या अपलाइन मोबाइल नंबर' : 'e.g. RAHUL-482 or upline mobile'}
                           className="h-12 w-full rounded-xl border border-[#C7D7C0] bg-[#FAFBF8] pl-11 pr-4 font-mono text-sm uppercase text-[#111827] placeholder:text-[#7A8C7F] focus:border-[#145A1A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#145A1A]/15"
                         />
                       </div>
@@ -855,8 +857,8 @@ export const UserAuthGate: React.FC<UserAuthGateProps> = ({ onBrowseStore }) => 
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#FACC15]" />
                   <span>
                     {isHi
-                      ? 'तुरंत Partner ID (KC-...) और पर्सनल रेफरल लिंक पाएं'
-                      : 'Instant Partner ID (KC-...) & shareable referral link'}
+                      ? 'तुरंत नाम-आधारित Partner ID और पर्सनल रेफरल लिंक पाएं'
+                      : 'Instant name-based Partner ID & shareable referral link'}
                   </span>
                 </div>
                 <div className="flex items-start gap-3">

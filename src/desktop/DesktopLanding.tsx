@@ -195,8 +195,8 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
         if (!check.found) {
           setLoginError(
             language === 'hi'
-              ? 'यह स्पॉन्सर / रेफरल कोड नहीं मिला। सही Partner ID (KC-...) या अपलाइन मोबाइल नंबर डालें।'
-              : 'Referral / Sponsor Code not found. Enter a valid Partner ID (KC-...) or upline mobile.',
+              ? 'यह स्पॉन्सर / रेफरल कोड नहीं मिला। सही Partner ID (जैसे RAHUL-482) या अपलाइन मोबाइल नंबर डालें।'
+              : 'Referral / Sponsor Code not found. Enter a valid Partner ID (e.g. RAHUL-482) or upline mobile.',
           );
           return;
         }
@@ -818,7 +818,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                             type="text"
                             value={sponsorInput}
                             onChange={(e) => setSponsorInput(parseSponsorInput(e.target.value))}
-                            placeholder="KC-... or Mobile"
+                            placeholder="RAHUL-482 or Mobile"
                             className="mt-1 h-10 w-full rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] px-2.5 font-mono text-xs uppercase text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
                           />
                         </div>
@@ -883,7 +883,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
 
                       <div>
                         <label className="block text-xs font-semibold text-[#374151]">
-                          {language === 'hi' ? 'मोबाइल नंबर, KC-... या ईमेल *' : 'Mobile Number, Partner ID or Email *'}
+                          {language === 'hi' ? 'मोबाइल नंबर, Partner ID या ईमेल *' : 'Mobile Number, Partner ID or Email *'}
                         </label>
                         <input
                           type="text"

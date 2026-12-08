@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { and, asc, count, desc, eq, gt, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { db } from './src/db/index.ts';
@@ -31,6 +31,7 @@ import { ensureSeedData, SEED_FRANCHISE_DISTRICTS } from './src/db/seedDefaults.
 import {
   attachUnilevelDirectSlot,
   ensureUserAndDirectsSyncedInGenealogy,
+  generateUniqueMemberCode,
   getOrCreateGoogleUser,
   getUserByUid,
   makeServerMemberCode,
@@ -526,7 +527,7 @@ async function startServer() {
         body.language === 'hi' || body.language === 'hg' ? body.language : 'en';
 
       const newUid = `usr-${crypto.randomBytes(8).toString('hex')}`;
-      const memberCode = makeServerMemberCode(newUid.replace(/^usr-/, ''));
+      const memberCode = await generateUniqueMemberCode(cleanName, newUid.replace(/^usr-/, ''));
       const passwordHash = hashPasswordScrypt(password);
       const monthKey = makeServerMonthKey();
 
@@ -543,7 +544,7 @@ async function startServer() {
         } else if (hasExplicitSponsorInput) {
           res.status(400).json({
             error:
-              'Referral / Sponsor Code not found. Please enter a valid Partner ID (e.g. KC-...) or upline 10-digit mobile number, or leave it blank.',
+              'Referral / Sponsor Code not found. Please enter a valid Partner ID (e.g. RAHUL-482 or KC-...) or upline 10-digit mobile number, or leave it blank.',
           });
           return;
         }
@@ -667,11 +668,18 @@ async function startServer() {
         }
         const rows = await db.select().from(users).where(eq(users.email, cleanEmail)).limit(1);
         userRow = rows[0] || null;
-      } else if (/^KC-[A-Z0-9]+$/i.test(rawIdentifier)) {
+      } else if (/[a-zA-Z]/.test(rawIdentifier) && /^[a-zA-Z0-9_-]{3,24}$/.test(rawIdentifier)) {
+        const cleanCode = rawIdentifier.toUpperCase();
+        const nameDigitsMatch = /^([A-Z]{2,10})(\d{3,5})$/.exec(cleanCode);
+        const altCode = nameDigitsMatch ? `${nameDigitsMatch[1]}-${nameDigitsMatch[2]}` : cleanCode;
         const rows = await db
           .select()
           .from(users)
-          .where(eq(users.memberCode, rawIdentifier.toUpperCase()))
+          .where(
+            altCode !== cleanCode
+              ? or(ilike(users.memberCode, cleanCode), ilike(users.memberCode, altCode))
+              : ilike(users.memberCode, cleanCode),
+          )
           .limit(1);
         userRow = rows[0] || null;
       } else {
@@ -1892,22 +1900,36 @@ async function startServer() {
       await ensureSeedData();
       const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
       if (!rawQuery) {
-        res.status(400).json({ error: 'Enter Partner Code (e.g. KC-2045) or 10-digit mobile number.' });
+        res.status(400).json({ error: 'Enter Partner ID (e.g. RAHUL-482 or KC-2045) or 10-digit mobile number.' });
         return;
       }
 
       const upperCode = rawQuery.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const nameDigitsMatch = /^([A-Z]{2,10})(\d{3,5})$/.exec(upperCode);
+      const altCode = nameDigitsMatch ? `${nameDigitsMatch[1]}-${nameDigitsMatch[2]}` : upperCode;
       const phone10 = normalizePhone10(rawQuery);
 
       let matchedUser = null;
-      if (/^KC-[A-Z0-9]+$/.test(upperCode)) {
-        const rows = await db.select().from(users).where(eq(users.memberCode, upperCode)).limit(1);
+      if (/[A-Z]/.test(upperCode)) {
+        const rows = await db
+          .select()
+          .from(users)
+          .where(
+            altCode !== upperCode
+              ? or(ilike(users.memberCode, upperCode), ilike(users.memberCode, altCode))
+              : ilike(users.memberCode, upperCode),
+          )
+          .limit(1);
         matchedUser = rows[0] || null;
       } else if (/^\d{10}$/.test(phone10)) {
         const rows = await db.select().from(users).where(eq(users.phone, phone10)).limit(1);
         matchedUser = rows[0] || null;
-      } else {
-        const rows = await db.select().from(users).where(eq(users.memberCode, upperCode)).limit(1);
+      } else if (upperCode) {
+        const rows = await db
+          .select()
+          .from(users)
+          .where(or(ilike(users.memberCode, upperCode), ilike(users.memberCode, `KC-${upperCode}`)))
+          .limit(1);
         matchedUser = rows[0] || null;
       }
 
@@ -1929,7 +1951,11 @@ async function startServer() {
         const [node] = await db
           .select()
           .from(genealogyNodes)
-          .where(eq(genealogyNodes.memberCode, upperCode))
+          .where(
+            altCode !== upperCode
+              ? or(ilike(genealogyNodes.memberCode, upperCode), ilike(genealogyNodes.memberCode, altCode))
+              : ilike(genealogyNodes.memberCode, upperCode),
+          )
           .limit(1);
         if (node) {
           let sponsorCode = '';
@@ -1995,8 +2021,8 @@ async function startServer() {
           targetUser = u || null;
           targetNode = n || null;
         } else if (rawCode) {
-          const [u] = await tx.select().from(users).where(eq(users.memberCode, rawCode)).limit(1);
-          const [n] = await tx.select().from(genealogyNodes).where(eq(genealogyNodes.memberCode, rawCode)).limit(1);
+          const [u] = await tx.select().from(users).where(ilike(users.memberCode, rawCode)).limit(1);
+          const [n] = await tx.select().from(genealogyNodes).where(ilike(genealogyNodes.memberCode, rawCode)).limit(1);
           targetUser = u || null;
           targetNode = n || null;
         } else {
@@ -2295,7 +2321,7 @@ async function startServer() {
       }
 
       const uid = `kc-ref-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
-      const memberCode = `KC-${Math.floor(2000 + Math.random() * 7999)}`;
+      const memberCode = await generateUniqueMemberCode(trimmed, uid);
       const leg = 'direct';
 
       await db.transaction(async (tx) => {
@@ -2770,17 +2796,17 @@ async function startServer() {
       const allowWithdrawals = isSuper || session.canApproveWithdrawals;
 
       const [memberRows, subAdminRows, inquiryRows, orderRows, depositRows, withdrawalRows] = await Promise.all([
-        isSuper ? db.select().from(users).limit(300) : Promise.resolve([]),
+        isSuper ? db.select().from(users).orderBy(desc(users.createdAt)).limit(1000) : Promise.resolve([]),
         isSuper ? db.select().from(subAdmins).limit(100) : Promise.resolve([]),
         isSuper
           ? db.select().from(franchiseInquiries).orderBy(desc(franchiseInquiries.createdAt)).limit(200)
           : Promise.resolve([]),
-        allowPayments ? db.select().from(orders).orderBy(desc(orders.createdAt)).limit(200) : Promise.resolve([]),
+        allowPayments ? db.select().from(orders).orderBy(desc(orders.createdAt)).limit(300) : Promise.resolve([]),
         allowPayments
-          ? db.select().from(depositRequests).orderBy(desc(depositRequests.createdAt)).limit(200)
+          ? db.select().from(depositRequests).orderBy(desc(depositRequests.createdAt)).limit(500)
           : Promise.resolve([]),
         allowWithdrawals
-          ? db.select().from(withdrawalRequests).orderBy(desc(withdrawalRequests.createdAt)).limit(200)
+          ? db.select().from(withdrawalRequests).orderBy(desc(withdrawalRequests.createdAt)).limit(500)
           : Promise.resolve([]),
       ]);
 
@@ -3350,6 +3376,151 @@ async function startServer() {
     } catch (err) {
       console.error('Update member role failed:', err);
       res.status(500).json({ error: 'Unable to update member.' });
+    }
+  });
+
+  app.get('/api/admin/members/:uid/details', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const targetUid = String(req.params.uid || '').trim().slice(0, 128);
+      if (!targetUid) {
+        res.status(400).json({ error: 'Member UID required.' });
+        return;
+      }
+
+      const [member] = await db.select().from(users).where(eq(users.uid, targetUid)).limit(1);
+      if (!member) {
+        res.status(404).json({ error: 'Member account not found.' });
+        return;
+      }
+
+      const [directRows, allNodeRows, orderRows, commRows, depRows, wdRows] = await Promise.all([
+        db
+          .select()
+          .from(users)
+          .where(and(eq(users.sponsorUid, targetUid), ne(users.uid, targetUid)))
+          .orderBy(desc(users.createdAt))
+          .limit(500),
+        db.select().from(genealogyNodes).orderBy(asc(genealogyNodes.createdAt)).limit(2000),
+        db.select().from(orders).where(eq(orders.userId, targetUid)).orderBy(desc(orders.createdAt)).limit(100),
+        db
+          .select()
+          .from(commissions)
+          .where(eq(commissions.userId, targetUid))
+          .orderBy(desc(commissions.createdAt))
+          .limit(200),
+        db
+          .select()
+          .from(depositRequests)
+          .where(eq(depositRequests.userId, targetUid))
+          .orderBy(desc(depositRequests.createdAt))
+          .limit(100),
+        db
+          .select()
+          .from(withdrawalRequests)
+          .where(eq(withdrawalRequests.userId, targetUid))
+          .orderBy(desc(withdrawalRequests.createdAt))
+          .limit(100),
+      ]);
+
+      res.json({
+        member: sanitizePublicUser(member),
+        hasPassword: Boolean(member.passwordHash && member.passwordHash.startsWith('scrypt$')),
+        directReferrals: directRows.map((d) => sanitizePublicUser(d)),
+        genealogyNodes: allNodeRows,
+        orders: orderRows,
+        commissions: commRows,
+        depositRequests: depRows,
+        withdrawalRequests: wdRows,
+      });
+    } catch (err) {
+      console.error('Fetch admin member details failed:', err);
+      res.status(500).json({ error: 'Unable to load member details.' });
+    }
+  });
+
+  app.post('/api/admin/members/:uid/reset-password', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const targetUid = String(req.params.uid || '').trim().slice(0, 128);
+      const body = req.body as { newPassword?: unknown };
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+      if (!targetUid) {
+        res.status(400).json({ error: 'Member UID required.' });
+        return;
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        res.status(400).json({ error: 'New password must be 6 to 128 characters.' });
+        return;
+      }
+
+      const [member] = await db.select().from(users).where(eq(users.uid, targetUid)).limit(1);
+      if (!member) {
+        res.status(404).json({ error: 'Member account not found.' });
+        return;
+      }
+
+      await db
+        .update(users)
+        .set({
+          passwordHash: hashPasswordScrypt(newPassword),
+          updatedAt: new Date(),
+        })
+        .where(eq(users.uid, targetUid));
+
+      res.json({
+        ok: true,
+        memberCode: member.memberCode,
+        displayName: member.displayName,
+      });
+    } catch (err) {
+      console.error('Admin reset member password failed:', err);
+      res.status(500).json({ error: 'Unable to reset member password.' });
+    }
+  });
+
+  app.post('/api/admin/members/:uid/impersonate', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const targetUid = String(req.params.uid || '').trim().slice(0, 128);
+      if (!targetUid) {
+        res.status(400).json({ error: 'Member UID required.' });
+        return;
+      }
+
+      const [member] = await db.select().from(users).where(eq(users.uid, targetUid)).limit(1);
+      if (!member) {
+        res.status(404).json({ error: 'Member account not found.' });
+        return;
+      }
+
+      const partnerToken = issuePartnerSessionToken({
+        uid: member.uid,
+        email: member.email,
+        name: member.displayName,
+      });
+      setPartnerCookie(req, res, partnerToken);
+      res.append('Set-Cookie', formatCookieHeader(ADMIN_SESSION_COOKIE, '', 0, isHttpsRequest(req)));
+
+      res.json({
+        token: partnerToken,
+        user: sanitizePublicUser(member),
+      });
+    } catch (err) {
+      console.error('Admin impersonate member failed:', err);
+      res.status(500).json({ error: 'Unable to open member session.' });
     }
   });
 

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { eq, ilike, or } from 'drizzle-orm';
 import { db } from './index.ts';
 import { genealogyNodes, notifications, users } from './schema.ts';
@@ -6,6 +7,54 @@ import { BOOTSTRAP_ADMIN_EMAIL } from '../middleware/auth.ts';
 export function makeServerMemberCode(uid: string): string {
   const clean = uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
   return `KC-${clean.slice(0, 6) || '1099'}`;
+}
+
+export function extractNameCodePrefix(displayName: string): string {
+  const words = (displayName || '')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .toUpperCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return 'SH';
+  let prefix = words[0];
+  if (prefix.length < 3 && words.length > 1) {
+    prefix = `${prefix}${words[1]}`;
+  }
+  const clean = prefix.replace(/[^A-Z0-9]/g, '').slice(0, 7);
+  return clean.length >= 2 ? clean : 'SH';
+}
+
+export async function generateUniqueMemberCode(displayName: string, fallbackSeed = ''): Promise<string> {
+  const prefix = extractNameCodePrefix(displayName);
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const suffix =
+      attempt < 6
+        ? String(crypto.randomInt(100, 1000))
+        : attempt < 10
+          ? String(crypto.randomInt(1000, 10000))
+          : crypto.randomBytes(2).toString('hex').toUpperCase();
+    const candidate = `${prefix}-${suffix}`.slice(0, 20);
+    const [existingUser] = await db
+      .select({ uid: users.uid })
+      .from(users)
+      .where(ilike(users.memberCode, candidate))
+      .limit(1);
+    if (existingUser) continue;
+    const [existingNode] = await db
+      .select({ uid: genealogyNodes.uid })
+      .from(genealogyNodes)
+      .where(ilike(genealogyNodes.memberCode, candidate))
+      .limit(1);
+    if (!existingNode) {
+      return candidate;
+    }
+  }
+  const tail = (fallbackSeed || crypto.randomBytes(2).toString('hex'))
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 4);
+  return `${prefix}-${tail || crypto.randomBytes(2).toString('hex').toUpperCase()}`.slice(0, 20);
 }
 
 export function makeServerMonthKey(): string {
@@ -68,6 +117,10 @@ export async function resolveSponsorReference(
     candidates.add(token);
     if (!token.startsWith('KC-') && /^[A-Z0-9]{4,12}$/.test(token)) {
       candidates.add(`KC-${token}`);
+    }
+    const nameDigitsMatch = /^([A-Z]{2,10})(\d{3,5})$/.exec(token);
+    if (nameDigitsMatch) {
+      candidates.add(`${nameDigitsMatch[1]}-${nameDigitsMatch[2]}`);
     }
   }
 
@@ -399,10 +452,10 @@ export async function getOrCreateGoogleUser(params: {
     return activeRow;
   }
 
-  const memberCode = makeServerMemberCode(params.uid);
   const cleanName = (params.displayName || (isBootstrapAdmin ? 'Main Admin' : 'Wellness Partner'))
     .trim()
     .slice(0, 120);
+  const memberCode = await generateUniqueMemberCode(cleanName, params.uid);
 
   let sponsorUid = '';
   let sponsorCode = '';
