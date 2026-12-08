@@ -21,6 +21,7 @@ import {
   MapPin,
   Pause,
   Play,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
@@ -30,6 +31,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { parseSponsorInput, useApp } from '../core/AppContext';
+import { computeRealLevelStats } from '../core/mlmUnlockRules';
 import { formatINR, LANGUAGE_LABELS, SUPPORTED_LANGUAGES, t } from '../core/i18n';
 import {
   REFERENCE_HOW_IT_WORKS,
@@ -55,6 +57,9 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
   const {
     authUser,
     profile,
+    genealogyNodes,
+    mlmLevels,
+    commissions,
     language,
     setLanguage,
     catalog,
@@ -68,6 +73,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
     logout,
     incomingReferralCode,
     resolveSponsorLookup,
+    refreshWorkspace,
   } = useApp();
 
   const activeSlides = heroSlides.filter((s) => s.active !== false);
@@ -75,6 +81,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
 
   const [slideIdx, setSlideIdx] = useState(0);
   const [sliderPaused, setSliderPaused] = useState(false);
+  const [syncingTeam, setSyncingTeam] = useState(false);
   const [portalMode, setPortalMode] = useState<'signup' | 'signin'>(
     incomingReferralCode ? 'signup' : 'signup',
   );
@@ -574,7 +581,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                     {profile.role === 'admin' ? 'partner' : profile.role}
                   </p>
 
-                  <div className="mt-5 grid grid-cols-2 gap-3">
+                  <div className="mt-4 grid grid-cols-2 gap-3">
                     <div className="rounded-xl border border-[#DCE4D5] bg-[#FAFBF8] p-3.5">
                       <p className="text-xs text-[#4B5563]">{t(language, 'walletBalance')}</p>
                       <p className="mt-1 font-mono text-xl font-semibold text-[#111827] tabular-nums">
@@ -588,6 +595,57 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                       </p>
                     </div>
                   </div>
+
+                  {(() => {
+                    const directNodes = genealogyNodes.filter(
+                      (n) => n.sponsorUid === profile.uid && n.uid !== profile.uid,
+                    );
+                    const levelStats = computeRealLevelStats(profile.uid, mlmLevels, genealogyNodes, commissions);
+                    const totalTeam = levelStats.reduce((sum, l) => sum + l.membersCount, 0);
+                    const totalActive = levelStats.reduce((sum, l) => sum + l.activeMembersCount, 0);
+                    const totalNonActive = Math.max(0, totalTeam - totalActive);
+                    return (
+                      <div className="mt-3 rounded-xl border border-[#DCE4D5] bg-[#F6F9F2] p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[#145A1A]">
+                            My Team &amp; Referrals
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setSyncingTeam(true);
+                              await refreshWorkspace();
+                              setSyncingTeam(false);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#DCE4D5] bg-white px-2 py-0.5 text-[10px] font-medium text-[#374151] hover:bg-[#EEF3E8]"
+                          >
+                            <RefreshCw className={`h-3 w-3 ${syncingTeam ? 'animate-spin' : ''}`} />
+                            Refresh
+                          </button>
+                        </div>
+                        <div className="mt-2 grid grid-cols-3 gap-1.5 text-center">
+                          <div className="rounded-lg border border-[#DCE4D5] bg-white px-2 py-1.5">
+                            <p className="text-[10px] text-[#4B5563]">Direct / Team</p>
+                            <p className="font-mono text-xs font-bold text-[#111827] tabular-nums">
+                              {directNodes.length} / {totalTeam}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5">
+                            <p className="text-[10px] text-emerald-800">Active</p>
+                            <p className="font-mono text-xs font-bold text-emerald-800 tabular-nums">
+                              {totalActive}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5">
+                            <p className="text-[10px] text-amber-800">Non-Active</p>
+                            <p className="font-mono text-xs font-bold text-amber-800 tabular-nums">
+                              {totalNonActive}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="mt-5 space-y-2.5">

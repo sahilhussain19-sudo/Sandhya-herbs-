@@ -339,21 +339,388 @@ export const SEED_FRANCHISE_DISTRICTS = [
   { id: 'dl-east', stateCode: 'DL', stateName: 'Delhi NCR', districtName: 'East Delhi', status: 'vacant', mapX: 278, mapY: 154 },
 ];
 
-async function runSeedOnce() {
+const SCHEMA_DDL_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id serial PRIMARY KEY,
+    uid text NOT NULL UNIQUE,
+    email text NOT NULL,
+    phone text UNIQUE,
+    password_hash text,
+    display_name text NOT NULL,
+    role text NOT NULL DEFAULT 'member',
+    member_code text NOT NULL UNIQUE,
+    sponsor_uid text,
+    sponsor_code text,
+    rank text NOT NULL DEFAULT 'Associate',
+    wallet_balance integer NOT NULL DEFAULT 0,
+    total_earned integer NOT NULL DEFAULT 0,
+    direct_bonus integer NOT NULL DEFAULT 0,
+    clinic_cashback integer NOT NULL DEFAULT 0,
+    personal_sales integer NOT NULL DEFAULT 0,
+    left_sales integer NOT NULL DEFAULT 0,
+    right_sales integer NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'active',
+    language text NOT NULL DEFAULT 'en',
+    push_enabled boolean NOT NULL DEFAULT false,
+    created_at timestamp NOT NULL DEFAULT now(),
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS genealogy_nodes (
+    uid text PRIMARY KEY,
+    member_code text NOT NULL UNIQUE,
+    display_name text NOT NULL,
+    rank text NOT NULL DEFAULT 'Associate',
+    sponsor_uid text,
+    parent_node_id text,
+    leg text NOT NULL DEFAULT 'left',
+    left_sales integer NOT NULL DEFAULT 0,
+    right_sales integer NOT NULL DEFAULT 0,
+    personal_sales integer NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'active',
+    joined_month text NOT NULL,
+    created_at timestamp NOT NULL DEFAULT now(),
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS catalog (
+    id text PRIMARY KEY,
+    type text NOT NULL,
+    title text NOT NULL,
+    title_hi text,
+    subtitle text,
+    subtitle_hi text,
+    category text NOT NULL,
+    price integer NOT NULL,
+    direct_commission integer NOT NULL DEFAULT 0,
+    commission_pct real,
+    duration_min integer,
+    stock integer NOT NULL DEFAULT 0,
+    image_url text NOT NULL,
+    in_stock boolean NOT NULL DEFAULT true,
+    created_at timestamp NOT NULL DEFAULT now(),
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS hero_slides (
+    id text PRIMARY KEY,
+    "order" integer NOT NULL DEFAULT 0,
+    image_url text NOT NULL,
+    tag_en text NOT NULL,
+    tag_hi text NOT NULL,
+    tag_hg text NOT NULL,
+    title_en text NOT NULL,
+    title_hi text NOT NULL,
+    title_hg text NOT NULL,
+    desc_en text NOT NULL,
+    desc_hi text NOT NULL,
+    desc_hg text NOT NULL,
+    cta_en text NOT NULL,
+    cta_hi text NOT NULL,
+    cta_hg text NOT NULL,
+    filter_target text NOT NULL DEFAULT 'service',
+    active boolean NOT NULL DEFAULT true,
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS mlm_levels (
+    id text PRIMARY KEY,
+    level integer NOT NULL UNIQUE,
+    tier_label text NOT NULL,
+    tier_label_hi text NOT NULL DEFAULT '',
+    commission_rate_pct real NOT NULL,
+    required_directs integer NOT NULL DEFAULT 0,
+    unlock_requirement text NOT NULL DEFAULT '',
+    unlock_requirement_hi text NOT NULL DEFAULT '',
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS rank_rewards (
+    id text PRIMARY KEY,
+    "order" integer NOT NULL,
+    rank_name text NOT NULL,
+    min_team_sales integer NOT NULL DEFAULT 0,
+    min_direct_referrals integer NOT NULL DEFAULT 0,
+    reward_title text NOT NULL,
+    reward_title_hi text,
+    reward_bonus_inr integer NOT NULL DEFAULT 0,
+    active boolean NOT NULL DEFAULT true,
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS orders (
+    id text PRIMARY KEY,
+    user_id text NOT NULL,
+    member_code text NOT NULL,
+    customer_name text NOT NULL,
+    item_type text NOT NULL,
+    items_count integer NOT NULL,
+    summary text NOT NULL,
+    subtotal integer NOT NULL,
+    direct_commission integer NOT NULL DEFAULT 0,
+    payment_method text NOT NULL,
+    payment_status text NOT NULL,
+    payment_signature text NOT NULL,
+    gateway_ref text NOT NULL,
+    appointment_date text,
+    status text NOT NULL,
+    month_key text NOT NULL,
+    created_at timestamp NOT NULL DEFAULT now(),
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS commissions (
+    id text PRIMARY KEY,
+    user_id text NOT NULL,
+    source_order_id text,
+    source_member_code text,
+    type text NOT NULL,
+    amount integer NOT NULL,
+    description text NOT NULL,
+    status text NOT NULL,
+    month_key text NOT NULL,
+    created_at timestamp NOT NULL DEFAULT now(),
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS deposit_requests (
+    id text PRIMARY KEY,
+    user_id text NOT NULL,
+    member_code text NOT NULL,
+    user_name text NOT NULL,
+    user_email text,
+    amount integer NOT NULL,
+    payment_mode text NOT NULL,
+    utr_number text NOT NULL,
+    sender_note text,
+    proof_image_url text,
+    status text NOT NULL DEFAULT 'pending',
+    admin_note text,
+    reviewed_by text,
+    created_at timestamp NOT NULL DEFAULT now(),
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS withdrawal_requests (
+    id text PRIMARY KEY,
+    user_id text NOT NULL,
+    member_code text NOT NULL,
+    user_name text NOT NULL,
+    user_email text,
+    amount integer NOT NULL,
+    payout_method text NOT NULL,
+    upi_id text,
+    account_holder text,
+    bank_name text,
+    account_number text,
+    ifsc_code text,
+    commission_id text,
+    settlement_ref text,
+    admin_note text,
+    reviewed_by text,
+    status text NOT NULL DEFAULT 'pending',
+    created_at timestamp NOT NULL DEFAULT now(),
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS notifications (
+    id text PRIMARY KEY,
+    user_id text NOT NULL,
+    title text NOT NULL,
+    body text NOT NULL,
+    category text NOT NULL,
+    read boolean NOT NULL DEFAULT false,
+    created_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS monthly_reports (
+    month_key text PRIMARY KEY,
+    label text NOT NULL,
+    product_revenue integer NOT NULL DEFAULT 0,
+    clinic_revenue integer NOT NULL DEFAULT 0,
+    total_commission_paid integer NOT NULL DEFAULT 0,
+    new_members integer NOT NULL DEFAULT 0,
+    orders_count integer NOT NULL DEFAULT 0,
+    payouts_approved integer NOT NULL DEFAULT 0,
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS franchise_districts (
+    id text PRIMARY KEY,
+    state_code text NOT NULL,
+    state_name text NOT NULL,
+    district_name text NOT NULL,
+    status text NOT NULL DEFAULT 'vacant',
+    centre_name text,
+    city_address text,
+    contact_phone text,
+    map_x real NOT NULL DEFAULT 0,
+    map_y real NOT NULL DEFAULT 0,
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS franchise_levels (
+    id text PRIMARY KEY,
+    level integer NOT NULL UNIQUE,
+    tier_label text NOT NULL,
+    tier_label_hi text,
+    commission_rate_pct real NOT NULL,
+    benefit_summary text NOT NULL,
+    benefit_summary_hi text,
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS franchise_inquiries (
+    id text PRIMARY KEY,
+    user_id text NOT NULL,
+    applicant_name text NOT NULL,
+    phone text NOT NULL,
+    email text,
+    state_code text NOT NULL,
+    state_name text NOT NULL,
+    district_name text NOT NULL,
+    sponsor_code text,
+    notes text,
+    status text NOT NULL DEFAULT 'pending',
+    admin_note text,
+    reviewed_by text,
+    created_at timestamp NOT NULL DEFAULT now(),
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS sub_admins (
+    uid text PRIMARY KEY,
+    email text NOT NULL,
+    display_name text NOT NULL,
+    member_code text NOT NULL,
+    can_approve_payments boolean NOT NULL DEFAULT false,
+    can_approve_withdrawals boolean NOT NULL DEFAULT false,
+    active boolean NOT NULL DEFAULT true,
+    password_hash text NOT NULL,
+    granted_by text NOT NULL,
+    created_at timestamp NOT NULL DEFAULT now(),
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS admin_credentials (
+    id text PRIMARY KEY,
+    password_hash text NOT NULL,
+    updated_by text NOT NULL,
+    created_at timestamp NOT NULL DEFAULT now(),
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS system_config (
+    id text PRIMARY KEY,
+    direct_rate_pct real NOT NULL DEFAULT 12,
+    clinic_cashback_pct real NOT NULL DEFAULT 5,
+    min_payout_amount integer NOT NULL DEFAULT 500,
+    min_deposit_amount integer NOT NULL DEFAULT 100,
+    company_upi_id text NOT NULL DEFAULT 'sandhyaherbs@sbi',
+    company_bank_name text NOT NULL DEFAULT 'State Bank of India',
+    company_account_name text NOT NULL DEFAULT 'Sandhya Herbs Wellness Centre',
+    company_account_number text NOT NULL DEFAULT '394810294810',
+    company_ifsc text NOT NULL DEFAULT 'SBIN0004128',
+    deposit_qr_url text NOT NULL DEFAULT '',
+    id_activation_fee_inr integer NOT NULL DEFAULT 1500,
+    franchise_package_fee_inr integer NOT NULL DEFAULT 500000,
+    franchise_outlook_image_url text NOT NULL DEFAULT '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png',
+    updated_by text NOT NULL DEFAULT 'system',
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
+  // Backfill any columns added after initial database creation on existing VPS deployments
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS phone text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS sponsor_uid text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS sponsor_code text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS rank text NOT NULL DEFAULT 'Associate'`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_balance integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS total_earned integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS direct_bonus integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS clinic_cashback integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS personal_sales integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS left_sales integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS right_sales integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active'`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT 'en'`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS push_enabled boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at timestamp NOT NULL DEFAULT now()`,
+  `ALTER TABLE genealogy_nodes ADD COLUMN IF NOT EXISTS rank text NOT NULL DEFAULT 'Associate'`,
+  `ALTER TABLE genealogy_nodes ADD COLUMN IF NOT EXISTS sponsor_uid text`,
+  `ALTER TABLE genealogy_nodes ADD COLUMN IF NOT EXISTS parent_node_id text`,
+  `ALTER TABLE genealogy_nodes ADD COLUMN IF NOT EXISTS leg text NOT NULL DEFAULT 'left'`,
+  `ALTER TABLE genealogy_nodes ADD COLUMN IF NOT EXISTS left_sales integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE genealogy_nodes ADD COLUMN IF NOT EXISTS right_sales integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE genealogy_nodes ADD COLUMN IF NOT EXISTS personal_sales integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE genealogy_nodes ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active'`,
+  `ALTER TABLE genealogy_nodes ADD COLUMN IF NOT EXISTS joined_month text NOT NULL DEFAULT '2026-01'`,
+  `ALTER TABLE genealogy_nodes ADD COLUMN IF NOT EXISTS updated_at timestamp NOT NULL DEFAULT now()`,
+  `ALTER TABLE catalog ADD COLUMN IF NOT EXISTS title_hi text`,
+  `ALTER TABLE catalog ADD COLUMN IF NOT EXISTS subtitle text`,
+  `ALTER TABLE catalog ADD COLUMN IF NOT EXISTS subtitle_hi text`,
+  `ALTER TABLE catalog ADD COLUMN IF NOT EXISTS direct_commission integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE catalog ADD COLUMN IF NOT EXISTS commission_pct real`,
+  `ALTER TABLE catalog ADD COLUMN IF NOT EXISTS duration_min integer`,
+  `ALTER TABLE catalog ADD COLUMN IF NOT EXISTS stock integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE catalog ADD COLUMN IF NOT EXISTS in_stock boolean NOT NULL DEFAULT true`,
+  `ALTER TABLE mlm_levels ADD COLUMN IF NOT EXISTS tier_label_hi text NOT NULL DEFAULT ''`,
+  `ALTER TABLE mlm_levels ADD COLUMN IF NOT EXISTS required_directs integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE mlm_levels ADD COLUMN IF NOT EXISTS unlock_requirement text NOT NULL DEFAULT ''`,
+  `ALTER TABLE mlm_levels ADD COLUMN IF NOT EXISTS unlock_requirement_hi text NOT NULL DEFAULT ''`,
+  `ALTER TABLE rank_rewards ADD COLUMN IF NOT EXISTS reward_title_hi text`,
+  `ALTER TABLE rank_rewards ADD COLUMN IF NOT EXISTS reward_bonus_inr integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE rank_rewards ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true`,
+  `ALTER TABLE deposit_requests ADD COLUMN IF NOT EXISTS user_email text`,
+  `ALTER TABLE deposit_requests ADD COLUMN IF NOT EXISTS sender_note text`,
+  `ALTER TABLE deposit_requests ADD COLUMN IF NOT EXISTS proof_image_url text`,
+  `ALTER TABLE deposit_requests ADD COLUMN IF NOT EXISTS admin_note text`,
+  `ALTER TABLE deposit_requests ADD COLUMN IF NOT EXISTS reviewed_by text`,
+  `ALTER TABLE withdrawal_requests ADD COLUMN IF NOT EXISTS user_email text`,
+  `ALTER TABLE withdrawal_requests ADD COLUMN IF NOT EXISTS commission_id text`,
+  `ALTER TABLE withdrawal_requests ADD COLUMN IF NOT EXISTS settlement_ref text`,
+  `ALTER TABLE withdrawal_requests ADD COLUMN IF NOT EXISTS admin_note text`,
+  `ALTER TABLE withdrawal_requests ADD COLUMN IF NOT EXISTS reviewed_by text`,
+  `ALTER TABLE franchise_levels ADD COLUMN IF NOT EXISTS tier_label_hi text`,
+  `ALTER TABLE franchise_levels ADD COLUMN IF NOT EXISTS benefit_summary_hi text`,
+  `ALTER TABLE franchise_inquiries ADD COLUMN IF NOT EXISTS email text`,
+  `ALTER TABLE franchise_inquiries ADD COLUMN IF NOT EXISTS sponsor_code text`,
+  `ALTER TABLE franchise_inquiries ADD COLUMN IF NOT EXISTS notes text`,
+  `ALTER TABLE franchise_inquiries ADD COLUMN IF NOT EXISTS admin_note text`,
+  `ALTER TABLE franchise_inquiries ADD COLUMN IF NOT EXISTS reviewed_by text`,
+  `ALTER TABLE system_config ADD COLUMN IF NOT EXISTS deposit_qr_url text NOT NULL DEFAULT ''`,
+  `ALTER TABLE system_config ADD COLUMN IF NOT EXISTS id_activation_fee_inr integer NOT NULL DEFAULT 1500`,
+  `ALTER TABLE system_config ADD COLUMN IF NOT EXISTS franchise_package_fee_inr integer NOT NULL DEFAULT 500000`,
+  `ALTER TABLE system_config ADD COLUMN IF NOT EXISTS franchise_outlook_image_url text NOT NULL DEFAULT '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png'`,
+];
+
+async function ensureDatabaseSchema(): Promise<void> {
+  const existingColumns = new Map<string, Set<string>>();
   try {
-    const colActivation = await db.execute(sql`
-      SELECT 1 FROM information_schema.columns
-      WHERE table_name = 'system_config' AND column_name = 'id_activation_fee_inr'
-      LIMIT 1
-    `);
-    if (colActivation.rows.length === 0) {
-      await db.execute(
-        sql`ALTER TABLE system_config ADD COLUMN IF NOT EXISTS id_activation_fee_inr integer NOT NULL DEFAULT 1500`,
-      );
+    const res = await db.execute(
+      sql`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`,
+    );
+    const rows = (res.rows || []) as Array<{ table_name?: string; column_name?: string }>;
+    for (const row of rows) {
+      const tbl = String(row.table_name || '').toLowerCase();
+      const col = String(row.column_name || '').toLowerCase();
+      if (!tbl || !col) continue;
+      let set = existingColumns.get(tbl);
+      if (!set) {
+        set = new Set<string>();
+        existingColumns.set(tbl, set);
+      }
+      set.add(col);
     }
-  } catch (migrationErr) {
-    console.warn('Skipping runtime ALTER TABLE system_config (run drizzle-kit push as owner):', migrationErr);
+  } catch {
+    // Proceed with direct idempotent DDL if inspection query fails
   }
+
+  for (const stmt of SCHEMA_DDL_STATEMENTS) {
+    const createMatch = /^CREATE TABLE IF NOT EXISTS ([a-z_]+)\b/i.exec(stmt);
+    if (createMatch && existingColumns.has(createMatch[1].toLowerCase())) {
+      continue;
+    }
+    const alterMatch = /^ALTER TABLE ([a-z_]+) ADD COLUMN IF NOT EXISTS ([a-z_]+)\b/i.exec(stmt);
+    if (alterMatch) {
+      const tbl = alterMatch[1].toLowerCase();
+      const col = alterMatch[2].toLowerCase();
+      if (existingColumns.get(tbl)?.has(col)) {
+        continue;
+      }
+    }
+    try {
+      await db.execute(sql.raw(stmt));
+    } catch (migrationErr) {
+      console.warn('Schema sync notice (run drizzle-kit push if non-owner):', migrationErr);
+    }
+  }
+}
+
+async function runSeedOnce() {
+  await ensureDatabaseSchema();
 
   const [{ value: cfgCount }] = await db.select({ value: count() }).from(systemConfig);
   if (cfgCount === 0) {
@@ -421,17 +788,6 @@ async function runSeedOnce() {
     hasRequiredDirectsCol = colCheck.rows.length > 0;
   } catch {
     hasRequiredDirectsCol = false;
-  }
-
-  if (!hasRequiredDirectsCol) {
-    try {
-      await db.execute(
-        sql`ALTER TABLE mlm_levels ADD COLUMN IF NOT EXISTS required_directs integer NOT NULL DEFAULT 0`,
-      );
-      hasRequiredDirectsCol = true;
-    } catch (migrationErr) {
-      console.warn('Skipping runtime ALTER TABLE mlm_levels (run drizzle-kit push or ALTER TABLE as table owner):', migrationErr);
-    }
   }
 
   if (hasRequiredDirectsCol) {

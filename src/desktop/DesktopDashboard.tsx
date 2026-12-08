@@ -23,7 +23,7 @@ import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
-import { countMemberDirects, getOpenLevelsSummary } from '../core/mlmUnlockRules';
+import { computeRealLevelStats, countMemberDirects, getOpenLevelsSummary } from '../core/mlmUnlockRules';
 import type { DepositPaymentMode } from '../core/types';
 import { AccountFranchiseIncomeSection } from '../components/AccountFranchiseIncomeSection';
 import { AccountLevelTeamSection } from '../components/AccountLevelTeamSection';
@@ -346,14 +346,46 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
         </div>
 
         <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-5">
-          <p className="text-xs text-[#43594A]">Unilevel Team Sales</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold text-[#0F2417] tabular-nums">
-            {formatINR(profile.leftSales + profile.rightSales)}
-          </p>
-          <p className="mt-1 text-xs text-[#43594A]">
-            Directs: {countMemberDirects(profile.uid, genealogyNodes)} <span aria-hidden="true">·</span>{' '}
-            Unlimited Directs
-          </p>
+          {(() => {
+            const directCount = countMemberDirects(profile.uid, genealogyNodes);
+            const levelStats = computeRealLevelStats(profile.uid, mlmLevels, genealogyNodes, commissions);
+            const totalTeam = levelStats.reduce((sum, l) => sum + l.membersCount, 0);
+            const activeTeam = levelStats.reduce((sum, l) => sum + l.activeMembersCount, 0);
+            const nonActiveTeam = Math.max(0, totalTeam - activeTeam);
+            return (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-[#43594A]">Unilevel Team &amp; Referrals</p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setRefreshingTeam(true);
+                      await refreshWorkspace();
+                      setRefreshingTeam(false);
+                    }}
+                    title="Refresh Team"
+                    className="inline-flex items-center gap-1 rounded border border-[#C7D7C0] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#14532D] hover:bg-[#EEF3E8]"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${refreshingTeam ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
+                <p className="mt-1.5 font-mono text-2xl font-semibold text-[#0F2417] tabular-nums">
+                  {formatINR(profile.leftSales + profile.rightSales)}
+                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="font-semibold text-[#0F2417]">
+                    Directs: {directCount} · Team: {totalTeam}
+                  </span>
+                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800">
+                    Active {activeTeam}
+                  </span>
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">
+                    Non-Active {nonActiveTeam}
+                  </span>
+                </div>
+              </>
+            );
+          })()}
         </div>
       </div>
 

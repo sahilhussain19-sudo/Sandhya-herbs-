@@ -228,6 +228,9 @@ export async function ensureUserAndDirectsSyncedInGenealogy(
     }
     await syncSingleUser(child, uplineUser.uid);
   }
+
+  // Ensure deeper levels (Level 2–10) registered via referral links are also synced into genealogy_nodes
+  await syncUsersToGenealogyNodes();
 }
 
 export async function syncUsersToGenealogyNodes(): Promise<void> {

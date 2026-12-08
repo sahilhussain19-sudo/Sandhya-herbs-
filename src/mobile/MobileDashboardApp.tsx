@@ -24,7 +24,7 @@ import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
 import { formatINR, t } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
-import { countMemberDirects, getOpenLevelsSummary } from '../core/mlmUnlockRules';
+import { computeRealLevelStats, countMemberDirects, getOpenLevelsSummary } from '../core/mlmUnlockRules';
 import type { DepositPaymentMode } from '../core/types';
 import { AccountFranchiseIncomeSection } from '../components/AccountFranchiseIncomeSection';
 import { AccountLevelTeamSection } from '../components/AccountLevelTeamSection';
@@ -437,19 +437,46 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
       </div>
 
       {/* Unilevel Team & Direct Progress Rings */}
-      <div className="grid grid-cols-2 gap-3">
-        <ProgressRing
-          value={profile.leftSales + profile.rightSales}
-          max={Math.max(profile.leftSales + profile.rightSales, 25000)}
-          label={t(language, 'leftTeamSales')}
-        />
-        <ProgressRing
-          value={getOpenLevelsSummary(mlmLevels, countMemberDirects(profile.uid, genealogyNodes)).openCount}
-          max={Math.max(mlmLevels.length, 10)}
-          label={t(language, 'rightTeamSales')}
-          displayValue={`${countMemberDirects(profile.uid, genealogyNodes)} Directs`}
-        />
-      </div>
+      {(() => {
+        const directCount = countMemberDirects(profile.uid, genealogyNodes);
+        const levelStats = computeRealLevelStats(profile.uid, mlmLevels, genealogyNodes, commissions);
+        const totalTeam = levelStats.reduce((sum, l) => sum + l.membersCount, 0);
+        const activeTeam = levelStats.reduce((sum, l) => sum + l.activeMembersCount, 0);
+        const nonActiveTeam = Math.max(0, totalTeam - activeTeam);
+        return (
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-3">
+              <ProgressRing
+                value={profile.leftSales + profile.rightSales}
+                max={Math.max(profile.leftSales + profile.rightSales, 25000)}
+                label={t(language, 'leftTeamSales')}
+              />
+              <ProgressRing
+                value={getOpenLevelsSummary(mlmLevels, directCount).openCount}
+                max={Math.max(mlmLevels.length, 10)}
+                label={t(language, 'rightTeamSales')}
+                displayValue={`${directCount} Directs · ${totalTeam} Team`}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-2.5 text-center">
+              <div className="rounded-xl bg-white py-1.5 px-2">
+                <p className="text-[10px] text-[#43594A]">Direct / Team</p>
+                <p className="font-mono text-xs font-bold text-[#0F2417] tabular-nums">
+                  {directCount} / {totalTeam}
+                </p>
+              </div>
+              <div className="rounded-xl bg-emerald-50 py-1.5 px-2">
+                <p className="text-[10px] text-emerald-800">Active IDs</p>
+                <p className="font-mono text-xs font-bold text-emerald-800 tabular-nums">{activeTeam}</p>
+              </div>
+              <div className="rounded-xl bg-amber-50 py-1.5 px-2">
+                <p className="text-[10px] text-amber-800">Non-Active IDs</p>
+                <p className="font-mono text-xs font-bold text-amber-800 tabular-nums">{nonActiveTeam}</p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Live Deposit & Withdrawal Request Status */}
       {(depositRequests.length > 0 || withdrawalRequests.length > 0) && (

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { and, asc, count, desc, eq, gt, gte, inArray, lte, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { db } from './src/db/index.ts';
@@ -315,18 +315,51 @@ function cleanupExpiredIntents() {
 }
 
 async function startServer() {
+  try {
+    await ensureSeedData();
+  } catch (seedErr) {
+    console.error('Database schema/seed initialization failed at startup:', seedErr);
+  }
   await initPersistentSessionSecret();
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '512kb' }));
+  app.use('/api', (_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
 
-  app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({
-      status: 'ok',
-      service: 'sandhya-herbs-api',
-      database: 'postgresql',
-      timestamp: new Date().toISOString(),
-    });
+  app.get('/api/health', async (_req: Request, res: Response) => {
+    try {
+      await db.execute(sql`SELECT 1`);
+      const tableCountRes = await db.execute(
+        sql`SELECT count(*)::int AS cnt FROM information_schema.tables WHERE table_schema = 'public'`,
+      );
+      const userCountRes = await db.select({ value: count() }).from(users);
+      const nodeCountRes = await db.select({ value: count() }).from(genealogyNodes);
+      const firstTableRow = (tableCountRes.rows?.[0] || {}) as { cnt?: number };
+      res.json({
+        status: 'ok',
+        service: 'sandhya-herbs-api',
+        database: 'postgresql',
+        databaseConnected: true,
+        tablesCount: Number(firstTableRow.cnt || 0),
+        usersCount: Number(userCountRes[0]?.value || 0),
+        genealogyNodesCount: Number(nodeCountRes[0]?.value || 0),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error('Health check database failure:', err);
+      res.status(503).json({
+        status: 'degraded',
+        service: 'sandhya-herbs-api',
+        database: 'postgresql',
+        databaseConnected: false,
+        timestamp: new Date().toISOString(),
+      });
+    }
   });
 
   // Public bootstrap data (catalog, hero slides, MLM chart, ranks, franchise slots & config)

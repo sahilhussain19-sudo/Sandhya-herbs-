@@ -15,6 +15,7 @@ import {
   Leaf,
   LogOut,
   MapPin,
+  RefreshCw,
   ShieldCheck,
   ShoppingCart,
   Smile,
@@ -23,6 +24,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { parseSponsorInput, useApp } from '../core/AppContext';
+import { computeRealLevelStats } from '../core/mlmUnlockRules';
 import { formatINR, t } from '../core/i18n';
 import {
   REFERENCE_HOW_IT_WORKS,
@@ -47,6 +49,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
   const {
     authUser,
     profile,
+    genealogyNodes,
+    mlmLevels,
+    commissions,
     language,
     catalog,
     heroSlides,
@@ -58,12 +63,14 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
     logout,
     incomingReferralCode,
     resolveSponsorLookup,
+    refreshWorkspace,
   } = useApp();
 
   const activeSlides = heroSlides.filter((s) => s.active !== false);
   const slidesToDisplay = activeSlides.length > 0 ? activeSlides : HERO_SLIDES;
 
   const [slideIdx, setSlideIdx] = useState(0);
+  const [syncingTeam, setSyncingTeam] = useState(false);
   const [portalMode, setPortalMode] = useState<'signup' | 'signin'>('signup');
   const [fullNameInput, setFullNameInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
@@ -598,6 +605,55 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                 </p>
               </div>
             </div>
+
+            {(() => {
+              const directNodes = genealogyNodes.filter(
+                (n) => n.sponsorUid === profile.uid && n.uid !== profile.uid,
+              );
+              const levelStats = computeRealLevelStats(profile.uid, mlmLevels, genealogyNodes, commissions);
+              const totalTeam = levelStats.reduce((sum, l) => sum + l.membersCount, 0);
+              const totalActive = levelStats.reduce((sum, l) => sum + l.activeMembersCount, 0);
+              const totalNonActive = Math.max(0, totalTeam - totalActive);
+              return (
+                <div className="mt-2.5 rounded-lg border border-[#DCE4D5] bg-[#FCFDFA] p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold text-[#145A1A]">My Team &amp; Referrals</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setSyncingTeam(true);
+                        await refreshWorkspace();
+                        setSyncingTeam(false);
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-[#DCE4D5] bg-[#F4F7F0] px-2 py-0.5 text-[10px] font-medium text-[#374151]"
+                    >
+                      <RefreshCw className={`h-2.5 w-2.5 ${syncingTeam ? 'animate-spin' : ''}`} />
+                      Refresh
+                    </button>
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-center">
+                    <div className="rounded bg-[#F4F7F0] px-1.5 py-1">
+                      <p className="text-[9px] text-[#4B5563]">Direct / Team</p>
+                      <p className="font-mono text-xs font-bold text-[#111827] tabular-nums">
+                        {directNodes.length} / {totalTeam}
+                      </p>
+                    </div>
+                    <div className="rounded bg-emerald-50 px-1.5 py-1">
+                      <p className="text-[9px] text-emerald-800">Active</p>
+                      <p className="font-mono text-xs font-bold text-emerald-800 tabular-nums">
+                        {totalActive}
+                      </p>
+                    </div>
+                    <div className="rounded bg-amber-50 px-1.5 py-1">
+                      <p className="text-[9px] text-amber-800">Non-Active</p>
+                      <p className="font-mono text-xs font-bold text-amber-800 tabular-nums">
+                        {totalNonActive}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="mt-2.5 grid grid-cols-2 gap-2">
               <button

@@ -439,6 +439,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const pendingGoogleDraftRef = useRef<PendingGoogleDraft | null>(null);
   const autoOpenedRefModalRef = useRef<boolean>(false);
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const incomingReferralCodeRef = useRef(incomingReferralCode);
+  incomingReferralCodeRef.current = incomingReferralCode;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -568,7 +572,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setLanguageState(data.profile.language === 'hi' ? 'hi' : 'en');
         }
       }
-      if (data.genealogyNodes && data.genealogyNodes.length > 0) {
+      if (Array.isArray(data.genealogyNodes)) {
         setGenealogyNodes(data.genealogyNodes);
       }
       if (data.orders) setOrders(data.orders);
@@ -699,6 +703,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return false;
   }, [apiFetch, refreshMemberState]);
 
+  const refreshMemberStateRef = useRef(refreshMemberState);
+  refreshMemberStateRef.current = refreshMemberState;
+  const restorePartnerSessionRef = useRef(restorePartnerSession);
+  restorePartnerSessionRef.current = restorePartnerSession;
+
   // Firebase Google Auth listener + HttpOnly cookie session restoration across page refreshes
   useEffect(() => {
     let active = true;
@@ -720,8 +729,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             body: JSON.stringify({
               displayName: draft?.displayName || fbUser.displayName || undefined,
               phone: draft?.phone,
-              sponsorCode: draft?.sponsorCode || incomingReferralCode || undefined,
-              language,
+              sponsorCode: draft?.sponsorCode || incomingReferralCodeRef.current || undefined,
+              language: languageRef.current,
             }),
           });
           if (res.ok && active) {
@@ -733,7 +742,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               displayName: payload.user.displayName,
               authProvider: 'firebase',
             });
-            await refreshMemberState();
+            await refreshMemberStateRef.current();
             setAuthModalOpen(false);
             if (draft?.mode === 'signup' && draft.includeStarterPackage !== false && payload.user.role !== 'admin') {
               setCart((prev) =>
@@ -752,7 +761,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // Ignore sync failure
         }
       } else if (!bearerTokenRef.current || !bearerTokenRef.current.startsWith('sh1.')) {
-        const restored = await restorePartnerSession();
+        const restored = await restorePartnerSessionRef.current();
         if (!restored && active) {
           bearerTokenRef.current = null;
           setAuthUser(null);
@@ -783,7 +792,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       active = false;
       unsub();
     };
-  }, [incomingReferralCode, language, refreshMemberState, restorePartnerSession]);
+  }, []);
 
   const refreshWorkspace = useCallback(async () => {
     await Promise.all([refreshMemberState(), refreshPublicBootstrap()]);
