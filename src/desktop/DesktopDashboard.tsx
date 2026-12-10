@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -60,11 +60,13 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
     lookupPartnerForActivation,
     activateIdWithWallet,
     openAuthModal,
+    openPackageDepositModal,
     getReferralLink,
     refreshWorkspace,
     showToast,
   } = useApp();
   const [refreshingTeam, setRefreshingTeam] = useState(false);
+  const walletHubRef = useRef<HTMLDivElement | null>(null);
 
   const [walletActionTab, setWalletActionTab] = useState<'activate' | 'withdraw' | 'deposit'>(() =>
     profile?.status === 'pending' ? 'activate' : 'activate',
@@ -285,7 +287,10 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setWalletActionTab('activate')}
+              onClick={() => {
+                setWalletActionTab('activate');
+                walletHubRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
               className="rounded-lg bg-[#14532D] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F3F22]"
             >
               Activate ID ({formatINR(activationFee)})
@@ -293,7 +298,18 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
             {profile.walletBalance < activationFee && (
               <button
                 type="button"
-                onClick={() => setWalletActionTab('deposit')}
+                onClick={() => {
+                  const neededAmount = Math.max(
+                    systemConfig.minDepositAmount ?? 100,
+                    activationFee - profile.walletBalance,
+                  );
+                  setWalletActionTab('deposit');
+                  openPackageDepositModal({
+                    amount: neededAmount,
+                    tab: 'deposit',
+                    contextLabel: `Deposit ${formatINR(neededAmount)} for ID Activation (${profile.memberCode})`,
+                  });
+                }}
                 className="rounded-lg border border-amber-400 bg-white px-3 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
               >
                 Deposit ₹
@@ -557,7 +573,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
       <PartnerRegistrationCard />
 
       {/* Wallet Use Hub: ID Active, Withdrawal, Product Buying + Deposit (UTR) */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div id="wallet-use-center" ref={walletHubRef} className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-5 rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[#0F2417]">
