@@ -578,7 +578,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                     <span className="mx-2" aria-hidden="true">·</span>
                     {profile.rank}
                     <span className="mx-2" aria-hidden="true">·</span>
-                    {profile.role === 'admin' ? 'partner' : profile.role}
+                    {profile.role === 'admin' || profile.role === 'sub_admin' ? 'partner' : profile.role}
                   </p>
 
                   <div className="mt-4 grid grid-cols-2 gap-3">

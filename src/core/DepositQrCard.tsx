@@ -20,6 +20,8 @@ export const buildUpiPayUri = (upiId: string, accountName: string, amount?: numb
   return base;
 };
 
+const SAFE_QR_SRC_RE = /^(\/(?!\/)|https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i;
+
 export const DepositQrCard: React.FC<DepositQrCardProps> = ({
   upiId,
   accountName,
@@ -28,7 +30,8 @@ export const DepositQrCard: React.FC<DepositQrCardProps> = ({
   size = 128,
   className = '',
 }) => {
-  const hasCustomQr = Boolean(depositQrUrl && depositQrUrl.trim().length > 0);
+  const trimmedQr = typeof depositQrUrl === 'string' ? depositQrUrl.trim() : '';
+  const hasCustomQr = Boolean(trimmedQr && SAFE_QR_SRC_RE.test(trimmedQr));
   const upiUri = buildUpiPayUri(upiId, accountName, amount);
 
   return (
@@ -37,7 +40,7 @@ export const DepositQrCard: React.FC<DepositQrCardProps> = ({
     >
       {hasCustomQr ? (
         <img
-          src={depositQrUrl}
+          src={trimmedQr}
           alt="Company UPI Deposit QR"
           referrerPolicy="no-referrer"
           style={{ width: size, height: size }}

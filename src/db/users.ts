@@ -412,6 +412,7 @@ export async function getUserByUid(uid: string) {
 export async function getOrCreateGoogleUser(params: {
   uid: string;
   email: string;
+  emailVerified?: boolean;
   displayName?: string;
   phone?: string;
   sponsorCode?: string;
@@ -419,7 +420,8 @@ export async function getOrCreateGoogleUser(params: {
   language?: string;
 }) {
   const cleanEmail = (params.email || 'member@sandhyaherbs.in').trim().toLowerCase();
-  const isBootstrapAdmin = cleanEmail === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+  const isBootstrapAdmin =
+    params.emailVerified !== false && cleanEmail === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
   const existing = await getUserByUid(params.uid);
   if (existing) {
     let activeRow = existing;

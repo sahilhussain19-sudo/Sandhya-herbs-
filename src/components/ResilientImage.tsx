@@ -8,6 +8,8 @@ interface ResilientImageProps {
   fallbackTitle?: string;
 }
 
+const SAFE_IMAGE_SRC_RE = /^(\/(?!\/)|https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i;
+
 export const ResilientImage: React.FC<ResilientImageProps> = ({
   src,
   alt,
@@ -20,7 +22,10 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
     setFailed(false);
   }, [src]);
 
-  if (failed || !src) {
+  const trimmedSrc = typeof src === 'string' ? src.trim() : '';
+  const isSafe = Boolean(trimmedSrc && SAFE_IMAGE_SRC_RE.test(trimmedSrc));
+
+  if (failed || !isSafe) {
     return (
       <div
         role="img"
@@ -39,7 +44,7 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
 
   return (
     <img
-      src={src}
+      src={trimmedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}

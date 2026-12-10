@@ -610,7 +610,7 @@ export const DesktopAdmin: React.FC = () => {
             {isAdmin
               ? 'Super Admin'
               : isSubAdmin
-                ? `Sub-Admin (${[
+                ? `Operations Desk (${[
                     canApprovePayments ? 'Payments' : null,
                     canApproveWithdrawals ? 'Withdrawals' : null,
                   ]
@@ -1142,7 +1142,7 @@ export const DesktopAdmin: React.FC = () => {
               <div className="lg:col-span-6 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6 text-xs text-[#43594A]">
                 <h3 className="text-base font-semibold text-[#0F2417]">Deposit &amp; Order UTR Approvals</h3>
                 <p className="mt-2">
-                  Restricted: Your Sub-Admin role is assigned to Withdrawal Approvals only. Main Admin manages Payment UTR approvals.
+                  Access limited: Your account is assigned to Withdrawal Approvals only.
                 </p>
               </div>
             )}
@@ -1349,7 +1349,7 @@ export const DesktopAdmin: React.FC = () => {
               <div className="lg:col-span-6 rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-6 text-xs text-[#43594A]">
                 <h3 className="text-base font-semibold text-[#0F2417]">Income Withdrawal Approvals</h3>
                 <p className="mt-2">
-                  Restricted: Your Sub-Admin role is assigned to Payment UTR approvals only. Main Admin manages Withdrawal settlements.
+                  Access limited: Your account is assigned to Payment UTR approvals only.
                 </p>
               </div>
             )}

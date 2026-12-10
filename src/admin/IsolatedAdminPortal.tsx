@@ -69,7 +69,7 @@ export const IsolatedAdminPortal: React.FC = () => {
     e.preventDefault();
     setDirectError(null);
     if (!directEmail.trim() || !directPassword) {
-      setDirectError('Enter your Admin or Sub-Admin email and panel password.');
+      setDirectError('Enter your Admin email and panel password.');
       return;
     }
     setDirectBusy(true);
@@ -153,7 +153,7 @@ export const IsolatedAdminPortal: React.FC = () => {
           <div className="mt-6 rounded-2xl border border-white/10 bg-[#082212] p-4">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#FACC15]">
               <Lock className="h-4 w-4" />
-              <span>Password-Protected Admin &amp; Sub-Admin Portal</span>
+              <span>Password-Protected Admin Portal</span>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-[#D0E2CB]">
               This workspace is 100% separated from the customer website &amp; user dashboard on{' '}
@@ -175,7 +175,7 @@ export const IsolatedAdminPortal: React.FC = () => {
           <form onSubmit={handleDirectAdminLogin} className="mt-5 space-y-3">
             <div>
               <label className="block text-xs font-semibold text-[#DCEAD8]">
-                Admin / Sub-Admin Email
+                Admin Email
               </label>
               <input
                 type="email"
@@ -197,7 +197,7 @@ export const IsolatedAdminPortal: React.FC = () => {
                   required
                   value={directPassword}
                   onChange={(e) => setDirectPassword(e.target.value)}
-                  placeholder="Enter Main Admin or Sub-Admin password"
+                  placeholder="Enter Admin panel password"
                   className="h-11 w-full rounded-xl border border-white/15 bg-[#072112] px-3.5 pr-10 text-sm text-white placeholder:text-white/40 focus:border-[#FACC15] focus:outline-none"
                 />
                 <button
@@ -239,7 +239,7 @@ export const IsolatedAdminPortal: React.FC = () => {
             className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#2C6B43] bg-[#082212] text-xs font-bold text-[#FACC15] hover:bg-[#103A21] transition-colors"
           >
             <ShieldCheck className="h-4 w-4" />
-            Sign in with Admin / Sub-Admin Google
+            Sign in with Admin Google
           </button>
 
           <button
@@ -265,7 +265,7 @@ export const IsolatedAdminPortal: React.FC = () => {
           </div>
           <h1 className="mt-4 text-lg font-bold text-white">Restricted Admin URL</h1>
           <p className="mt-2 text-xs leading-relaxed text-[#D0E2CB]">
-            Signed in as <strong className="font-mono text-[#FACC15]">{authUser.email}</strong>. This account is not an authorized Main Admin or Active Sub-Admin for{' '}
+            Signed in as <strong className="font-mono text-[#FACC15]">{authUser.email}</strong>. This account is not authorized to access{' '}
             <span className="font-mono text-white">{PRIMARY_DOMAIN}/admin</span>.
           </p>
 
@@ -306,12 +306,10 @@ export const IsolatedAdminPortal: React.FC = () => {
                 <h1 className="text-base font-bold text-[#FACC15]">
                   {isAdmin && adminNeedsMasterSetup
                     ? 'Set Main Admin Password'
-                    : isAdmin
-                      ? 'Main Admin Password Lock'
-                      : 'Sub-Admin Password Lock'}
+                    : 'Admin Password Lock'}
                 </h1>
                 <span className="rounded bg-[#175732] px-2 py-0.5 text-[10px] font-bold uppercase text-[#FACC15]">
-                  {isAdmin ? 'Super Admin' : 'Sub-Admin'}
+                  {isAdmin ? 'Super Admin' : 'Authorized Desk'}
                 </span>
               </div>
               <p className="truncate font-mono text-[11px] text-[#C4DAC0]">{authUser.email}</p>
@@ -383,7 +381,7 @@ export const IsolatedAdminPortal: React.FC = () => {
             <form onSubmit={handleUnlockSubmit} className="mt-6 space-y-3.5">
               {isSubAdmin && (
                 <div className="rounded-2xl border border-[#2C6B43] bg-[#082212] p-3.5 text-xs text-[#D0E2CB]">
-                  <p className="font-semibold text-[#FACC15]">Assigned Sub-Admin Powers:</p>
+                  <p className="font-semibold text-[#FACC15]">Assigned Permissions:</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {canApprovePayments && (
                       <span className="rounded bg-[#175732] px-2 py-0.5 text-[11px] font-semibold text-white">
@@ -401,7 +399,7 @@ export const IsolatedAdminPortal: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-[#DCEAD8]">
-                  {isAdmin ? 'Enter Main Admin Password' : 'Enter Sub-Admin Password'}
+                  Enter Admin Password
                 </label>
                 <div className="relative mt-1">
                   <input
@@ -480,10 +478,10 @@ export const IsolatedAdminPortal: React.FC = () => {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-brand text-sm font-black text-[#D8A473] sm:text-base">
-                  SandhyaHerbs · {isAdmin ? 'Main Admin' : 'Sub-Admin'}
+                  SandhyaHerbs · {isAdmin ? 'Main Admin' : 'Admin Desk'}
                 </span>
                 <span className="rounded bg-[#193723] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#D8A473]">
-                  {isAdmin ? 'Super Admin (Full Power)' : 'Sub-Admin (Limited Power)'}
+                  {isAdmin ? 'Super Admin (Full Power)' : 'Operations Console'}
                 </span>
                 {isSubAdmin && canApprovePayments && (
                   <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">

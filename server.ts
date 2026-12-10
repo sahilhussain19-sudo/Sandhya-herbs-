@@ -183,28 +183,49 @@ function normalizePhone10(rawPhone: string): string {
 
 const loginAttemptBuckets = new Map<string, { count: number; resetAt: number }>();
 
-function checkLoginRateLimit(ipKey: string): boolean {
+function checkLoginRateLimit(ipKey: string, maxAttempts = 35): boolean {
   const now = Date.now();
+  if (loginAttemptBuckets.size > 2000) {
+    for (const [key, bucket] of loginAttemptBuckets.entries()) {
+      if (bucket.resetAt < now) {
+        loginAttemptBuckets.delete(key);
+      }
+    }
+  }
   const existing = loginAttemptBuckets.get(ipKey);
   if (!existing || existing.resetAt < now) {
     loginAttemptBuckets.set(ipKey, { count: 1, resetAt: now + 10 * 60 * 1000 });
     return true;
   }
-  if (existing.count >= 35) {
+  if (existing.count >= maxAttempts) {
     return false;
   }
   existing.count += 1;
   return true;
 }
 
-async function resolveAdminAccessFromDb(uid: string, email: string): Promise<{
+const SAFE_MEDIA_URL_RE = /^(\/(?!\/)|https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i;
+
+function sanitizeSafeMediaUrl(raw: unknown, maxLen: number): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!SAFE_MEDIA_URL_RE.test(trimmed)) return null;
+  return trimmed.slice(0, maxLen);
+}
+
+async function resolveAdminAccessFromDb(
+  uid: string,
+  email: string,
+  emailVerified = true,
+): Promise<{
   authorized: boolean;
   role: 'super_admin' | 'sub_admin' | null;
   permissions: AdminPermissions;
   subAdminHash?: string;
 }> {
   const cleanEmail = (email || '').trim().toLowerCase();
-  if (cleanEmail === BOOTSTRAP_ADMIN_EMAIL) {
+  if (emailVerified && cleanEmail === BOOTSTRAP_ADMIN_EMAIL) {
     return {
       authorized: true,
       role: 'super_admin',
@@ -323,7 +344,14 @@ async function startServer() {
   }
   await initPersistentSessionSecret();
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use((_req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
   app.use(express.json({ limit: '512kb' }));
   app.use('/api', (_req: Request, res: Response, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -448,6 +476,11 @@ async function startServer() {
 
   // Partner registration directly into PostgreSQL (works for self-signup AND upline registering downline users)
   app.post('/api/auth/register-partner', async (req: Request, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkLoginRateLimit(`reg:${clientIp}`, 25)) {
+      res.status(429).json({ error: 'Too many registration attempts. Please wait a few minutes and try again.' });
+      return;
+    }
     try {
       await ensureSeedData();
       const body = req.body as {
@@ -736,6 +769,7 @@ async function startServer() {
       const profile = await getOrCreateGoogleUser({
         uid: caller.uid,
         email: caller.email,
+        emailVerified: caller.emailVerified,
         displayName: typeof body.displayName === 'string' ? body.displayName : caller.name,
         phone: typeof body.phone === 'string' ? normalizePhone10(body.phone) || undefined : undefined,
         sponsorCode: typeof body.sponsorCode === 'string' ? body.sponsorCode : undefined,
@@ -831,6 +865,7 @@ async function startServer() {
         userRow = await getOrCreateGoogleUser({
           uid: caller.uid,
           email: caller.email,
+          emailVerified: caller.emailVerified,
           displayName: caller.name,
         });
       } else {
@@ -1082,28 +1117,26 @@ async function startServer() {
         const dbItem = dbPriceMap.get(item.id);
         const jointPkg = JOINT_CARE_MAP.get(item.id);
         const fallback = FALLBACK_PRICES[item.id];
+        if (!dbItem && !jointPkg && !fallback) {
+          res.status(400).json({ error: 'Unknown or unavailable catalog item in cart.' });
+          return;
+        }
         if (dbItem && (!dbItem.inStock || dbItem.stock <= 0)) {
           res.status(400).json({ error: `${dbItem.title} is currently Coming Soon / unavailable.` });
           return;
         }
 
-        const unitPrice = dbItem ? dbItem.price : jointPkg ? jointPkg.priceInr : fallback ? fallback.price : Number(item.price);
+        const unitPrice = dbItem ? dbItem.price : jointPkg ? jointPkg.priceInr : fallback.price;
         const unitCommission = dbItem
           ? dbItem.directCommission
           : jointPkg
             ? Math.round((jointPkg.priceInr * activeDirectPct) / 100)
-            : fallback
-              ? fallback.directCommission
-              : Number(item.directCommission ?? 0);
+            : fallback.directCommission;
         const itemType = dbItem
           ? (dbItem.type as 'product' | 'service')
           : jointPkg
             ? (jointPkg.sessionsCount > 0 ? 'service' : 'product')
-            : fallback
-              ? fallback.type
-              : item.type === 'service'
-                ? 'service'
-                : 'product';
+            : fallback.type;
 
         if (!Number.isFinite(unitPrice) || unitPrice <= 0 || unitPrice > 500000) {
           res.status(400).json({ error: 'Invalid item pricing detected.' });
@@ -1586,27 +1619,25 @@ async function startServer() {
         const dbItem = dbPriceMap.get(item.id);
         const jointPkg = JOINT_CARE_MAP.get(item.id);
         const fallback = FALLBACK_PRICES[item.id];
+        if (!dbItem && !jointPkg && !fallback) {
+          res.status(400).json({ error: 'Unknown or unavailable catalog item in bag.' });
+          return;
+        }
         if (dbItem && (!dbItem.inStock || dbItem.stock <= 0)) {
           res.status(400).json({ error: `${dbItem.title} is unavailable.` });
           return;
         }
-        const unitPrice = dbItem ? dbItem.price : jointPkg ? jointPkg.priceInr : fallback ? fallback.price : Number(item.price);
+        const unitPrice = dbItem ? dbItem.price : jointPkg ? jointPkg.priceInr : fallback.price;
         const unitCommission = dbItem
           ? dbItem.directCommission
           : jointPkg
             ? Math.round((jointPkg.priceInr * activeDirectPct) / 100)
-            : fallback
-              ? fallback.directCommission
-              : Number(item.directCommission ?? 0);
+            : fallback.directCommission;
         const itemType = dbItem
           ? (dbItem.type as 'product' | 'service')
           : jointPkg
             ? (jointPkg.sessionsCount > 0 ? 'service' : 'product')
-            : fallback
-              ? fallback.type
-              : item.type === 'service'
-                ? 'service'
-                : 'product';
+            : fallback.type;
 
         if (!Number.isFinite(unitPrice) || unitPrice <= 0 || unitPrice > 500000) {
           res.status(400).json({ error: 'Invalid item pricing.' });
@@ -1635,10 +1666,7 @@ async function startServer() {
       const senderNote = typeof body.senderNote === 'string' ? body.senderNote.trim() : '';
       const orderTag = `[OrderID:${orderId}] ${summary.slice(0, 90)}`;
       const combinedNote = `${orderTag}${senderNote ? ` · ${senderNote}` : ''}`.slice(0, 200);
-      const proofImageUrl =
-        typeof body.proofImageUrl === 'string' && body.proofImageUrl.trim()
-          ? body.proofImageUrl.trim().slice(0, 120000)
-          : null;
+      const proofImageUrl = sanitizeSafeMediaUrl(body.proofImageUrl, 120000);
       const appointmentDate =
         typeof body.appointmentDate === 'string' && body.appointmentDate.trim()
           ? body.appointmentDate.trim().slice(0, 40)
@@ -1742,10 +1770,7 @@ async function startServer() {
         typeof body.senderNote === 'string' && body.senderNote.trim()
           ? body.senderNote.trim().slice(0, 200)
           : null;
-      const proofImageUrl =
-        typeof body.proofImageUrl === 'string' && body.proofImageUrl.trim()
-          ? body.proofImageUrl.trim().slice(0, 120000)
-          : null;
+      const proofImageUrl = sanitizeSafeMediaUrl(body.proofImageUrl, 120000);
 
       await db.transaction(async (tx) => {
         const [member] = await tx.select().from(users).where(eq(users.uid, callerUid)).limit(1);
@@ -1832,22 +1857,22 @@ async function startServer() {
         payoutMethod === 'upi' ? `UPI (${cleanUpi})` : `Bank A/c ***${cleanAcc.slice(-4)} (${cleanIfsc})`;
 
       await db.transaction(async (tx) => {
-        const [member] = await tx.select().from(users).where(eq(users.uid, callerUid)).limit(1);
-        if (!member) throw new Error('Partner profile not found.');
-        if (amount > member.walletBalance) {
-          throw new Error('Insufficient wallet balance.');
+        const [debitedMember] = await tx
+          .update(users)
+          .set({
+            walletBalance: sql`GREATEST(0, ${users.walletBalance} - ${amount})`,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(users.uid, callerUid), gte(users.walletBalance, amount)))
+          .returning();
+        if (!debitedMember) {
+          const [existsCheck] = await tx.select({ uid: users.uid }).from(users).where(eq(users.uid, callerUid)).limit(1);
+          throw new Error(existsCheck ? 'Insufficient wallet balance.' : 'Partner profile not found.');
         }
+        const member = debitedMember;
 
         const wdId = `wd-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
         const commId = `com-wd-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
-
-        await tx
-          .update(users)
-          .set({
-            walletBalance: member.walletBalance - amount,
-            updatedAt: new Date(),
-          })
-          .where(eq(users.uid, callerUid));
 
         await tx.insert(withdrawalRequests).values({
           id: wdId,
@@ -2320,6 +2345,34 @@ async function startServer() {
         return;
       }
 
+      if (parentNodeId !== callerUid) {
+        const adminSession = getAdminSessionFromReq(req);
+        const isSuperAdmin = adminSession?.role === 'super_admin';
+        if (!isSuperAdmin) {
+          const allNodes = await db
+            .select({ uid: genealogyNodes.uid, sponsorUid: genealogyNodes.sponsorUid, parentNodeId: genealogyNodes.parentNodeId })
+            .from(genealogyNodes)
+            .limit(5000);
+          const nodeMap = new Map(allNodes.map((n) => [n.uid, n]));
+          let cursor: string | null | undefined = parentNodeId;
+          const seen = new Set<string>();
+          let isDownline = false;
+          while (cursor && !seen.has(cursor)) {
+            if (cursor === callerUid) {
+              isDownline = true;
+              break;
+            }
+            seen.add(cursor);
+            const cur = nodeMap.get(cursor);
+            cursor = cur?.sponsorUid || cur?.parentNodeId || null;
+          }
+          if (!isDownline) {
+            res.status(403).json({ error: 'You can only place members under yourself or your downline team.' });
+            return;
+          }
+        }
+      }
+
       const uid = `kc-ref-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
       const memberCode = await generateUniqueMemberCode(trimmed, uid);
       const leg = 'direct';
@@ -2439,7 +2492,7 @@ async function startServer() {
     try {
       await ensureSeedData();
       const caller = req.user!;
-      const access = await resolveAdminAccessFromDb(caller.uid, caller.email);
+      const access = await resolveAdminAccessFromDb(caller.uid, caller.email, caller.emailVerified);
       const envPasscodeActive = Boolean((process.env.ADMIN_PANEL_PASSCODE || '').trim());
 
       if (!access.authorized || !access.role) {
@@ -2477,13 +2530,18 @@ async function startServer() {
   });
 
   app.post('/api/admin/setup-master-password', requireAuth, async (req: AuthRequest, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkLoginRateLimit(`admsetup:${clientIp}`, 15)) {
+      res.status(429).json({ error: 'Too many attempts. Please wait a few minutes.' });
+      return;
+    }
     try {
       const caller = req.user!;
-      if (caller.authProvider !== 'firebase') {
-        res.status(403).json({ error: 'Google sign-in is required for first-time Main Admin password setup.' });
+      if (caller.authProvider !== 'firebase' || !caller.emailVerified) {
+        res.status(403).json({ error: 'Verified Google sign-in is required for first-time Main Admin password setup.' });
         return;
       }
-      const access = await resolveAdminAccessFromDb(caller.uid, caller.email);
+      const access = await resolveAdminAccessFromDb(caller.uid, caller.email, caller.emailVerified);
       if (!access.authorized || access.role !== 'super_admin') {
         res.status(403).json({ error: 'Only Main Admin can initialize the Admin Panel password.' });
         return;
@@ -2539,11 +2597,16 @@ async function startServer() {
   });
 
   app.post('/api/admin/verify-password', requireAuth, async (req: AuthRequest, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkLoginRateLimit(`admverify:${clientIp}`, 25)) {
+      res.status(429).json({ error: 'Too many password verification attempts. Please wait a few minutes.' });
+      return;
+    }
     try {
       const caller = req.user!;
-      const access = await resolveAdminAccessFromDb(caller.uid, caller.email);
+      const access = await resolveAdminAccessFromDb(caller.uid, caller.email, caller.emailVerified);
       if (!access.authorized || !access.role) {
-        res.status(403).json({ error: 'Account is not authorized for Admin or Sub-Admin access.' });
+        res.status(403).json({ error: 'Account is not authorized for Admin access.' });
         return;
       }
 
@@ -2578,7 +2641,7 @@ async function startServer() {
         }
       } else {
         if (!verifyPasswordScrypt(password, access.subAdminHash || '')) {
-          res.status(403).json({ error: 'Incorrect Sub-Admin password.' });
+          res.status(403).json({ error: 'Incorrect Admin password.' });
           return;
         }
       }
@@ -2618,7 +2681,7 @@ async function startServer() {
       const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
       const password = typeof body.password === 'string' ? body.password : '';
       if (!email || !password) {
-        res.status(400).json({ error: 'Enter your Admin / Sub-Admin email and panel password.' });
+        res.status(400).json({ error: 'Enter your Admin email and panel password.' });
         return;
       }
 
@@ -2687,7 +2750,7 @@ async function startServer() {
 
       const [subRow] = await db.select().from(subAdmins).where(eq(subAdmins.email, email)).limit(1);
       if (!subRow || !subRow.active || !verifyPasswordScrypt(password, subRow.passwordHash)) {
-        res.status(403).json({ error: 'Incorrect Admin / Sub-Admin email or password.' });
+        res.status(403).json({ error: 'Incorrect Admin email or password.' });
         return;
       }
 
@@ -2729,6 +2792,11 @@ async function startServer() {
   });
 
   app.post('/api/admin/change-master-password', requireAuth, async (req: AuthRequest, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkLoginRateLimit(`admchg:${clientIp}`, 15)) {
+      res.status(429).json({ error: 'Too many password update attempts. Please wait a few minutes.' });
+      return;
+    }
     try {
       const caller = req.user!;
       const session = getAdminSessionFromReq(req);
@@ -2855,7 +2923,7 @@ async function startServer() {
         commissionPct: item.commissionPct != null ? Number(item.commissionPct) : null,
         durationMin: item.durationMin != null ? Math.round(Number(item.durationMin)) : null,
         stock: Math.max(0, Math.round(Number(item.stock ?? 50))),
-        imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl.slice(0, 500) : '',
+        imageUrl: sanitizeSafeMediaUrl(item.imageUrl, 500) || '',
         inStock: Boolean(item.inStock),
         updatedAt: new Date(),
       };
@@ -2946,7 +3014,7 @@ async function startServer() {
       const values = {
         id,
         order: Math.max(0, Math.round(Number(s.order || 0))),
-        imageUrl: String(s.imageUrl || ''),
+        imageUrl: sanitizeSafeMediaUrl(s.imageUrl, 120000) || '',
         tagEn: String(s.tagEn || ''),
         tagHi: String(s.tagHi || ''),
         tagHg: String(s.tagHg || ''),
@@ -3205,14 +3273,6 @@ async function startServer() {
       const decision = body.decision === 'approved' ? 'approved' : 'rejected';
 
       const result = await db.transaction(async (tx) => {
-        const [inq] = await tx
-          .select()
-          .from(franchiseInquiries)
-          .where(eq(franchiseInquiries.id, inquiryId))
-          .limit(1);
-        if (!inq) throw new Error('Franchise inquiry not found.');
-        if (inq.status !== 'pending') throw new Error(`Franchise inquiry already ${inq.status}.`);
-
         const cleanNote =
           typeof body.adminNote === 'string' && body.adminNote.trim()
             ? body.adminNote.trim().slice(0, 240)
@@ -3220,7 +3280,7 @@ async function startServer() {
               ? 'District approved for Sandhya Herbs Physiotherapy Centre'
               : 'Application declined';
 
-        await tx
+        const [inq] = await tx
           .update(franchiseInquiries)
           .set({
             status: decision,
@@ -3228,7 +3288,17 @@ async function startServer() {
             reviewedBy: req.user!.uid,
             updatedAt: new Date(),
           })
-          .where(eq(franchiseInquiries.id, inquiryId));
+          .where(and(eq(franchiseInquiries.id, inquiryId), eq(franchiseInquiries.status, 'pending')))
+          .returning();
+
+        if (!inq) {
+          const [existingInq] = await tx
+            .select({ status: franchiseInquiries.status })
+            .from(franchiseInquiries)
+            .where(eq(franchiseInquiries.id, inquiryId))
+            .limit(1);
+          throw new Error(existingInq ? `Franchise inquiry already ${existingInq.status}.` : 'Franchise inquiry not found.');
+        }
 
         await tx.insert(notifications).values({
           id: `notif-frqrev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
@@ -3555,15 +3625,15 @@ async function startServer() {
       const decision = body.decision === 'approved' ? 'approved' : 'rejected';
 
       const summary = await db.transaction(async (tx) => {
-        const [dep] = await tx
+        const [existingDep] = await tx
           .select()
           .from(depositRequests)
           .where(eq(depositRequests.id, depositId))
           .limit(1);
-        if (!dep) throw new Error('Deposit request not found.');
-        if (dep.status !== 'pending') throw new Error(`Deposit already ${dep.status}.`);
+        if (!existingDep) throw new Error('Deposit request not found.');
+        if (existingDep.status !== 'pending') throw new Error(`Deposit already ${existingDep.status}.`);
 
-        const orderIdMatch = dep.senderNote?.match(/\[OrderID:(ord-[a-zA-Z0-9\-_]+)\]/);
+        const orderIdMatch = existingDep.senderNote?.match(/\[OrderID:(ord-[a-zA-Z0-9\-_]+)\]/);
         const linkedOrderId = orderIdMatch ? orderIdMatch[1] : null;
         const [linkedOrder] = linkedOrderId
           ? await tx.select().from(orders).where(eq(orders.id, linkedOrderId)).limit(1)
@@ -3578,7 +3648,7 @@ async function startServer() {
                 : 'UTR verified & credited'
               : 'UTR verification failed';
 
-        await tx
+        const [dep] = await tx
           .update(depositRequests)
           .set({
             status: decision,
@@ -3586,7 +3656,9 @@ async function startServer() {
             reviewedBy: req.user!.uid,
             updatedAt: new Date(),
           })
-          .where(eq(depositRequests.id, depositId));
+          .where(and(eq(depositRequests.id, depositId), eq(depositRequests.status, 'pending')))
+          .returning();
+        if (!dep) throw new Error('Deposit already processed.');
 
         if (linkedOrder && linkedOrder.paymentStatus === 'pending') {
           if (decision === 'approved') {
@@ -3908,14 +3980,6 @@ async function startServer() {
       const decision = body.decision === 'approved' ? 'approved' : 'rejected';
 
       const summary = await db.transaction(async (tx) => {
-        const [wd] = await tx
-          .select()
-          .from(withdrawalRequests)
-          .where(eq(withdrawalRequests.id, withdrawalId))
-          .limit(1);
-        if (!wd) throw new Error('Withdrawal request not found.');
-        if (wd.status !== 'pending') throw new Error(`Withdrawal already ${wd.status}.`);
-
         const cleanRef = typeof body.settlementRef === 'string' ? body.settlementRef.trim().slice(0, 64) : '';
         const cleanNote =
           typeof body.adminNote === 'string' && body.adminNote.trim()
@@ -3926,7 +3990,7 @@ async function startServer() {
                 : 'Approved & settled by Admin'
               : 'Rejected & refunded to wallet';
 
-        await tx
+        const [wd] = await tx
           .update(withdrawalRequests)
           .set({
             status: decision,
@@ -3935,7 +3999,17 @@ async function startServer() {
             reviewedBy: req.user!.uid,
             updatedAt: new Date(),
           })
-          .where(eq(withdrawalRequests.id, withdrawalId));
+          .where(and(eq(withdrawalRequests.id, withdrawalId), eq(withdrawalRequests.status, 'pending')))
+          .returning();
+
+        if (!wd) {
+          const [existingWd] = await tx
+            .select({ status: withdrawalRequests.status })
+            .from(withdrawalRequests)
+            .where(eq(withdrawalRequests.id, withdrawalId))
+            .limit(1);
+          throw new Error(existingWd ? `Withdrawal already ${existingWd.status}.` : 'Withdrawal request not found.');
+        }
 
         if (wd.commissionId) {
           await tx
@@ -3952,16 +4026,13 @@ async function startServer() {
         }
 
         if (decision === 'rejected') {
-          const [member] = await tx.select().from(users).where(eq(users.uid, wd.userId)).limit(1);
-          if (member) {
-            await tx
-              .update(users)
-              .set({
-                walletBalance: member.walletBalance + wd.amount,
-                updatedAt: new Date(),
-              })
-              .where(eq(users.uid, wd.userId));
-          }
+          await tx
+            .update(users)
+            .set({
+              walletBalance: sql`${users.walletBalance} + ${wd.amount}`,
+              updatedAt: new Date(),
+            })
+            .where(eq(users.uid, wd.userId));
         }
 
         await tx.insert(notifications).values({
@@ -4007,13 +4078,12 @@ async function startServer() {
         companyAccountName: String(cfg.companyAccountName || 'Sandhya Herbs Wellness Centre').slice(0, 140),
         companyAccountNumber: String(cfg.companyAccountNumber || '').slice(0, 40),
         companyIfsc: String(cfg.companyIfsc || '').toUpperCase().slice(0, 24),
-        depositQrUrl: String(cfg.depositQrUrl || '').slice(0, 150000),
+        depositQrUrl: sanitizeSafeMediaUrl(cfg.depositQrUrl, 150000) || '',
         idActivationFeeInr: Math.max(100, Math.min(500000, Math.round(Number(cfg.idActivationFeeInr ?? 1500)))),
         franchisePackageFeeInr: Math.max(10000, Math.round(Number(cfg.franchisePackageFeeInr ?? 500000))),
-        franchiseOutlookImageUrl: String(
-          cfg.franchiseOutlookImageUrl ||
-            '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png',
-        ).slice(0, 500),
+        franchiseOutlookImageUrl:
+          sanitizeSafeMediaUrl(cfg.franchiseOutlookImageUrl, 500) ||
+          '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png',
         updatedBy: req.user!.uid,
         updatedAt: new Date(),
       };

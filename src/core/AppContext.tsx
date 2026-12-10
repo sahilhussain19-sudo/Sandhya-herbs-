@@ -1236,7 +1236,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         authProvider: 'password',
       });
       await Promise.all([refreshMemberState(), refreshAdminDashboard(data.sessionToken)]);
-      showToast(data.role === 'super_admin' ? 'Main Admin Console unlocked.' : 'Sub-Admin Console unlocked.');
+      showToast(data.role === 'super_admin' ? 'Main Admin Console unlocked.' : 'Admin Console unlocked.');
     },
     [apiFetch, refreshAdminDashboard, refreshMemberState, showToast],
   );
@@ -1977,7 +1977,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       setAdminSessionToken(res.sessionToken);
       await refreshAdminDashboard(res.sessionToken);
-      showToast(res.role === 'super_admin' ? 'Main Admin Console unlocked.' : 'Sub-Admin Console unlocked.');
+      showToast(res.role === 'super_admin' ? 'Main Admin Console unlocked.' : 'Admin Console unlocked.');
     },
     [apiFetch, refreshAdminDashboard, showToast],
   );

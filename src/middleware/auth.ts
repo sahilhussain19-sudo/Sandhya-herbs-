@@ -104,6 +104,7 @@ export function isTrustedCookieRequest(req: Request): boolean {
 export interface AuthenticatedUserClaims {
   uid: string;
   email: string;
+  emailVerified: boolean;
   name?: string;
   authProvider: 'firebase' | 'password';
 }
@@ -165,6 +166,7 @@ export async function resolveBearerUser(req: Request): Promise<AuthenticatedUser
         return {
           uid: partner.uid,
           email: (partner.email || '').toLowerCase(),
+          emailVerified: true,
           name: partner.name,
           authProvider: 'password',
         };
@@ -175,6 +177,7 @@ export async function resolveBearerUser(req: Request): Promise<AuthenticatedUser
         return {
           uid: decoded.uid,
           email: (decoded.email || '').toLowerCase(),
+          emailVerified: Boolean(decoded.email_verified),
           name: typeof decoded.name === 'string' ? decoded.name : undefined,
           authProvider: 'firebase',
         };
@@ -196,6 +199,7 @@ export async function resolveBearerUser(req: Request): Promise<AuthenticatedUser
     return {
       uid: partner.uid,
       email: (partner.email || '').toLowerCase(),
+      emailVerified: true,
       name: partner.name,
       authProvider: 'password',
     };
