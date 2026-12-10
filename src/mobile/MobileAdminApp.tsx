@@ -63,6 +63,7 @@ export const MobileAdminApp: React.FC = () => {
     adminDeleteHeroSlide,
     adminSaveMlmLevels,
     adminUpsertRankReward,
+    adminToggleRankRewardActive,
     adminDeleteRankReward,
     adminUpdateMemberRole,
     adminReviewDeposit,
@@ -160,15 +161,23 @@ export const MobileAdminApp: React.FC = () => {
 
   // Rank reward editor state
   const [editingRankId, setEditingRankId] = useState<string | null>(null);
-  const [rankOrder, setRankOrder] = useState('6');
+  const [rankOrder, setRankOrder] = useState('9');
+  const [rankLevelLabel, setRankLevelLabel] = useState('Level 11');
   const [rankName, setRankName] = useState('');
-  const [rankTeamSales, setRankTeamSales] = useState('50000');
-  const [rankDirectRefs, setRankDirectRefs] = useState('5');
+  const [rankTeamSales, setRankTeamSales] = useState('0');
+  const [rankDirectRefs, setRankDirectRefs] = useState('0');
   const [rankRewardTitle, setRankRewardTitle] = useState('');
-  const [rankBonusInr, setRankBonusInr] = useState('5000');
+  const [rankBonusInr, setRankBonusInr] = useState('2000');
+  const [rankAllowanceMonths, setRankAllowanceMonths] = useState('6');
+  const [rankRoyaltyPct, setRankRoyaltyPct] = useState('0');
   const [rankActive, setRankActive] = useState(true);
   const [rankSaving, setRankSaving] = useState(false);
   const [rankError, setRankError] = useState<string | null>(null);
+
+  const memberRankOptions = useMemo(() => {
+    const base = ['Associate', ...rankRewards.map((r) => r.rankName)];
+    return Array.from(new Set(base.filter(Boolean)));
+  }, [rankRewards]);
 
   useEffect(() => {
     if (!levelsDirty) {
@@ -395,29 +404,54 @@ export const MobileAdminApp: React.FC = () => {
     }
   };
 
+  const resetRankForm = () => {
+    setEditingRankId(null);
+    const nextOrder = rankRewards.length + 1;
+    setRankOrder(String(nextOrder));
+    setRankLevelLabel(`Level ${nextOrder + 2}`);
+    setRankName('');
+    setRankTeamSales('0');
+    setRankDirectRefs('0');
+    setRankRewardTitle('');
+    setRankBonusInr('2000');
+    setRankAllowanceMonths('6');
+    setRankRoyaltyPct('0');
+    setRankActive(true);
+    setRankError(null);
+  };
+
   const handleSaveRank = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rankName.trim() || !rankRewardTitle.trim()) return;
+    if (!rankName.trim()) return;
     setRankSaving(true);
     setRankError(null);
     try {
       const id = editingRankId || `rank-${Date.now()}`;
+      const allowance = Math.max(0, Math.round(Number(rankBonusInr) || 0));
+      const months = Math.max(1, Math.round(Number(rankAllowanceMonths) || 6));
+      const royalty = Math.max(0, Math.round((Number(rankRoyaltyPct) || 0) * 100) / 100);
+      const levelLbl = rankLevelLabel.trim() || `Level ${Math.max(1, Number(rankOrder) || 1)}`;
+      const fallbackTitle =
+        royalty > 0
+          ? `Monthly allowance ₹${allowance.toLocaleString('en-IN')} (for ${months} months) + ${royalty}% Company Turnover Royalty`
+          : `Monthly allowance ₹${allowance.toLocaleString('en-IN')} (for ${months} months)`;
+      const note = rankRewardTitle.trim() || fallbackTitle;
+
       await adminUpsertRankReward({
         id,
-        order: Math.max(1, Number(rankOrder) || 1),
+        order: Math.max(1, Math.round(Number(rankOrder) || 1)),
+        levelLabel: levelLbl,
         rankName: rankName.trim(),
-        minTeamSales: Math.max(0, Number(rankTeamSales) || 0),
-        minDirectReferrals: Math.max(0, Number(rankDirectRefs) || 0),
-        rewardTitle: rankRewardTitle.trim(),
-        rewardTitleHi: rankRewardTitle.trim(),
-        rewardBonusInr: Math.max(0, Number(rankBonusInr) || 0),
+        minTeamSales: Math.max(0, Math.round(Number(rankTeamSales) || 0)),
+        minDirectReferrals: Math.max(0, Math.round(Number(rankDirectRefs) || 0)),
+        rewardTitle: note,
+        rewardTitleHi: note,
+        rewardBonusInr: allowance,
+        allowanceMonths: months,
+        royaltyPct: royalty,
         active: rankActive,
       });
-      setEditingRankId(null);
-      setRankOrder(String(rankRewards.length + 1));
-      setRankName('');
-      setRankRewardTitle('');
-      setRankActive(true);
+      resetRankForm();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to save rank reward.';
       setRankError(msg);
@@ -2068,19 +2102,12 @@ export const MobileAdminApp: React.FC = () => {
           <form onSubmit={handleSaveRank} className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-[#0F2417]">
-                {editingRankId ? 'Edit Rank Reward' : 'Add Rank & Reward'}
+                {editingRankId ? 'Edit Rank Allowance & Royalty' : 'Add Rank Allowance & Royalty'}
               </h3>
               {editingRankId && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditingRankId(null);
-                    setRankOrder(String(rankRewards.length + 1));
-                    setRankName('');
-                    setRankRewardTitle('');
-                    setRankActive(true);
-                    setRankError(null);
-                  }}
+                  onClick={resetRankForm}
                   className="text-xs font-semibold text-[#14532D]"
                 >
                   + New
@@ -2094,7 +2121,7 @@ export const MobileAdminApp: React.FC = () => {
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <input
                 type="number"
                 min="1"
@@ -2105,39 +2132,26 @@ export const MobileAdminApp: React.FC = () => {
               />
               <input
                 type="text"
-                value={rankName}
-                onChange={(e) => setRankName(e.target.value)}
-                placeholder="Rank Name (e.g. Gold)"
-                className="h-11 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
+                value={rankLevelLabel}
+                onChange={(e) => setRankLevelLabel(e.target.value)}
+                placeholder="Level (e.g. Level 3)"
+                className="col-span-2 h-11 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
                 required
               />
             </div>
 
+            <input
+              type="text"
+              value={rankName}
+              onChange={(e) => setRankName(e.target.value)}
+              placeholder="Rank Name (e.g. Foundation, Growth, Scale)"
+              className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
+              required
+            />
+
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-[10px] text-[#43594A]">Team Sales ₹</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={rankTeamSales}
-                  onChange={(e) => setRankTeamSales(e.target.value)}
-                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 font-mono text-xs"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] text-[#43594A]">Min Directs</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={rankDirectRefs}
-                  onChange={(e) => setRankDirectRefs(e.target.value)}
-                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 font-mono text-xs"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] text-[#43594A]">Cash Bonus ₹</label>
+                <label className="block text-[10px] text-[#43594A]">Monthly ₹</label>
                 <input
                   type="number"
                   min="0"
@@ -2147,15 +2161,62 @@ export const MobileAdminApp: React.FC = () => {
                   required
                 />
               </div>
+              <div>
+                <label className="block text-[10px] text-[#43594A]">Months</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="120"
+                  value={rankAllowanceMonths}
+                  onChange={(e) => setRankAllowanceMonths(e.target.value)}
+                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 font-mono text-xs"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-[#43594A]">Royalty %</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={rankRoyaltyPct}
+                  onChange={(e) => setRankRoyaltyPct(e.target.value)}
+                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 font-mono text-xs"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] text-[#43594A]">Min Directs (Opt.)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={rankDirectRefs}
+                  onChange={(e) => setRankDirectRefs(e.target.value)}
+                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 font-mono text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-[#43594A]">Team Sales ₹ (Opt.)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={rankTeamSales}
+                  onChange={(e) => setRankTeamSales(e.target.value)}
+                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 font-mono text-xs"
+                />
+              </div>
             </div>
 
             <input
               type="text"
               value={rankRewardTitle}
               onChange={(e) => setRankRewardTitle(e.target.value)}
-              placeholder="Reward Title (e.g. ₹8,000 Cash + Wellness Kit)"
+              placeholder="Policy / Note (optional)"
               className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
-              required
             />
 
             <label className="flex items-center gap-2 text-xs font-medium text-[#0F2417]">
@@ -2165,7 +2226,7 @@ export const MobileAdminApp: React.FC = () => {
                 onChange={(e) => setRankActive(e.target.checked)}
                 className="h-4 w-4 rounded border-[#C7D7C0] text-[#14532D]"
               />
-              Visible in public MLM Plan
+              Visible in public Rank allowance and royalty chart
             </label>
 
             <button
@@ -2178,62 +2239,81 @@ export const MobileAdminApp: React.FC = () => {
           </form>
 
           <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 divide-y divide-[#DCE6D6]">
-            {rankRewards.map((rk) => (
-              <div key={rk.id} className="flex items-center justify-between gap-2 py-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#14532D]">
-                    #{rk.order} · {rk.rankName} ({formatINR(rk.minTeamSales)})
-                    {!rk.active && (
-                      <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800">
-                        Hidden
-                      </span>
-                    )}
-                  </p>
-                  <p className="truncate text-[11px] text-[#0F2417]">{rk.rewardTitle}</p>
-                  <p className="font-mono text-[10px] text-[#43594A]">
-                    Directs: {rk.minDirectReferrals} · Bonus: {formatINR(rk.rewardBonusInr)}
-                  </p>
+            {rankRewards.map((rk) => {
+              const royalty = Number(rk.royaltyPct ?? 0);
+              const months = Math.max(1, Number(rk.allowanceMonths ?? 6));
+              return (
+                <div key={rk.id} className="flex items-center justify-between gap-2 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-[#14532D]">
+                      {rk.levelLabel || `Level ${rk.order}`} · {rk.rankName}
+                      {!rk.active && (
+                        <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800">
+                          Hidden
+                        </span>
+                      )}
+                    </p>
+                    <p className="font-mono text-[11px] text-[#0F2417]">
+                      {formatINR(rk.rewardBonusInr)}/mo ({months}m) · Royalty {royalty > 0 ? `${royalty}%` : '—'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!isAdmin}
+                      onClick={() => adminToggleRankRewardActive(rk.id, !rk.active)}
+                      className={`h-10 rounded-xl border px-2 text-[11px] font-bold ${
+                        rk.active
+                          ? 'border-amber-300 bg-amber-50 text-amber-900'
+                          : 'border-[#14532D]/35 bg-[#EBF4E4] text-[#14532D]'
+                      }`}
+                    >
+                      {rk.active ? 'Hide' : 'Show'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRankId(rk.id);
+                        setRankOrder(String(rk.order));
+                        setRankLevelLabel(rk.levelLabel || `Level ${rk.order}`);
+                        setRankName(rk.rankName);
+                        setRankTeamSales(String(rk.minTeamSales));
+                        setRankDirectRefs(String(rk.minDirectReferrals));
+                        setRankRewardTitle(rk.rewardTitle);
+                        setRankBonusInr(String(rk.rewardBonusInr));
+                        setRankAllowanceMonths(String(rk.allowanceMonths ?? 6));
+                        setRankRoyaltyPct(String(rk.royaltyPct ?? 0));
+                        setRankActive(rk.active);
+                        setRankError(null);
+                      }}
+                      aria-label="Edit rank"
+                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#C7D7C0] bg-[#FCFDFA]"
+                    >
+                      <Pencil className="h-4 w-4 text-[#14532D]" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isAdmin || rankRewards.length <= 1}
+                      onClick={async () => {
+                        setRankError(null);
+                        try {
+                          await adminDeleteRankReward(rk.id);
+                          if (editingRankId === rk.id) resetRankForm();
+                        } catch (err) {
+                          const msg = err instanceof Error ? err.message : 'Unable to delete rank reward.';
+                          setRankError(msg);
+                          showToast(msg);
+                        }
+                      }}
+                      aria-label="Delete rank"
+                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingRankId(rk.id);
-                      setRankOrder(String(rk.order));
-                      setRankName(rk.rankName);
-                      setRankTeamSales(String(rk.minTeamSales));
-                      setRankDirectRefs(String(rk.minDirectReferrals));
-                      setRankRewardTitle(rk.rewardTitle);
-                      setRankBonusInr(String(rk.rewardBonusInr));
-                      setRankActive(rk.active);
-                      setRankError(null);
-                    }}
-                    aria-label="Edit rank"
-                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#C7D7C0] bg-[#FCFDFA]"
-                  >
-                    <Pencil className="h-4 w-4 text-[#14532D]" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!isAdmin || rankRewards.length <= 1}
-                    onClick={async () => {
-                      setRankError(null);
-                      try {
-                        await adminDeleteRankReward(rk.id);
-                      } catch (err) {
-                        const msg = err instanceof Error ? err.message : 'Unable to delete rank reward.';
-                        setRankError(msg);
-                        showToast(msg);
-                      }
-                    }}
-                    aria-label="Delete rank"
-                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 disabled:opacity-40"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -2314,7 +2394,7 @@ export const MobileAdminApp: React.FC = () => {
                         }
                         className="h-9 flex-1 rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2 text-xs font-medium text-[#0F2417]"
                       >
-                        {(['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond'] as MemberRank[]).map((rk) => (
+                        {(memberRankOptions.includes(m.rank) ? memberRankOptions : [...memberRankOptions, m.rank]).map((rk) => (
                           <option key={rk} value={rk}>
                             {rk}
                           </option>

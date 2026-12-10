@@ -417,7 +417,7 @@ async function startServer() {
           .limit(100),
         db.select().from(heroSlides).where(gte(heroSlides.order, 0)).orderBy(asc(heroSlides.order)).limit(30),
         db.select().from(mlmLevels).where(gte(mlmLevels.level, 1)).orderBy(asc(mlmLevels.level)).limit(20),
-        db.select().from(rankRewards).where(gte(rankRewards.order, 1)).orderBy(asc(rankRewards.order)).limit(20),
+        db.select().from(rankRewards).where(gte(rankRewards.order, 1)).orderBy(asc(rankRewards.order)).limit(50),
         db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1),
         db
           .select()
@@ -3425,19 +3425,52 @@ async function startServer() {
       }
       const r = req.body as Record<string, unknown>;
       const id = typeof r.id === 'string' ? r.id.trim().slice(0, 80) : '';
-      if (!id) {
-        res.status(400).json({ error: 'Rank ID required.' });
+      const rankName = typeof r.rankName === 'string' ? r.rankName.trim().slice(0, 80) : '';
+      if (!id || !rankName) {
+        res.status(400).json({ error: 'Rank ID and Rank Name are required.' });
         return;
       }
+      const parsedOrder = Number(r.order);
+      const order = Number.isFinite(parsedOrder) ? Math.max(1, Math.min(100, Math.round(parsedOrder))) : 1;
+      const levelLabelRaw = typeof r.levelLabel === 'string' ? r.levelLabel.trim().slice(0, 40) : '';
+      const levelLabel = levelLabelRaw || `Level ${order}`;
+      const parsedAllowance = Number(r.rewardBonusInr ?? 0);
+      const rewardBonusInr = Number.isFinite(parsedAllowance)
+        ? Math.max(0, Math.min(10000000, Math.round(parsedAllowance)))
+        : 0;
+      const parsedMonths = Number(r.allowanceMonths ?? 6);
+      const allowanceMonths = Number.isFinite(parsedMonths)
+        ? Math.max(1, Math.min(120, Math.round(parsedMonths)))
+        : 6;
+      const parsedRoyalty = Number(r.royaltyPct ?? 0);
+      const royaltyPct = Number.isFinite(parsedRoyalty)
+        ? Math.max(0, Math.min(100, Math.round(parsedRoyalty * 100) / 100))
+        : 0;
+      const parsedTeamSales = Number(r.minTeamSales ?? 0);
+      const minTeamSales = Number.isFinite(parsedTeamSales) ? Math.max(0, Math.round(parsedTeamSales)) : 0;
+      const parsedDirects = Number(r.minDirectReferrals ?? 0);
+      const minDirectReferrals = Number.isFinite(parsedDirects) ? Math.max(0, Math.round(parsedDirects)) : 0;
+
+      const defaultTitle =
+        royaltyPct > 0
+          ? `Monthly allowance ₹${rewardBonusInr.toLocaleString('en-IN')} (for ${allowanceMonths} months) + ${royaltyPct}% Company Turnover Royalty`
+          : `Monthly allowance ₹${rewardBonusInr.toLocaleString('en-IN')} (for ${allowanceMonths} months)`;
+      const rawTitle = typeof r.rewardTitle === 'string' ? r.rewardTitle.trim().slice(0, 200) : '';
+      const rewardTitle = rawTitle || defaultTitle;
+      const rawTitleHi = typeof r.rewardTitleHi === 'string' ? r.rewardTitleHi.trim().slice(0, 200) : '';
+
       const values = {
         id,
-        order: Math.max(1, Math.round(Number(r.order || 1))),
-        rankName: String(r.rankName || '').slice(0, 80),
-        minTeamSales: Math.max(0, Math.round(Number(r.minTeamSales || 0))),
-        minDirectReferrals: Math.max(0, Math.round(Number(r.minDirectReferrals || 0))),
-        rewardTitle: String(r.rewardTitle || '').slice(0, 200),
-        rewardTitleHi: typeof r.rewardTitleHi === 'string' ? r.rewardTitleHi.slice(0, 200) : null,
-        rewardBonusInr: Math.max(0, Math.round(Number(r.rewardBonusInr || 0))),
+        order,
+        levelLabel,
+        rankName,
+        minTeamSales,
+        minDirectReferrals,
+        rewardTitle,
+        rewardTitleHi: rawTitleHi || rewardTitle,
+        rewardBonusInr,
+        allowanceMonths,
+        royaltyPct,
         active: Boolean(r.active),
         updatedAt: new Date(),
       };
@@ -3447,11 +3480,46 @@ async function startServer() {
         .from(rankRewards)
         .where(gte(rankRewards.order, 1))
         .orderBy(asc(rankRewards.order))
-        .limit(20);
+        .limit(50);
       res.json({ ok: true, rankRewards: savedRanks });
     } catch (err) {
       console.error('Save rank reward failed:', err);
       res.status(500).json({ error: 'Unable to save rank reward.' });
+    }
+  });
+
+  app.patch('/api/admin/rank-rewards/:id/status', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const rankId = String(req.params.id || '').slice(0, 80);
+      const active = Boolean((req.body as { active?: unknown }).active);
+      const [existing] = await db
+        .select()
+        .from(rankRewards)
+        .where(eq(rankRewards.id, rankId))
+        .limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Rank reward not found.' });
+        return;
+      }
+      await db
+        .update(rankRewards)
+        .set({ active, updatedAt: new Date() })
+        .where(eq(rankRewards.id, rankId));
+      const savedRanks = await db
+        .select()
+        .from(rankRewards)
+        .where(gte(rankRewards.order, 1))
+        .orderBy(asc(rankRewards.order))
+        .limit(50);
+      res.json({ ok: true, rankRewards: savedRanks });
+    } catch (err) {
+      console.error('Toggle rank reward status failed:', err);
+      res.status(500).json({ error: 'Unable to update rank status.' });
     }
   });
 
@@ -3468,7 +3536,7 @@ async function startServer() {
         .from(rankRewards)
         .where(gte(rankRewards.order, 1))
         .orderBy(asc(rankRewards.order))
-        .limit(20);
+        .limit(50);
       res.json({ ok: true, rankRewards: savedRanks });
     } catch (err) {
       console.error('Delete rank reward failed:', err);
@@ -3761,10 +3829,8 @@ async function startServer() {
       const status = ['active', 'pending', 'suspended'].includes(String(body.status))
         ? String(body.status)
         : 'active';
-      const rank =
-        typeof body.rank === 'string' && ['Associate', 'Silver', 'Gold', 'Platinum', 'Diamond'].includes(body.rank)
-          ? body.rank
-          : undefined;
+      const cleanRankInput = typeof body.rank === 'string' ? body.rank.trim().slice(0, 80) : '';
+      const rank = cleanRankInput ? cleanRankInput : undefined;
 
       await db.transaction(async (tx) => {
         await tx

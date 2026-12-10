@@ -124,12 +124,15 @@ export const mlmLevels = pgTable('mlm_levels', {
 export const rankRewards = pgTable('rank_rewards', {
   id: text('id').primaryKey(),
   order: integer('order').notNull(),
+  levelLabel: text('level_label').notNull().default(''),
   rankName: text('rank_name').notNull(),
   minTeamSales: integer('min_team_sales').notNull().default(0),
   minDirectReferrals: integer('min_direct_referrals').notNull().default(0),
   rewardTitle: text('reward_title').notNull(),
   rewardTitleHi: text('reward_title_hi'),
   rewardBonusInr: integer('reward_bonus_inr').notNull().default(0),
+  allowanceMonths: integer('allowance_months').notNull().default(6),
+  royaltyPct: real('royalty_pct').notNull().default(0),
   active: boolean('active').notNull().default(true),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

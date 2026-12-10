@@ -310,36 +310,54 @@ export const MobileMlmPlanApp: React.FC<MobileMlmPlanAppProps> = ({ onBackToAcco
         </div>
       </section>
 
-      {/* Rank & Rewards Section */}
+      {/* Rank Allowance & Royalty Section */}
       <section className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">
         <div className="flex items-center gap-2">
           <Award className="h-4 w-4 text-[#145A1A]" />
-          <h2 className="text-sm font-bold text-[#0F2417]">Rank &amp; Rewards (₹ Targets)</h2>
+          <h2 className="text-sm font-bold text-[#0F2417]">Rank allowance and royalty</h2>
         </div>
         <p className="mt-1 text-[11px] text-[#43594A]">
-          Direct Rupee sales milestones and partner bonuses managed by Admin.
+          Monthly allowance ({activeRanks[0]?.allowanceMonths ? `for ${activeRanks[0].allowanceMonths} months` : 'for 6 months'}) &amp; company turnover royalty.
         </p>
 
-        <div className="mt-2 divide-y divide-[#DCE6D6]">
-          {activeRanks.map((rk) => (
-            <div key={rk.id} className="flex items-center justify-between py-3">
-              <div className="min-w-0 pr-2">
-                <p className="text-xs font-bold text-[#145A1A]">
-                  {rk.rankName} · Team Sales {formatINR(rk.minTeamSales)}
-                </p>
-                <p className="mt-0.5 text-[11px] text-[#0F2417]">
-                  {language === 'hi' && rk.rewardTitleHi ? rk.rewardTitleHi : rk.rewardTitle}
-                </p>
-                <p className="text-[10px] text-[#43594A]">
-                  Min {rk.minDirectReferrals} Direct Referrals
-                </p>
-              </div>
-              <span className="shrink-0 font-mono text-xs font-bold text-[#166534] tabular-nums">
-                {rk.rewardBonusInr > 0 ? `+${formatINR(rk.rewardBonusInr)}` : 'Kit'}
-              </span>
-            </div>
-          ))}
+        <div className="mt-3 overflow-x-auto rounded-2xl border border-[#C7D7C0] bg-[#FCFDFA]">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="bg-[#1B4326] text-[10.5px] text-white">
+                <th className="px-2.5 py-2.5 font-semibold">Level</th>
+                <th className="px-2.5 py-2.5 font-semibold">Rank</th>
+                <th className="px-2.5 py-2.5 text-right font-semibold">Allowance</th>
+                <th className="px-2.5 py-2.5 text-right font-semibold">Royalty</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#DCE6D6]">
+              {activeRanks.map((rk, idx) => {
+                const royalty = Number(rk.royaltyPct ?? 0);
+                const levelText = rk.levelLabel?.trim() || `Level ${rk.order}`;
+                return (
+                  <tr key={rk.id} className={idx % 2 === 0 ? 'bg-[#F8F6EE]' : 'bg-[#FCFDFA]'}>
+                    <td className="px-2.5 py-2.5 text-[11px] font-medium text-[#0F2417] whitespace-nowrap">
+                      {levelText}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-[11px] font-bold text-[#0F2417]">
+                      {rk.rankName}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono text-[11px] font-bold text-[#C2410C] tabular-nums">
+                      {formatINR(rk.rewardBonusInr)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono text-[11px] font-semibold text-[#0F2417] tabular-nums">
+                      {royalty > 0 ? `${royalty}%` : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
+
+        <p className="mt-2.5 text-center text-[10.5px] italic text-[#43594A]">
+          Rank qualification, MFA and royalty are as per company policy and the agreement.
+        </p>
       </section>
 
       {/* Mobile Bottom Sheet Modal: View Level Details */}

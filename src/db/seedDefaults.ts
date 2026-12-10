@@ -302,11 +302,14 @@ const SEED_MLM_LEVELS = [
 ];
 
 const SEED_RANK_REWARDS = [
-  { id: 'rank-associate', order: 1, rankName: 'Associate', minTeamSales: 0, minDirectReferrals: 0, rewardTitle: 'Welcome Partner Kit + Free Clinic Consultation', rewardTitleHi: 'वेलकम पार्टनर किट + निःशुल्क क्लिनिक परामर्श', rewardBonusInr: 0, active: true },
-  { id: 'rank-silver', order: 2, rankName: 'Silver', minTeamSales: 25000, minDirectReferrals: 3, rewardTitle: '₹2,500 Cash Bonus + Herbal Wellness Pack', rewardTitleHi: '₹2,500 नकद बोनस + हर्बल वेलनेस पैक', rewardBonusInr: 2500, active: true },
-  { id: 'rank-gold', order: 3, rankName: 'Gold', minTeamSales: 75000, minDirectReferrals: 6, rewardTitle: '₹8,000 Cash Bonus + TENS Therapy Pro Kit', rewardTitleHi: '₹8,000 नकद बोनस + TENS थेरेपी प्रो किट', rewardBonusInr: 8000, active: true },
-  { id: 'rank-platinum', order: 4, rankName: 'Platinum', minTeamSales: 250000, minDirectReferrals: 10, rewardTitle: '₹25,000 Cash Reward + Family Health Retreat', rewardTitleHi: '₹25,000 नकद इनाम + फैमिली वेलनेस रिट्रीट', rewardBonusInr: 25000, active: true },
-  { id: 'rank-diamond', order: 5, rankName: 'Diamond', minTeamSales: 1000000, minDirectReferrals: 15, rewardTitle: '₹1,00,000 Clinic & Car Fund Reward', rewardTitleHi: '₹1,00,000 क्लिनिक एवं कार फंड इनाम', rewardBonusInr: 100000, active: true },
+  { id: 'rank-level-3', order: 1, levelLabel: 'Level 3', rankName: 'Foundation', minTeamSales: 0, minDirectReferrals: 2, rewardTitle: 'Monthly allowance ₹2,000 (for 6 months)', rewardTitleHi: 'मासिक भत्ता ₹2,000 (6 महीने तक)', rewardBonusInr: 2000, allowanceMonths: 6, royaltyPct: 0, active: true },
+  { id: 'rank-level-4', order: 2, levelLabel: 'Level 4', rankName: 'Growth', minTeamSales: 0, minDirectReferrals: 3, rewardTitle: 'Monthly allowance ₹5,000 (for 6 months)', rewardTitleHi: 'मासिक भत्ता ₹5,000 (6 महीने तक)', rewardBonusInr: 5000, allowanceMonths: 6, royaltyPct: 0, active: true },
+  { id: 'rank-level-5', order: 3, levelLabel: 'Level 5', rankName: 'Scale', minTeamSales: 0, minDirectReferrals: 4, rewardTitle: 'Monthly allowance ₹8,000 (for 6 months) + 0.5% Company Turnover Royalty', rewardTitleHi: 'मासिक भत्ता ₹8,000 (6 महीने) + 0.5% कंपनी टर्नओवर रॉयल्टी', rewardBonusInr: 8000, allowanceMonths: 6, royaltyPct: 0.5, active: true },
+  { id: 'rank-level-6', order: 4, levelLabel: 'Level 6', rankName: 'Peak Performance', minTeamSales: 0, minDirectReferrals: 5, rewardTitle: 'Monthly allowance ₹10,000 (for 6 months) + 1% Company Turnover Royalty', rewardTitleHi: 'मासिक भत्ता ₹10,000 (6 महीने) + 1% कंपनी टर्नओवर रॉयल्टी', rewardBonusInr: 10000, allowanceMonths: 6, royaltyPct: 1, active: true },
+  { id: 'rank-level-7', order: 5, levelLabel: 'Level 7', rankName: 'Achiever', minTeamSales: 0, minDirectReferrals: 6, rewardTitle: 'Monthly allowance ₹15,000 (for 6 months) + 2% Company Turnover Royalty', rewardTitleHi: 'मासिक भत्ता ₹15,000 (6 महीने) + 2% कंपनी टर्नओवर रॉयल्टी', rewardBonusInr: 15000, allowanceMonths: 6, royaltyPct: 2, active: true },
+  { id: 'rank-level-8', order: 6, levelLabel: 'Level 8', rankName: 'Master', minTeamSales: 0, minDirectReferrals: 7, rewardTitle: 'Monthly allowance ₹25,000 (for 6 months) + 3% Company Turnover Royalty', rewardTitleHi: 'मासिक भत्ता ₹25,000 (6 महीने) + 3% कंपनी टर्नओवर रॉयल्टी', rewardBonusInr: 25000, allowanceMonths: 6, royaltyPct: 3, active: true },
+  { id: 'rank-level-9', order: 7, levelLabel: 'Level 9', rankName: 'Mentor', minTeamSales: 0, minDirectReferrals: 8, rewardTitle: 'Monthly allowance ₹30,000 (for 6 months) + 4% Company Turnover Royalty', rewardTitleHi: 'मासिक भत्ता ₹30,000 (6 महीने) + 4% कंपनी टर्नओवर रॉयल्टी', rewardBonusInr: 30000, allowanceMonths: 6, royaltyPct: 4, active: true },
+  { id: 'rank-level-10', order: 8, levelLabel: 'Level 10', rankName: 'Industry Leader', minTeamSales: 0, minDirectReferrals: 10, rewardTitle: 'Monthly allowance ₹50,000 (for 6 months) + 5% Company Turnover Royalty', rewardTitleHi: 'मासिक भत्ता ₹50,000 (6 महीने) + 5% कंपनी टर्नओवर रॉयल्टी', rewardBonusInr: 50000, allowanceMonths: 6, royaltyPct: 5, active: true },
 ];
 
 // Demo monthly reports and demo genealogy seed data intentionally omitted so live analytics and the network tree reflect real members only.
@@ -435,12 +438,15 @@ const SCHEMA_DDL_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS rank_rewards (
     id text PRIMARY KEY,
     "order" integer NOT NULL,
+    level_label text NOT NULL DEFAULT '',
     rank_name text NOT NULL,
     min_team_sales integer NOT NULL DEFAULT 0,
     min_direct_referrals integer NOT NULL DEFAULT 0,
     reward_title text NOT NULL,
     reward_title_hi text,
     reward_bonus_inr integer NOT NULL DEFAULT 0,
+    allowance_months integer NOT NULL DEFAULT 6,
+    royalty_pct real NOT NULL DEFAULT 0,
     active boolean NOT NULL DEFAULT true,
     updated_at timestamp NOT NULL DEFAULT now()
   )`,
@@ -668,8 +674,11 @@ const SCHEMA_DDL_STATEMENTS: string[] = [
   `ALTER TABLE mlm_levels ADD COLUMN IF NOT EXISTS required_directs integer NOT NULL DEFAULT 0`,
   `ALTER TABLE mlm_levels ADD COLUMN IF NOT EXISTS unlock_requirement text NOT NULL DEFAULT ''`,
   `ALTER TABLE mlm_levels ADD COLUMN IF NOT EXISTS unlock_requirement_hi text NOT NULL DEFAULT ''`,
+  `ALTER TABLE rank_rewards ADD COLUMN IF NOT EXISTS level_label text NOT NULL DEFAULT ''`,
   `ALTER TABLE rank_rewards ADD COLUMN IF NOT EXISTS reward_title_hi text`,
   `ALTER TABLE rank_rewards ADD COLUMN IF NOT EXISTS reward_bonus_inr integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE rank_rewards ADD COLUMN IF NOT EXISTS allowance_months integer NOT NULL DEFAULT 6`,
+  `ALTER TABLE rank_rewards ADD COLUMN IF NOT EXISTS royalty_pct real NOT NULL DEFAULT 0`,
   `ALTER TABLE rank_rewards ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true`,
   `ALTER TABLE deposit_requests ADD COLUMN IF NOT EXISTS user_email text`,
   `ALTER TABLE deposit_requests ADD COLUMN IF NOT EXISTS sender_note text`,
@@ -861,8 +870,15 @@ async function runSeedOnce() {
     }
   }
 
-  const [{ value: rankCount }] = await db.select({ value: count() }).from(rankRewards);
-  if (rankCount === 0) {
+  const existingRankRows = await db.select().from(rankRewards);
+  const LEGACY_SEED_RANK_IDS = ['rank-associate', 'rank-silver', 'rank-gold', 'rank-platinum', 'rank-diamond'];
+  const isUntouchedLegacySeed =
+    existingRankRows.length === 5 &&
+    existingRankRows.every((r) => LEGACY_SEED_RANK_IDS.includes(r.id));
+  if (existingRankRows.length === 0 || isUntouchedLegacySeed) {
+    if (isUntouchedLegacySeed) {
+      await db.delete(rankRewards).where(inArray(rankRewards.id, LEGACY_SEED_RANK_IDS));
+    }
     await db.insert(rankRewards).values(SEED_RANK_REWARDS).onConflictDoNothing();
   }
 

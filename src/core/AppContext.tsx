@@ -258,6 +258,7 @@ interface AppContextValue {
   adminDeleteHeroSlide: (slideId: string) => Promise<void>;
   adminSaveMlmLevels: (levels: Omit<MlmLevelTier, 'updatedAt'>[]) => Promise<void>;
   adminUpsertRankReward: (reward: Omit<RankReward, 'updatedAt'>) => Promise<void>;
+  adminToggleRankRewardActive: (rankId: string, active: boolean) => Promise<void>;
   adminDeleteRankReward: (rankId: string) => Promise<void>;
   adminUpsertFranchiseDistrict: (district: Omit<FranchiseDistrictSlot, 'updatedAt'>) => Promise<void>;
   adminDeleteFranchiseDistrict: (districtId: string) => Promise<void>;
@@ -1843,6 +1844,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [apiFetch, refreshPublicBootstrap, showToast],
   );
 
+  const adminToggleRankRewardActive = useCallback(
+    async (rankId: string, active: boolean) => {
+      const res = await apiFetch<{ ok: boolean; rankRewards?: RankReward[] }>(
+        `/api/admin/rank-rewards/${encodeURIComponent(rankId)}/status`,
+        { method: 'PATCH', body: { active } },
+      );
+      if (res.rankRewards && res.rankRewards.length > 0) {
+        setRankRewards(res.rankRewards);
+      }
+      await refreshPublicBootstrap();
+      showToast(`Rank ${active ? 'activated' : 'hidden'} on public plan.`);
+    },
+    [apiFetch, refreshPublicBootstrap, showToast],
+  );
+
   const adminDeleteRankReward = useCallback(
     async (rankId: string) => {
       const res = await apiFetch<{ ok: boolean; rankRewards?: RankReward[] }>(
@@ -2279,6 +2295,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     adminDeleteHeroSlide,
     adminSaveMlmLevels,
     adminUpsertRankReward,
+    adminToggleRankRewardActive,
     adminDeleteRankReward,
     adminUpsertFranchiseDistrict,
     adminDeleteFranchiseDistrict,

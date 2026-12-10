@@ -413,48 +413,81 @@ export const DesktopMlmPlan: React.FC<DesktopMlmPlanProps> = ({ onBackToAccount 
         </div>
       </section>
 
-      {/* Rank & Rewards Section (Live Admin Controlled) */}
+      {/* Rank Allowance & Royalty Section (Live Admin Controlled) */}
       <section className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-6">
-        <div className="flex items-center gap-2 text-[#0F2417]">
-          <Award className="h-4 w-4 text-[#145A1A]" />
-          <h2 className="text-base font-semibold">Partner Rank Milestones &amp; Rewards (₹)</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-[#0F2417]">
+            <Award className="h-4 w-4 text-[#145A1A]" />
+            <h2 className="font-display text-lg font-bold tracking-tight">
+              Rank allowance and royalty
+            </h2>
+          </div>
+          <span className="text-xs font-medium text-[#43594A]">
+            Live rates controlled by Admin
+          </span>
         </div>
-        <p className="mt-1 text-xs text-[#43594A]">
-          Achieve direct Rupee team sales and referral goals to unlock partner ranks and cash or clinic rewards.
-        </p>
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="mt-4 overflow-x-auto rounded-xl border border-[#C7D7C0] bg-[#FCFDFA]">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-[#C7D7C0] text-xs text-[#43594A]">
-                <th className="py-2 font-medium">Rank</th>
-                <th className="py-2 text-right font-medium">Team Sales Target (₹)</th>
-                <th className="py-2 text-right font-medium">Direct Referrals</th>
-                <th className="py-2 pl-6 font-medium">Reward &amp; Recognition</th>
-                <th className="py-2 text-right font-medium">Cash Bonus (₹)</th>
+              <tr className="bg-[#1B4326] text-xs text-white">
+                <th className="px-4 py-3 font-semibold">Level</th>
+                <th className="px-4 py-3 font-semibold">Rank</th>
+                <th className="px-4 py-3 text-center font-semibold">
+                  Monthly allowance ({activeRanks[0]?.allowanceMonths ? `for ${activeRanks[0].allowanceMonths} months` : 'for 6 months'})
+                </th>
+                <th className="px-4 py-3 text-center font-semibold">
+                  Royalty (% of company turnover)
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#DCE6D6]">
-              {activeRanks.map((rk) => (
-                <tr key={rk.id} className="hover:bg-[#E9F0E4]">
-                  <td className="py-3 text-xs font-bold text-[#145A1A]">{rk.rankName}</td>
-                  <td className="py-3 text-right font-mono text-xs text-[#0F2417] tabular-nums">
-                    {formatINR(rk.minTeamSales)}
-                  </td>
-                  <td className="py-3 text-right font-mono text-xs text-[#2E4B38] tabular-nums">
-                    {rk.minDirectReferrals}
-                  </td>
-                  <td className="py-3 pl-6 text-xs text-[#0F2417]">
-                    {language === 'hi' && rk.rewardTitleHi ? rk.rewardTitleHi : rk.rewardTitle}
-                  </td>
-                  <td className="py-3 text-right font-mono text-xs font-bold text-[#166534] tabular-nums">
-                    {rk.rewardBonusInr > 0 ? `+${formatINR(rk.rewardBonusInr)}` : 'Kit Bonus'}
-                  </td>
-                </tr>
-              ))}
+              {activeRanks.map((rk, idx) => {
+                const royalty = Number(rk.royaltyPct ?? 0);
+                const levelText = rk.levelLabel?.trim() || `Level ${rk.order}`;
+                const months = Math.max(1, Number(rk.allowanceMonths ?? 6));
+                const showMonthsNote =
+                  activeRanks[0]?.allowanceMonths && months !== activeRanks[0].allowanceMonths;
+                return (
+                  <tr
+                    key={rk.id}
+                    className={idx % 2 === 0 ? 'bg-[#F8F6EE] hover:bg-[#ECF3E6]' : 'bg-[#FCFDFA] hover:bg-[#ECF3E6]'}
+                  >
+                    <td className="px-4 py-3 text-xs font-medium text-[#0F2417] whitespace-nowrap">
+                      {levelText}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-bold text-[#0F2417]">
+                      {rk.rankName}
+                      {rk.minDirectReferrals > 0 || rk.minTeamSales > 0 ? (
+                        <span className="ml-2 font-normal text-[11px] text-[#43594A]">
+                          {rk.minDirectReferrals > 0 ? `(${rk.minDirectReferrals} directs` : '('}
+                          {rk.minTeamSales > 0
+                            ? `${rk.minDirectReferrals > 0 ? ' · ' : ''}${formatINR(rk.minTeamSales)} sales)`
+                            : ')'}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3 text-center font-mono text-xs font-bold text-[#C2410C] tabular-nums">
+                      {formatINR(rk.rewardBonusInr)}
+                      {showMonthsNote ? (
+                        <span className="ml-1 font-sans text-[10px] font-normal text-[#43594A]">
+                          / {months}m
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3 text-center font-mono text-xs font-semibold text-[#0F2417] tabular-nums">
+                      {royalty > 0 ? `${royalty}%` : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
+
+        <p className="mt-3 text-center text-xs italic text-[#43594A]">
+          Rank qualification, MFA and royalty are as per company policy and the agreement.
+        </p>
       </section>
 
       {/* Level Payout Details Modal */}

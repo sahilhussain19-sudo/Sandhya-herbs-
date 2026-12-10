@@ -1,6 +1,6 @@
 export type LanguageCode = 'en' | 'hi' | 'hg';
 export type UserRole = 'member' | 'therapist' | 'sub_admin' | 'admin';
-export type MemberRank = 'Associate' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond';
+export type MemberRank = string;
 export type PaymentMethod = 'upi' | 'card' | 'netbanking' | 'wallet';
 export type DeviceViewMode = 'auto' | 'desktop' | 'mobile';
 
@@ -224,12 +224,15 @@ export interface HeroSlide {
 export interface RankReward {
   id: string;
   order: number;
+  levelLabel?: string;
   rankName: string;
   minTeamSales: number;
   minDirectReferrals: number;
   rewardTitle: string;
   rewardTitleHi?: string;
   rewardBonusInr: number;
+  allowanceMonths?: number;
+  royaltyPct?: number;
   active: boolean;
   updatedAt?: unknown;
 }
