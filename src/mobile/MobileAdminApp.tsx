@@ -90,8 +90,13 @@ export const MobileAdminApp: React.FC = () => {
   );
   const [companyIfsc, setCompanyIfsc] = useState(systemConfig.companyIfsc || 'SBIN0004128');
   const [depositQrUrl, setDepositQrUrl] = useState(systemConfig.depositQrUrl || '');
+  const [cfgDirty, setCfgDirty] = useState(false);
+  const [cfgSaving, setCfgSaving] = useState(false);
+  const [cfgError, setCfgError] = useState<string | null>(null);
   const [levelDrafts, setLevelDrafts] = useState<MlmLevelTier[]>(mlmLevels);
+  const [levelsDirty, setLevelsDirty] = useState(false);
   const [levelsSaving, setLevelsSaving] = useState(false);
+  const [levelsError, setLevelsError] = useState<string | null>(null);
   const [ruleFreeBase, setRuleFreeBase] = useState('1');
   const [ruleDirectsStep, setRuleDirectsStep] = useState('1');
   const [ruleLevelsStep, setRuleLevelsStep] = useState('1');
@@ -143,13 +148,18 @@ export const MobileAdminApp: React.FC = () => {
   const [rankDirectRefs, setRankDirectRefs] = useState('5');
   const [rankRewardTitle, setRankRewardTitle] = useState('');
   const [rankBonusInr, setRankBonusInr] = useState('5000');
+  const [rankActive, setRankActive] = useState(true);
   const [rankSaving, setRankSaving] = useState(false);
+  const [rankError, setRankError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLevelDrafts(mlmLevels);
-  }, [mlmLevels]);
+    if (!levelsDirty) {
+      setLevelDrafts(mlmLevels);
+    }
+  }, [mlmLevels, levelsDirty]);
 
   useEffect(() => {
+    if (cfgDirty) return;
     setDirectPct(String(systemConfig.directRatePct));
     setCashbackPct(String(systemConfig.clinicCashbackPct));
     setMinPayout(String(systemConfig.minPayoutAmount));
@@ -161,7 +171,7 @@ export const MobileAdminApp: React.FC = () => {
     if (systemConfig.companyAccountNumber !== undefined) setCompanyAccountNumber(systemConfig.companyAccountNumber);
     if (systemConfig.companyIfsc !== undefined) setCompanyIfsc(systemConfig.companyIfsc);
     if (systemConfig.depositQrUrl !== undefined) setDepositQrUrl(systemConfig.depositQrUrl);
-  }, [systemConfig]);
+  }, [systemConfig, cfgDirty]);
 
   const maxVal = useMemo(() => {
     let m = 100000;
@@ -219,22 +229,37 @@ export const MobileAdminApp: React.FC = () => {
     }
   };
 
+  const handleSaveSystemConfig = async (overrideQrUrl?: string) => {
+    if (!isAdmin) return;
+    setCfgSaving(true);
+    setCfgError(null);
+    try {
+      await adminUpdateSystemConfig({
+        directRatePct: Number(directPct),
+        clinicCashbackPct: Number(cashbackPct),
+        minPayoutAmount: Number(minPayout),
+        minDepositAmount: Math.max(50, Number(minDeposit) || 100),
+        idActivationFeeInr: Math.max(100, Math.round(Number(idActivationFee) || 1500)),
+        companyUpiId: companyUpiId.trim(),
+        companyBankName: companyBankName.trim(),
+        companyAccountName: companyAccountName.trim(),
+        companyAccountNumber: companyAccountNumber.trim(),
+        companyIfsc: companyIfsc.trim().toUpperCase(),
+        depositQrUrl: (overrideQrUrl !== undefined ? overrideQrUrl : depositQrUrl).trim(),
+      });
+      setCfgDirty(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save system settings.';
+      setCfgError(msg);
+      showToast(msg);
+    } finally {
+      setCfgSaving(false);
+    }
+  };
+
   const handleUpdateDepositQr = async (nextQrUrl: string) => {
     setDepositQrUrl(nextQrUrl);
-    if (!isAdmin) return;
-    await adminUpdateSystemConfig({
-      directRatePct: Number(directPct),
-      clinicCashbackPct: Number(cashbackPct),
-      minPayoutAmount: Number(minPayout),
-      minDepositAmount: Math.max(50, Number(minDeposit) || 100),
-      idActivationFeeInr: Math.max(100, Math.round(Number(idActivationFee) || 1500)),
-      companyUpiId: companyUpiId.trim(),
-      companyBankName: companyBankName.trim(),
-      companyAccountName: companyAccountName.trim(),
-      companyAccountNumber: companyAccountNumber.trim(),
-      companyIfsc: companyIfsc.trim().toUpperCase(),
-      depositQrUrl: nextQrUrl.trim(),
-    });
+    await handleSaveSystemConfig(nextQrUrl);
   };
 
   const handleSaveSlide = async (e: React.FormEvent) => {
@@ -303,6 +328,7 @@ export const MobileAdminApp: React.FC = () => {
     e.preventDefault();
     if (!rankName.trim() || !rankRewardTitle.trim()) return;
     setRankSaving(true);
+    setRankError(null);
     try {
       const id = editingRankId || `rank-${Date.now()}`;
       await adminUpsertRankReward({
@@ -314,11 +340,17 @@ export const MobileAdminApp: React.FC = () => {
         rewardTitle: rankRewardTitle.trim(),
         rewardTitleHi: rankRewardTitle.trim(),
         rewardBonusInr: Math.max(0, Number(rankBonusInr) || 0),
-        active: true,
+        active: rankActive,
       });
       setEditingRankId(null);
+      setRankOrder(String(rankRewards.length + 1));
       setRankName('');
       setRankRewardTitle('');
+      setRankActive(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save rank reward.';
+      setRankError(msg);
+      showToast(msg);
     } finally {
       setRankSaving(false);
     }
@@ -588,25 +620,13 @@ export const MobileAdminApp: React.FC = () => {
 
             <button
               type="button"
-              disabled={!isAdmin}
-              onClick={() =>
-                adminUpdateSystemConfig({
-                  directRatePct: Number(directPct),
-                  clinicCashbackPct: Number(cashbackPct),
-                  minPayoutAmount: Number(minPayout),
-                  minDepositAmount: Math.max(50, Number(minDeposit) || 100),
-                  idActivationFeeInr: Math.max(100, Math.round(Number(idActivationFee) || 1500)),
-                  companyUpiId: companyUpiId.trim(),
-                  companyBankName: companyBankName.trim(),
-                  companyAccountName: companyAccountName.trim(),
-                  companyAccountNumber: companyAccountNumber.trim(),
-                  companyIfsc: companyIfsc.trim().toUpperCase(),
-                  depositQrUrl: depositQrUrl.trim(),
-                })
-              }
+              disabled={!isAdmin || cfgSaving}
+              onClick={() => {
+                void handleSaveSystemConfig();
+              }}
               className="h-10 w-full rounded-2xl bg-[#0B311A] text-xs font-semibold text-white disabled:opacity-50"
             >
-              Save QR &amp; UPI Details
+              {cfgSaving ? 'Saving...' : cfgDirty ? 'Save QR & UPI Details *' : 'Save QR & UPI Details'}
             </button>
           </div>
           )}
@@ -1291,13 +1311,40 @@ export const MobileAdminApp: React.FC = () => {
         <div className="space-y-4">
           <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
             <h3 className="text-sm font-bold text-[#0F2417]">Global MLM &amp; Company Deposit Account</h3>
+            {cfgDirty && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                <span>Unsaved changes — tap Save below.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCfgDirty(false);
+                    setCfgError(null);
+                  }}
+                  className="font-bold underline"
+                >
+                  Discard
+                </button>
+              </div>
+            )}
+            {cfgError && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
+                Save failed: {cfgError}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[10px] text-[#43594A]">Direct %</label>
                 <input
                   type="number"
+                  step="any"
+                  min="0"
+                  max="40"
                   value={directPct}
-                  onChange={(e) => setDirectPct(e.target.value)}
+                  onChange={(e) => {
+                    setCfgDirty(true);
+                    setCfgError(null);
+                    setDirectPct(e.target.value);
+                  }}
                   className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 font-mono text-sm"
                 />
               </div>
@@ -1305,8 +1352,15 @@ export const MobileAdminApp: React.FC = () => {
                 <label className="block text-[10px] text-[#43594A]">Cashback %</label>
                 <input
                   type="number"
+                  step="any"
+                  min="0"
+                  max="25"
                   value={cashbackPct}
-                  onChange={(e) => setCashbackPct(e.target.value)}
+                  onChange={(e) => {
+                    setCfgDirty(true);
+                    setCfgError(null);
+                    setCashbackPct(e.target.value);
+                  }}
                   className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 font-mono text-sm"
                 />
               </div>
@@ -1315,7 +1369,11 @@ export const MobileAdminApp: React.FC = () => {
                 <input
                   type="number"
                   value={minPayout}
-                  onChange={(e) => setMinPayout(e.target.value)}
+                  onChange={(e) => {
+                    setCfgDirty(true);
+                    setCfgError(null);
+                    setMinPayout(e.target.value);
+                  }}
                   className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 font-mono text-sm"
                 />
               </div>
@@ -1324,7 +1382,11 @@ export const MobileAdminApp: React.FC = () => {
                 <input
                   type="number"
                   value={minDeposit}
-                  onChange={(e) => setMinDeposit(e.target.value)}
+                  onChange={(e) => {
+                    setCfgDirty(true);
+                    setCfgError(null);
+                    setMinDeposit(e.target.value);
+                  }}
                   className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 font-mono text-sm"
                 />
               </div>
@@ -1337,18 +1399,29 @@ export const MobileAdminApp: React.FC = () => {
                   min="100"
                   max="500000"
                   value={idActivationFee}
-                  onChange={(e) => setIdActivationFee(e.target.value)}
+                  onChange={(e) => {
+                    setCfgDirty(true);
+                    setCfgError(null);
+                    setIdActivationFee(e.target.value);
+                  }}
                   className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-2.5 font-mono text-sm"
                 />
               </div>
             </div>
+            <p className="text-[10.5px] text-[#43594A]">
+              Direct % auto-syncs with Level 1 Rate (%) in the 10-Level chart below.
+            </p>
 
             <div className="space-y-2 border-t border-[#DCE6D6] pt-2">
               <p className="text-[11px] font-bold text-[#14532D]">Company UPI / Bank (Shown on Deposit Screen)</p>
               <input
                 type="text"
                 value={companyUpiId}
-                onChange={(e) => setCompanyUpiId(e.target.value)}
+                onChange={(e) => {
+                  setCfgDirty(true);
+                  setCfgError(null);
+                  setCompanyUpiId(e.target.value);
+                }}
                 placeholder="Company UPI ID"
                 className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
               />
@@ -1356,14 +1429,22 @@ export const MobileAdminApp: React.FC = () => {
                 <input
                   type="text"
                   value={companyBankName}
-                  onChange={(e) => setCompanyBankName(e.target.value)}
+                  onChange={(e) => {
+                    setCfgDirty(true);
+                    setCfgError(null);
+                    setCompanyBankName(e.target.value);
+                  }}
                   placeholder="Bank Name"
                   className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
                 />
                 <input
                   type="text"
                   value={companyAccountName}
-                  onChange={(e) => setCompanyAccountName(e.target.value)}
+                  onChange={(e) => {
+                    setCfgDirty(true);
+                    setCfgError(null);
+                    setCompanyAccountName(e.target.value);
+                  }}
                   placeholder="Account Holder"
                   className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
                 />
@@ -1372,14 +1453,22 @@ export const MobileAdminApp: React.FC = () => {
                 <input
                   type="text"
                   value={companyAccountNumber}
-                  onChange={(e) => setCompanyAccountNumber(e.target.value)}
+                  onChange={(e) => {
+                    setCfgDirty(true);
+                    setCfgError(null);
+                    setCompanyAccountNumber(e.target.value);
+                  }}
                   placeholder="Account No."
                   className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
                 />
                 <input
                   type="text"
                   value={companyIfsc}
-                  onChange={(e) => setCompanyIfsc(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    setCfgDirty(true);
+                    setCfgError(null);
+                    setCompanyIfsc(e.target.value.toUpperCase());
+                  }}
                   placeholder="IFSC Code"
                   className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs uppercase"
                 />
@@ -1416,25 +1505,17 @@ export const MobileAdminApp: React.FC = () => {
 
             <button
               type="button"
-              disabled={!isAdmin}
-              onClick={() =>
-                adminUpdateSystemConfig({
-                  directRatePct: Number(directPct),
-                  clinicCashbackPct: Number(cashbackPct),
-                  minPayoutAmount: Number(minPayout),
-                  minDepositAmount: Math.max(50, Number(minDeposit) || 100),
-                  idActivationFeeInr: Math.max(100, Math.round(Number(idActivationFee) || 1500)),
-                  companyUpiId: companyUpiId.trim(),
-                  companyBankName: companyBankName.trim(),
-                  companyAccountName: companyAccountName.trim(),
-                  companyAccountNumber: companyAccountNumber.trim(),
-                  companyIfsc: companyIfsc.trim().toUpperCase(),
-                  depositQrUrl: depositQrUrl.trim(),
-                })
-              }
-              className="h-11 w-full rounded-2xl bg-[#0B311A] text-xs font-semibold text-white"
+              disabled={!isAdmin || cfgSaving}
+              onClick={() => {
+                void handleSaveSystemConfig();
+              }}
+              className="h-11 w-full rounded-2xl bg-[#0B311A] text-xs font-semibold text-white disabled:opacity-50"
             >
-              Save MLM &amp; Deposit Account Settings
+              {cfgSaving
+                ? 'Saving...'
+                : cfgDirty
+                  ? 'Save MLM & Deposit Account Settings *'
+                  : 'Save MLM & Deposit Account Settings'}
             </button>
           </div>
 
@@ -1459,18 +1540,48 @@ export const MobileAdminApp: React.FC = () => {
                   disabled={!isAdmin || levelsSaving}
                   onClick={async () => {
                     setLevelsSaving(true);
+                    setLevelsError(null);
                     try {
                       await adminSaveMlmLevels(levelDrafts);
+                      setLevelsDirty(false);
+                    } catch (err) {
+                      const msg =
+                        err instanceof Error ? err.message : 'Unable to save 10-level settings.';
+                      setLevelsError(msg);
+                      showToast(msg);
                     } finally {
                       setLevelsSaving(false);
                     }
                   }}
-                  className="h-9 rounded-xl bg-[#14532D] px-3 text-xs font-bold text-white"
+                  className="h-9 rounded-xl bg-[#14532D] px-3 text-xs font-bold text-white disabled:opacity-50"
                 >
-                  {levelsSaving ? 'Saving...' : 'Save Levels'}
+                  {levelsSaving ? 'Saving...' : levelsDirty ? 'Save Levels *' : 'Save Levels'}
                 </button>
               </div>
             </div>
+
+            {levelsDirty && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                <span>Unsaved changes — tap Save Levels to persist.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLevelDrafts(mlmLevels);
+                    setLevelsDirty(false);
+                    setLevelsError(null);
+                  }}
+                  className="font-semibold underline"
+                >
+                  Reset
+                </button>
+              </div>
+            )}
+
+            {levelsError && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
+                Save failed: {levelsError}
+              </div>
+            )}
 
             {/* Mobile Direct -> Level Open Rule Builder */}
             <div className="rounded-2xl border border-[#C7D7C0] bg-[#EDF4E8] p-3 space-y-2.5">
@@ -1521,15 +1632,17 @@ export const MobileAdminApp: React.FC = () => {
                 <button
                   type="button"
                   disabled={!isAdmin}
-                  onClick={() =>
+                  onClick={() => {
+                    setLevelsDirty(true);
+                    setLevelsError(null);
                     setLevelDrafts((prev) =>
                       applyDirectUnlockRule(prev, {
                         freeBaseLevels: Number(ruleFreeBase) || 0,
                         directsPerStep: Math.max(1, Number(ruleDirectsStep) || 1),
                         levelsPerStep: Math.max(1, Number(ruleLevelsStep) || 1),
                       }),
-                    )
-                  }
+                    );
+                  }}
                   className="h-8 rounded-lg bg-[#14532D] px-3 text-[11px] font-semibold text-white"
                 >
                   Apply Rule
@@ -1538,6 +1651,8 @@ export const MobileAdminApp: React.FC = () => {
                   type="button"
                   disabled={!isAdmin}
                   onClick={() => {
+                    setLevelsDirty(true);
+                    setLevelsError(null);
                     setRuleFreeBase('1');
                     setRuleDirectsStep('1');
                     setRuleLevelsStep('2');
@@ -1557,6 +1672,8 @@ export const MobileAdminApp: React.FC = () => {
                   type="button"
                   disabled={!isAdmin}
                   onClick={() => {
+                    setLevelsDirty(true);
+                    setLevelsError(null);
                     setRuleFreeBase('10');
                     setLevelDrafts((prev) =>
                       applyDirectUnlockRule(prev, {
@@ -1581,11 +1698,13 @@ export const MobileAdminApp: React.FC = () => {
                     <input
                       type="text"
                       value={lvl.tierLabel}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        setLevelsDirty(true);
+                        setLevelsError(null);
                         setLevelDrafts((prev) =>
                           prev.map((x) => (x.level === lvl.level ? { ...x, tierLabel: e.target.value } : x)),
-                        )
-                      }
+                        );
+                      }}
                       className="mt-0.5 h-9 w-full rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-2 text-[11px]"
                     />
                   </div>
@@ -1593,17 +1712,22 @@ export const MobileAdminApp: React.FC = () => {
                     <label className="block text-[10px] text-[#43594A]">Rate %</label>
                     <input
                       type="number"
-                      step="0.25"
-                      value={lvl.commissionRatePct}
-                      onChange={(e) =>
+                      step="any"
+                      min="0"
+                      max="50"
+                      value={Number.isNaN(lvl.commissionRatePct) ? '' : lvl.commissionRatePct}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setLevelsDirty(true);
+                        setLevelsError(null);
                         setLevelDrafts((prev) =>
                           prev.map((x) =>
                             x.level === lvl.level
-                              ? { ...x, commissionRatePct: Number(e.target.value) }
+                              ? { ...x, commissionRatePct: raw === '' ? 0 : Number(raw) }
                               : x,
                           ),
-                        )
-                      }
+                        );
+                      }}
                       className="mt-0.5 h-9 w-full rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-1.5 font-mono text-xs tabular-nums"
                     />
                   </div>
@@ -1617,6 +1741,8 @@ export const MobileAdminApp: React.FC = () => {
                       onChange={(e) => {
                         const cleanReq = Math.max(0, Math.min(1000, Math.round(Number(e.target.value) || 0)));
                         const formatted = formatUnlockRequirementText(cleanReq);
+                        setLevelsDirty(true);
+                        setLevelsError(null);
                         setLevelDrafts((prev) =>
                           prev.map((x) =>
                             x.level === lvl.level
@@ -1636,6 +1762,33 @@ export const MobileAdminApp: React.FC = () => {
                 </div>
               ))}
             </div>
+
+            <button
+              type="button"
+              disabled={!isAdmin || levelsSaving}
+              onClick={async () => {
+                setLevelsSaving(true);
+                setLevelsError(null);
+                try {
+                  await adminSaveMlmLevels(levelDrafts);
+                  setLevelsDirty(false);
+                } catch (err) {
+                  const msg =
+                    err instanceof Error ? err.message : 'Unable to save 10-level settings.';
+                  setLevelsError(msg);
+                  showToast(msg);
+                } finally {
+                  setLevelsSaving(false);
+                }
+              }}
+              className="h-10 w-full rounded-xl bg-[#14532D] text-xs font-bold text-white disabled:opacity-50"
+            >
+              {levelsSaving
+                ? 'Saving 10 Levels...'
+                : levelsDirty
+                  ? 'Save All 10 Levels *'
+                  : 'Save All 10 Levels'}
+            </button>
           </div>
 
           <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 flex items-center justify-between gap-2">
@@ -1668,8 +1821,11 @@ export const MobileAdminApp: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setEditingRankId(null);
+                    setRankOrder(String(rankRewards.length + 1));
                     setRankName('');
                     setRankRewardTitle('');
+                    setRankActive(true);
+                    setRankError(null);
                   }}
                   className="text-xs font-semibold text-[#14532D]"
                 >
@@ -1678,9 +1834,16 @@ export const MobileAdminApp: React.FC = () => {
               )}
             </div>
 
+            {rankError && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
+                {rankError}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="number"
+                min="1"
                 value={rankOrder}
                 onChange={(e) => setRankOrder(e.target.value)}
                 placeholder="Order"
@@ -1696,14 +1859,26 @@ export const MobileAdminApp: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-[10px] text-[#43594A]">Team Sales Target ₹</label>
+                <label className="block text-[10px] text-[#43594A]">Team Sales ₹</label>
                 <input
                   type="number"
+                  min="0"
                   value={rankTeamSales}
                   onChange={(e) => setRankTeamSales(e.target.value)}
-                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
+                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 font-mono text-xs"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-[#43594A]">Min Directs</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={rankDirectRefs}
+                  onChange={(e) => setRankDirectRefs(e.target.value)}
+                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 font-mono text-xs"
                   required
                 />
               </div>
@@ -1711,9 +1886,10 @@ export const MobileAdminApp: React.FC = () => {
                 <label className="block text-[10px] text-[#43594A]">Cash Bonus ₹</label>
                 <input
                   type="number"
+                  min="0"
                   value={rankBonusInr}
                   onChange={(e) => setRankBonusInr(e.target.value)}
-                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
+                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 font-mono text-xs"
                   required
                 />
               </div>
@@ -1728,10 +1904,20 @@ export const MobileAdminApp: React.FC = () => {
               required
             />
 
+            <label className="flex items-center gap-2 text-xs font-medium text-[#0F2417]">
+              <input
+                type="checkbox"
+                checked={rankActive}
+                onChange={(e) => setRankActive(e.target.checked)}
+                className="h-4 w-4 rounded border-[#C7D7C0] text-[#14532D]"
+              />
+              Visible in public MLM Plan
+            </label>
+
             <button
               type="submit"
               disabled={!isAdmin || rankSaving}
-              className="h-11 w-full rounded-2xl bg-[#14532D] text-xs font-bold text-white"
+              className="h-11 w-full rounded-2xl bg-[#14532D] text-xs font-bold text-white disabled:opacity-50"
             >
               {rankSaving ? 'Saving...' : editingRankId ? 'Update Rank Reward' : 'Save Rank Reward'}
             </button>
@@ -1743,8 +1929,16 @@ export const MobileAdminApp: React.FC = () => {
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-[#14532D]">
                     #{rk.order} · {rk.rankName} ({formatINR(rk.minTeamSales)})
+                    {!rk.active && (
+                      <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800">
+                        Hidden
+                      </span>
+                    )}
                   </p>
                   <p className="truncate text-[11px] text-[#0F2417]">{rk.rewardTitle}</p>
+                  <p className="font-mono text-[10px] text-[#43594A]">
+                    Directs: {rk.minDirectReferrals} · Bonus: {formatINR(rk.rewardBonusInr)}
+                  </p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
@@ -1757,6 +1951,8 @@ export const MobileAdminApp: React.FC = () => {
                       setRankDirectRefs(String(rk.minDirectReferrals));
                       setRankRewardTitle(rk.rewardTitle);
                       setRankBonusInr(String(rk.rewardBonusInr));
+                      setRankActive(rk.active);
+                      setRankError(null);
                     }}
                     aria-label="Edit rank"
                     className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#C7D7C0] bg-[#FCFDFA]"
@@ -1766,7 +1962,16 @@ export const MobileAdminApp: React.FC = () => {
                   <button
                     type="button"
                     disabled={!isAdmin || rankRewards.length <= 1}
-                    onClick={() => adminDeleteRankReward(rk.id)}
+                    onClick={async () => {
+                      setRankError(null);
+                      try {
+                        await adminDeleteRankReward(rk.id);
+                      } catch (err) {
+                        const msg = err instanceof Error ? err.message : 'Unable to delete rank reward.';
+                        setRankError(msg);
+                        showToast(msg);
+                      }
+                    }}
                     aria-label="Delete rank"
                     className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 disabled:opacity-40"
                   >

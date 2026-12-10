@@ -395,6 +395,7 @@ async function startServer() {
   // Public bootstrap data (catalog, hero slides, MLM chart, ranks, franchise slots & config)
   app.get('/api/public/bootstrap', async (_req: Request, res: Response) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       await ensureSeedData();
       const [
         catalogRows,
@@ -3062,16 +3063,26 @@ async function startServer() {
         res.status(403).json({ error: 'Unlocked Super Admin session required.' });
         return;
       }
-      const levels = (req.body as { levels?: Array<Record<string, unknown>> }).levels || [];
-      await db.transaction(async (tx) => {
+      const body = req.body as { levels?: Array<Record<string, unknown>> };
+      const levels = Array.isArray(body.levels) ? body.levels : [];
+      if (levels.length === 0) {
+        res.status(400).json({ error: 'No MLM levels payload provided.' });
+        return;
+      }
+
+      const savedRows = await db.transaction(async (tx) => {
         for (const lvl of levels) {
           const levelNum = Math.round(Number(lvl.level));
           if (!Number.isFinite(levelNum) || levelNum < 1 || levelNum > 20) continue;
-          const id = typeof lvl.id === 'string' && lvl.id ? lvl.id : `level-${levelNum}`;
-          const requiredDirects = Math.max(
-            0,
-            Math.min(1000, Math.round(Number(lvl.requiredDirects ?? 0))),
-          );
+          const id = typeof lvl.id === 'string' && lvl.id.trim() ? lvl.id.trim() : `level-${levelNum}`;
+          const parsedDirects = Number(lvl.requiredDirects ?? 0);
+          const requiredDirects = Number.isFinite(parsedDirects)
+            ? Math.max(0, Math.min(1000, Math.round(parsedDirects)))
+            : 0;
+          const parsedRate = Number(lvl.commissionRatePct ?? 0);
+          const commissionRatePct = Number.isFinite(parsedRate)
+            ? Math.max(0, Math.min(50, Math.round(parsedRate * 1000) / 1000))
+            : 0;
           const defaultReqText =
             requiredDirects === 0
               ? '0 Directs Required (Open)'
@@ -3080,12 +3091,11 @@ async function startServer() {
             requiredDirects === 0
               ? '0 डायरेक्ट जरूरी (तुरंत खुला)'
               : `${requiredDirects} डायरेक्ट रेफरल`;
-          const values = {
-            id,
-            level: levelNum,
+
+          const updateFields = {
             tierLabel: String(lvl.tierLabel || `Level ${levelNum}`).slice(0, 120),
             tierLabelHi: String(lvl.tierLabelHi || lvl.tierLabel || `Level ${levelNum}`).slice(0, 120),
-            commissionRatePct: Math.max(0, Math.min(50, Number(lvl.commissionRatePct || 0))),
+            commissionRatePct,
             requiredDirects,
             unlockRequirement: String(lvl.unlockRequirement || defaultReqText).slice(0, 200),
             unlockRequirementHi: String(
@@ -3093,10 +3103,76 @@ async function startServer() {
             ).slice(0, 200),
             updatedAt: new Date(),
           };
-          await tx.insert(mlmLevels).values(values).onConflictDoUpdate({ target: mlmLevels.id, set: values });
+
+          const updated = await tx
+            .update(mlmLevels)
+            .set(updateFields)
+            .where(eq(mlmLevels.level, levelNum))
+            .returning({ id: mlmLevels.id });
+
+          if (updated.length === 0) {
+            await tx
+              .insert(mlmLevels)
+              .values({
+                id,
+                level: levelNum,
+                ...updateFields,
+              })
+              .onConflictDoUpdate({
+                target: mlmLevels.level,
+                set: updateFields,
+              });
+          }
         }
+
+        const savedList = await tx
+          .select()
+          .from(mlmLevels)
+          .where(gte(mlmLevels.level, 1))
+          .orderBy(asc(mlmLevels.level))
+          .limit(20);
+
+        const level1Row = savedList.find((row) => row.level === 1);
+        let syncedConfig: typeof systemConfig.$inferSelect | null = null;
+        if (level1Row) {
+          const [existingCfg] = await tx
+            .select()
+            .from(systemConfig)
+            .where(eq(systemConfig.id, 'default'))
+            .limit(1);
+          if (existingCfg) {
+            const [updatedCfg] = await tx
+              .update(systemConfig)
+              .set({
+                directRatePct: level1Row.commissionRatePct,
+                updatedBy: req.user!.uid,
+                updatedAt: new Date(),
+              })
+              .where(eq(systemConfig.id, 'default'))
+              .returning();
+            syncedConfig = updatedCfg || null;
+          } else {
+            const [insertedCfg] = await tx
+              .insert(systemConfig)
+              .values({
+                id: 'default',
+                directRatePct: level1Row.commissionRatePct,
+                updatedBy: req.user!.uid,
+                updatedAt: new Date(),
+              })
+              .returning();
+            syncedConfig = insertedCfg || null;
+          }
+        }
+
+        return { savedRows: savedList, syncedConfig };
       });
-      res.json({ ok: true });
+
+      res.json({
+        ok: true,
+        mlmLevels: savedRows.savedRows,
+        ...(savedRows.syncedConfig ? { systemConfig: savedRows.syncedConfig } : {}),
+      });
     } catch (err) {
       console.error('Save MLM levels failed:', err);
       res.status(500).json({ error: 'Unable to save MLM commission rates.' });
@@ -3129,7 +3205,13 @@ async function startServer() {
         updatedAt: new Date(),
       };
       await db.insert(rankRewards).values(values).onConflictDoUpdate({ target: rankRewards.id, set: values });
-      res.json({ ok: true });
+      const savedRanks = await db
+        .select()
+        .from(rankRewards)
+        .where(gte(rankRewards.order, 1))
+        .orderBy(asc(rankRewards.order))
+        .limit(20);
+      res.json({ ok: true, rankRewards: savedRanks });
     } catch (err) {
       console.error('Save rank reward failed:', err);
       res.status(500).json({ error: 'Unable to save rank reward.' });
@@ -3144,7 +3226,13 @@ async function startServer() {
         return;
       }
       await db.delete(rankRewards).where(eq(rankRewards.id, String(req.params.id || '').slice(0, 80)));
-      res.json({ ok: true });
+      const savedRanks = await db
+        .select()
+        .from(rankRewards)
+        .where(gte(rankRewards.order, 1))
+        .orderBy(asc(rankRewards.order))
+        .limit(20);
+      res.json({ ok: true, rankRewards: savedRanks });
     } catch (err) {
       console.error('Delete rank reward failed:', err);
       res.status(500).json({ error: 'Unable to delete rank reward.' });
@@ -3233,29 +3321,48 @@ async function startServer() {
         return;
       }
       const incoming = ((req.body as { levels?: Array<Record<string, unknown>> }).levels || []).slice(0, 5);
-      await db.transaction(async (tx) => {
+      const savedFranchiseLevels = await db.transaction(async (tx) => {
         await tx.delete(franchiseLevels).where(gt(franchiseLevels.level, 5));
         for (const lvl of incoming) {
           const levelNum = Math.round(Number(lvl.level));
-          if (levelNum < 1 || levelNum > 5) continue;
+          if (!Number.isFinite(levelNum) || levelNum < 1 || levelNum > 5) continue;
           const id = `fr-level-${levelNum}`;
-          const values = {
-            id,
-            level: levelNum,
+          const parsedRate = Number(lvl.commissionRatePct ?? 0);
+          const commissionRatePct = Number.isFinite(parsedRate)
+            ? Math.max(0, Math.min(50, Math.round(parsedRate * 1000) / 1000))
+            : 0;
+          const updateFields = {
             tierLabel: String(lvl.tierLabel || `Level ${levelNum}`).slice(0, 120),
             tierLabelHi: String(lvl.tierLabelHi || lvl.tierLabel || `Level ${levelNum}`).slice(0, 120),
-            commissionRatePct: Math.max(0, Math.min(50, Math.round(Number(lvl.commissionRatePct || 0) * 100) / 100)),
+            commissionRatePct,
             benefitSummary: String(lvl.benefitSummary || '').slice(0, 200),
             benefitSummaryHi: String(lvl.benefitSummaryHi || lvl.benefitSummary || '').slice(0, 200),
             updatedAt: new Date(),
           };
-          await tx
-            .insert(franchiseLevels)
-            .values(values)
-            .onConflictDoUpdate({ target: franchiseLevels.id, set: values });
+          const updated = await tx
+            .update(franchiseLevels)
+            .set(updateFields)
+            .where(eq(franchiseLevels.level, levelNum))
+            .returning({ id: franchiseLevels.id });
+          if (updated.length === 0) {
+            await tx
+              .insert(franchiseLevels)
+              .values({
+                id,
+                level: levelNum,
+                ...updateFields,
+              })
+              .onConflictDoUpdate({ target: franchiseLevels.level, set: updateFields });
+          }
         }
+        return tx
+          .select()
+          .from(franchiseLevels)
+          .where(and(gte(franchiseLevels.level, 1), lte(franchiseLevels.level, 5)))
+          .orderBy(asc(franchiseLevels.level))
+          .limit(5);
       });
-      res.json({ ok: true });
+      res.json({ ok: true, franchiseLevels: savedFranchiseLevels });
     } catch (err) {
       console.error('Save franchise levels failed:', err);
       res.status(500).json({ error: 'Unable to save franchise commission tiers.' });
@@ -4166,28 +4273,121 @@ async function startServer() {
         return;
       }
       const cfg = req.body as Record<string, unknown>;
-      const values = {
-        id: 'default',
-        directRatePct: Math.max(0, Math.min(50, Number(cfg.directRatePct ?? 12))),
-        clinicCashbackPct: Math.max(0, Math.min(50, Number(cfg.clinicCashbackPct ?? 5))),
-        minPayoutAmount: Math.max(50, Math.round(Number(cfg.minPayoutAmount ?? 500))),
-        minDepositAmount: Math.max(10, Math.round(Number(cfg.minDepositAmount ?? 100))),
-        companyUpiId: String(cfg.companyUpiId || 'sandhyaherbs@sbi').slice(0, 120),
-        companyBankName: String(cfg.companyBankName || 'State Bank of India').slice(0, 120),
-        companyAccountName: String(cfg.companyAccountName || 'Sandhya Herbs Wellness Centre').slice(0, 140),
-        companyAccountNumber: String(cfg.companyAccountNumber || '').slice(0, 40),
-        companyIfsc: String(cfg.companyIfsc || '').toUpperCase().slice(0, 24),
-        depositQrUrl: sanitizeSafeMediaUrl(cfg.depositQrUrl, 150000) || '',
-        idActivationFeeInr: Math.max(100, Math.min(500000, Math.round(Number(cfg.idActivationFeeInr ?? 1500)))),
-        franchisePackageFeeInr: Math.max(10000, Math.round(Number(cfg.franchisePackageFeeInr ?? 500000))),
-        franchiseOutlookImageUrl:
-          sanitizeSafeMediaUrl(cfg.franchiseOutlookImageUrl, 500) ||
-          '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png',
-        updatedBy: req.user!.uid,
-        updatedAt: new Date(),
-      };
-      await db.insert(systemConfig).values(values).onConflictDoUpdate({ target: systemConfig.id, set: values });
-      res.json({ ok: true });
+      const result = await db.transaction(async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(systemConfig)
+          .where(eq(systemConfig.id, 'default'))
+          .limit(1);
+
+        const parsedDirect = Number(cfg.directRatePct ?? existing?.directRatePct ?? 12);
+        const directRatePct = Number.isFinite(parsedDirect)
+          ? Math.max(0, Math.min(50, Math.round(parsedDirect * 1000) / 1000))
+          : (existing?.directRatePct ?? 12);
+
+        const parsedCashback = Number(cfg.clinicCashbackPct ?? existing?.clinicCashbackPct ?? 5);
+        const clinicCashbackPct = Number.isFinite(parsedCashback)
+          ? Math.max(0, Math.min(50, Math.round(parsedCashback * 1000) / 1000))
+          : (existing?.clinicCashbackPct ?? 5);
+
+        const parsedMinPayout = Number(cfg.minPayoutAmount ?? existing?.minPayoutAmount ?? 500);
+        const minPayoutAmount = Number.isFinite(parsedMinPayout)
+          ? Math.max(50, Math.round(parsedMinPayout))
+          : (existing?.minPayoutAmount ?? 500);
+
+        const parsedMinDeposit = Number(cfg.minDepositAmount ?? existing?.minDepositAmount ?? 100);
+        const minDepositAmount = Number.isFinite(parsedMinDeposit)
+          ? Math.max(10, Math.round(parsedMinDeposit))
+          : (existing?.minDepositAmount ?? 100);
+
+        const parsedActivationFee = Number(cfg.idActivationFeeInr ?? existing?.idActivationFeeInr ?? 1500);
+        const idActivationFeeInr = Number.isFinite(parsedActivationFee)
+          ? Math.max(100, Math.min(500000, Math.round(parsedActivationFee)))
+          : (existing?.idActivationFeeInr ?? 1500);
+
+        const parsedFranchiseFee = Number(
+          cfg.franchisePackageFeeInr ?? existing?.franchisePackageFeeInr ?? 500000,
+        );
+        const franchisePackageFeeInr = Number.isFinite(parsedFranchiseFee)
+          ? Math.max(10000, Math.min(50000000, Math.round(parsedFranchiseFee)))
+          : (existing?.franchisePackageFeeInr ?? 500000);
+
+        const nextOutlookUrl =
+          cfg.franchiseOutlookImageUrl !== undefined
+            ? sanitizeSafeMediaUrl(cfg.franchiseOutlookImageUrl, 150000) ||
+              existing?.franchiseOutlookImageUrl ||
+              '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png'
+            : existing?.franchiseOutlookImageUrl ||
+              '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png';
+
+        const nextDepositQrUrl =
+          cfg.depositQrUrl !== undefined
+            ? sanitizeSafeMediaUrl(cfg.depositQrUrl, 150000) || ''
+            : existing?.depositQrUrl || '';
+
+        const values = {
+          id: 'default',
+          directRatePct,
+          clinicCashbackPct,
+          minPayoutAmount,
+          minDepositAmount,
+          companyUpiId: String(
+            cfg.companyUpiId !== undefined ? cfg.companyUpiId : (existing?.companyUpiId ?? 'sandhyaherbs@sbi'),
+          ).slice(0, 120),
+          companyBankName: String(
+            cfg.companyBankName !== undefined
+              ? cfg.companyBankName
+              : (existing?.companyBankName ?? 'State Bank of India'),
+          ).slice(0, 120),
+          companyAccountName: String(
+            cfg.companyAccountName !== undefined
+              ? cfg.companyAccountName
+              : (existing?.companyAccountName ?? 'Sandhya Herbs Wellness Centre'),
+          ).slice(0, 140),
+          companyAccountNumber: String(
+            cfg.companyAccountNumber !== undefined
+              ? cfg.companyAccountNumber
+              : (existing?.companyAccountNumber ?? ''),
+          ).slice(0, 40),
+          companyIfsc: String(
+            cfg.companyIfsc !== undefined ? cfg.companyIfsc : (existing?.companyIfsc ?? ''),
+          )
+            .toUpperCase()
+            .slice(0, 24),
+          depositQrUrl: nextDepositQrUrl,
+          idActivationFeeInr,
+          franchisePackageFeeInr,
+          franchiseOutlookImageUrl: nextOutlookUrl,
+          updatedBy: req.user!.uid,
+          updatedAt: new Date(),
+        };
+
+        const [savedCfg] = await tx
+          .insert(systemConfig)
+          .values(values)
+          .onConflictDoUpdate({ target: systemConfig.id, set: values })
+          .returning();
+
+        // Sync Level 1 rate in mlm_levels with Sponsor/Direct Rate (%)
+        await tx
+          .update(mlmLevels)
+          .set({ commissionRatePct: directRatePct, updatedAt: new Date() })
+          .where(eq(mlmLevels.level, 1));
+
+        const updatedLevels = await tx
+          .select()
+          .from(mlmLevels)
+          .where(gte(mlmLevels.level, 1))
+          .orderBy(asc(mlmLevels.level))
+          .limit(20);
+
+        return { savedCfg, updatedLevels };
+      });
+      res.json({
+        ok: true,
+        systemConfig: result.savedCfg,
+        mlmLevels: result.updatedLevels,
+      });
     } catch (err) {
       console.error('Update system config failed:', err);
       res.status(500).json({ error: 'Unable to save system configuration.' });

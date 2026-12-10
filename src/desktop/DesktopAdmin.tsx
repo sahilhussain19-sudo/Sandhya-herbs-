@@ -127,7 +127,9 @@ export const DesktopAdmin: React.FC = () => {
   );
   const [companyIfsc, setCompanyIfsc] = useState(systemConfig.companyIfsc || 'SBIN0004128');
   const [depositQrUrl, setDepositQrUrl] = useState(systemConfig.depositQrUrl || '');
+  const [cfgDirty, setCfgDirty] = useState(false);
   const [cfgSaving, setCfgSaving] = useState(false);
+  const [cfgError, setCfgError] = useState<string | null>(null);
 
   // Per-row deposit & withdrawal admin notes / payout refs & compact list filters
   const [depNotes, setDepNotes] = useState<Record<string, string>>({});
@@ -146,16 +148,21 @@ export const DesktopAdmin: React.FC = () => {
   const [deleteMemberTarget, setDeleteMemberTarget] = useState<AdminDeletableMemberPreview | null>(null);
 
   const [levelDrafts, setLevelDrafts] = useState<MlmLevelTier[]>(mlmLevels);
+  const [levelsDirty, setLevelsDirty] = useState(false);
   const [levelsSaving, setLevelsSaving] = useState(false);
+  const [levelsError, setLevelsError] = useState<string | null>(null);
   const [ruleFreeBase, setRuleFreeBase] = useState('1');
   const [ruleDirectsStep, setRuleDirectsStep] = useState('1');
   const [ruleLevelsStep, setRuleLevelsStep] = useState('1');
 
   useEffect(() => {
-    setLevelDrafts(mlmLevels);
-  }, [mlmLevels]);
+    if (!levelsDirty) {
+      setLevelDrafts(mlmLevels);
+    }
+  }, [mlmLevels, levelsDirty]);
 
   useEffect(() => {
+    if (cfgDirty) return;
     setDirectPct(String(systemConfig.directRatePct));
     setCashbackPct(String(systemConfig.clinicCashbackPct));
     setMinPayout(String(systemConfig.minPayoutAmount));
@@ -167,7 +174,7 @@ export const DesktopAdmin: React.FC = () => {
     if (systemConfig.companyAccountNumber !== undefined) setCompanyAccountNumber(systemConfig.companyAccountNumber);
     if (systemConfig.companyIfsc !== undefined) setCompanyIfsc(systemConfig.companyIfsc);
     if (systemConfig.depositQrUrl !== undefined) setDepositQrUrl(systemConfig.depositQrUrl);
-  }, [systemConfig]);
+  }, [systemConfig, cfgDirty]);
 
   // Rank & Reward form state
   const [editingRankId, setEditingRankId] = useState<string | null>(null);
@@ -179,6 +186,7 @@ export const DesktopAdmin: React.FC = () => {
   const [rankBonusInr, setRankBonusInr] = useState('5000');
   const [rankActive, setRankActive] = useState(true);
   const [rankSaving, setRankSaving] = useState(false);
+  const [rankError, setRankError] = useState<string | null>(null);
 
   const totals = useMemo(() => {
     return monthlyReports.reduce(
@@ -266,6 +274,7 @@ export const DesktopAdmin: React.FC = () => {
     setDepositQrUrl(nextQrUrl);
     if (!isAdmin) return;
     setCfgSaving(true);
+    setCfgError(null);
     try {
       await adminUpdateSystemConfig({
         directRatePct: Number(directPct),
@@ -280,6 +289,11 @@ export const DesktopAdmin: React.FC = () => {
         companyIfsc: companyIfsc.trim().toUpperCase(),
         depositQrUrl: nextQrUrl.trim(),
       });
+      setCfgDirty(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save Deposit QR & account settings.';
+      setCfgError(msg);
+      showToast(msg);
     } finally {
       setCfgSaving(false);
     }
@@ -400,6 +414,7 @@ export const DesktopAdmin: React.FC = () => {
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setCfgSaving(true);
+    setCfgError(null);
     try {
       await adminUpdateSystemConfig({
         directRatePct: Number(directPct),
@@ -414,12 +429,19 @@ export const DesktopAdmin: React.FC = () => {
         companyIfsc: companyIfsc.trim().toUpperCase(),
         depositQrUrl: depositQrUrl.trim(),
       });
+      setCfgDirty(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save MLM & company deposit settings.';
+      setCfgError(msg);
+      showToast(msg);
     } finally {
       setCfgSaving(false);
     }
   };
 
   const handleLevelDraftChange = (levelNum: number, field: keyof MlmLevelTier, value: string | number) => {
+    setLevelsDirty(true);
+    setLevelsError(null);
     setLevelDrafts((prev) =>
       prev.map((lvl) => {
         if (lvl.level !== levelNum) return lvl;
@@ -439,6 +461,8 @@ export const DesktopAdmin: React.FC = () => {
   };
 
   const applyCustomUnlockRule = (freeBase: number, directsPerStep: number, levelsPerStep: number) => {
+    setLevelsDirty(true);
+    setLevelsError(null);
     setRuleFreeBase(String(freeBase));
     setRuleDirectsStep(String(directsPerStep));
     setRuleLevelsStep(String(levelsPerStep));
@@ -454,8 +478,14 @@ export const DesktopAdmin: React.FC = () => {
   const handleSaveAllLevels = async (e: React.FormEvent) => {
     e.preventDefault();
     setLevelsSaving(true);
+    setLevelsError(null);
     try {
       await adminSaveMlmLevels(levelDrafts);
+      setLevelsDirty(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save 10-level commission settings.';
+      setLevelsError(msg);
+      showToast(msg);
     } finally {
       setLevelsSaving(false);
     }
@@ -470,6 +500,7 @@ export const DesktopAdmin: React.FC = () => {
     setRankRewardTitle('');
     setRankBonusInr('5000');
     setRankActive(true);
+    setRankError(null);
   };
 
   const startEditRank = (rk: RankReward) => {
@@ -481,12 +512,14 @@ export const DesktopAdmin: React.FC = () => {
     setRankRewardTitle(rk.rewardTitle);
     setRankBonusInr(String(rk.rewardBonusInr));
     setRankActive(rk.active);
+    setRankError(null);
   };
 
   const handleSaveRank = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rankName.trim() || !rankRewardTitle.trim()) return;
     setRankSaving(true);
+    setRankError(null);
     try {
       const id = editingRankId || `rank-${Date.now()}`;
       await adminUpsertRankReward({
@@ -501,6 +534,10 @@ export const DesktopAdmin: React.FC = () => {
         active: rankActive,
       });
       resetRankForm();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save rank reward.';
+      setRankError(msg);
+      showToast(msg);
     } finally {
       setRankSaving(false);
     }
@@ -1922,15 +1959,40 @@ export const DesktopAdmin: React.FC = () => {
                 Global MLM Rates &amp; Company Deposit Account
               </h3>
               <form onSubmit={handleSaveConfig} className="mt-4 space-y-3">
+                {cfgDirty && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                    <span>Unsaved edits ready — click Save to apply permanently.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCfgDirty(false);
+                        setCfgError(null);
+                      }}
+                      className="font-semibold text-amber-900 underline"
+                    >
+                      Discard
+                    </button>
+                  </div>
+                )}
+                {cfgError && (
+                  <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+                    Save failed: {cfgError}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                   <div>
                     <label className="block text-[11px] font-medium text-[#2E4B38]">Direct Rate (%)</label>
                     <input
                       type="number"
+                      step="any"
                       min="0"
                       max="40"
                       value={directPct}
-                      onChange={(e) => setDirectPct(e.target.value)}
+                      onChange={(e) => {
+                        setCfgDirty(true);
+                        setCfgError(null);
+                        setDirectPct(e.target.value);
+                      }}
                       className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2 font-mono text-sm"
                     />
                   </div>
@@ -1938,10 +2000,15 @@ export const DesktopAdmin: React.FC = () => {
                     <label className="block text-[11px] font-medium text-[#2E4B38]">Cashback (%)</label>
                     <input
                       type="number"
+                      step="any"
                       min="0"
                       max="25"
                       value={cashbackPct}
-                      onChange={(e) => setCashbackPct(e.target.value)}
+                      onChange={(e) => {
+                        setCfgDirty(true);
+                        setCfgError(null);
+                        setCashbackPct(e.target.value);
+                      }}
                       className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2 font-mono text-sm"
                     />
                   </div>
@@ -1952,7 +2019,11 @@ export const DesktopAdmin: React.FC = () => {
                       min="100"
                       max="50000"
                       value={minPayout}
-                      onChange={(e) => setMinPayout(e.target.value)}
+                      onChange={(e) => {
+                        setCfgDirty(true);
+                        setCfgError(null);
+                        setMinPayout(e.target.value);
+                      }}
                       className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2 font-mono text-sm"
                     />
                   </div>
@@ -1963,7 +2034,11 @@ export const DesktopAdmin: React.FC = () => {
                       min="50"
                       max="500000"
                       value={minDeposit}
-                      onChange={(e) => setMinDeposit(e.target.value)}
+                      onChange={(e) => {
+                        setCfgDirty(true);
+                        setCfgError(null);
+                        setMinDeposit(e.target.value);
+                      }}
                       className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2 font-mono text-sm"
                     />
                   </div>
@@ -1974,11 +2049,18 @@ export const DesktopAdmin: React.FC = () => {
                       min="100"
                       max="500000"
                       value={idActivationFee}
-                      onChange={(e) => setIdActivationFee(e.target.value)}
+                      onChange={(e) => {
+                        setCfgDirty(true);
+                        setCfgError(null);
+                        setIdActivationFee(e.target.value);
+                      }}
                       className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#ECF2E8] px-3 py-2 font-mono text-sm"
                     />
                   </div>
                 </div>
+                <p className="text-[11px] text-[#43594A]">
+                  Sponsor Direct Rate (%) automatically stays synced with Level 1 commission in the 10-Level chart below.
+                </p>
 
                 <div className="border-t border-[#DCE6D6] pt-3 space-y-2.5">
                   <p className="text-xs font-semibold text-[#14532D]">
@@ -1990,7 +2072,11 @@ export const DesktopAdmin: React.FC = () => {
                       <input
                         type="text"
                         value={companyUpiId}
-                        onChange={(e) => setCompanyUpiId(e.target.value)}
+                        onChange={(e) => {
+                          setCfgDirty(true);
+                          setCfgError(null);
+                          setCompanyUpiId(e.target.value);
+                        }}
                         placeholder="sandhyaherbs@sbi"
                         className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2 font-mono text-xs"
                       />
@@ -2000,7 +2086,11 @@ export const DesktopAdmin: React.FC = () => {
                       <input
                         type="text"
                         value={companyBankName}
-                        onChange={(e) => setCompanyBankName(e.target.value)}
+                        onChange={(e) => {
+                          setCfgDirty(true);
+                          setCfgError(null);
+                          setCompanyBankName(e.target.value);
+                        }}
                         className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2 text-xs"
                       />
                     </div>
@@ -2009,7 +2099,11 @@ export const DesktopAdmin: React.FC = () => {
                       <input
                         type="text"
                         value={companyAccountName}
-                        onChange={(e) => setCompanyAccountName(e.target.value)}
+                        onChange={(e) => {
+                          setCfgDirty(true);
+                          setCfgError(null);
+                          setCompanyAccountName(e.target.value);
+                        }}
                         className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2 text-xs"
                       />
                     </div>
@@ -2018,7 +2112,11 @@ export const DesktopAdmin: React.FC = () => {
                       <input
                         type="text"
                         value={companyAccountNumber}
-                        onChange={(e) => setCompanyAccountNumber(e.target.value)}
+                        onChange={(e) => {
+                          setCfgDirty(true);
+                          setCfgError(null);
+                          setCompanyAccountNumber(e.target.value);
+                        }}
                         className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2 font-mono text-xs"
                       />
                     </div>
@@ -2027,7 +2125,11 @@ export const DesktopAdmin: React.FC = () => {
                       <input
                         type="text"
                         value={companyIfsc}
-                        onChange={(e) => setCompanyIfsc(e.target.value.toUpperCase())}
+                        onChange={(e) => {
+                          setCfgDirty(true);
+                          setCfgError(null);
+                          setCompanyIfsc(e.target.value.toUpperCase());
+                        }}
                         className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2 font-mono text-xs uppercase"
                       />
                     </div>
@@ -2070,7 +2172,11 @@ export const DesktopAdmin: React.FC = () => {
                   disabled={!isAdmin || cfgSaving}
                   className="w-full rounded-xl bg-[#0B311A] py-2.5 text-sm font-medium text-white hover:bg-[#14532D] disabled:opacity-50"
                 >
-                  {cfgSaving ? 'Updating...' : 'Save MLM & Company Deposit Settings'}
+                  {cfgSaving
+                    ? 'Updating...'
+                    : cfgDirty
+                      ? 'Save MLM & Company Deposit Settings *'
+                      : 'Save MLM & Company Deposit Settings'}
                 </button>
               </form>
             </div>
@@ -2137,10 +2243,39 @@ export const DesktopAdmin: React.FC = () => {
                   disabled={!isAdmin || levelsSaving}
                   className="rounded-xl bg-[#14532D] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
                 >
-                  {levelsSaving ? 'Saving 10 Levels...' : 'Save All 10 Levels'}
+                  {levelsSaving
+                    ? 'Saving 10 Levels...'
+                    : levelsDirty
+                      ? 'Save All 10 Levels *'
+                      : 'Save All 10 Levels'}
                 </button>
               </div>
             </div>
+
+            {levelsDirty && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-950">
+                <span>
+                  Changes edited hain — permanent save karne ke liye <strong>Save All 10 Levels</strong> click karein.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLevelDrafts(mlmLevels);
+                    setLevelsDirty(false);
+                    setLevelsError(null);
+                  }}
+                  className="font-semibold text-amber-900 underline"
+                >
+                  Discard Unsaved
+                </button>
+              </div>
+            )}
+
+            {levelsError && (
+              <div className="mt-3 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+                Save failed: {levelsError}
+              </div>
+            )}
 
             {/* Direct Referral -> Level Open Rule Builder */}
             <div className="mt-4 rounded-xl border border-[#C7D7C0] bg-[#EDF4E8] p-4">
@@ -2275,13 +2410,18 @@ export const DesktopAdmin: React.FC = () => {
                       <td className="py-2 pr-3">
                         <input
                           type="number"
-                          step="0.25"
+                          step="any"
                           min="0"
                           max="50"
-                          value={lvl.commissionRatePct}
-                          onChange={(e) =>
-                            handleLevelDraftChange(lvl.level, 'commissionRatePct', Number(e.target.value))
-                          }
+                          value={Number.isNaN(lvl.commissionRatePct) ? '' : lvl.commissionRatePct}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            handleLevelDraftChange(
+                              lvl.level,
+                              'commissionRatePct',
+                              raw === '' ? 0 : Number(raw),
+                            );
+                          }}
                           className="w-20 rounded-lg border border-[#DCE6D8] bg-[#FCFDFA] px-2.5 py-1.5 font-mono text-xs tabular-nums"
                         />
                       </td>
@@ -2317,6 +2457,25 @@ export const DesktopAdmin: React.FC = () => {
                 </tbody>
               </table>
             </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#DCE6D6] pt-4">
+              <p className="text-xs text-[#43594A]">
+                {levelsDirty
+                  ? 'Unsaved edits ready — click Save All 10 Levels to update database & member charts.'
+                  : 'All 10 levels synced with database.'}
+              </p>
+              <button
+                type="submit"
+                disabled={!isAdmin || levelsSaving}
+                className="rounded-xl bg-[#14532D] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
+              >
+                {levelsSaving
+                  ? 'Saving 10 Levels...'
+                  : levelsDirty
+                    ? 'Save All 10 Levels *'
+                    : 'Save All 10 Levels'}
+              </button>
+            </div>
           </form>
         </div>
       )}
@@ -2341,6 +2500,11 @@ export const DesktopAdmin: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveRank} className="mt-4 space-y-3">
+              {rankError && (
+                <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+                  {rankError}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#2E4B38]">Rank Order</label>
@@ -2445,6 +2609,11 @@ export const DesktopAdmin: React.FC = () => {
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-[#14532D]">
                       #{rk.order} · {rk.rankName}
+                      {!rk.active && (
+                        <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                          Hidden
+                        </span>
+                      )}
                     </p>
                     <p className="text-xs text-[#0F2417]">{rk.rewardTitle}</p>
                     <p className="font-mono text-[11px] text-[#43594A]">
@@ -2464,7 +2633,17 @@ export const DesktopAdmin: React.FC = () => {
                     <button
                       type="button"
                       disabled={!isAdmin || rankRewards.length <= 1}
-                      onClick={() => adminDeleteRankReward(rk.id)}
+                      onClick={async () => {
+                        setRankError(null);
+                        try {
+                          await adminDeleteRankReward(rk.id);
+                          if (editingRankId === rk.id) resetRankForm();
+                        } catch (err) {
+                          const msg = err instanceof Error ? err.message : 'Unable to delete rank reward.';
+                          setRankError(msg);
+                          showToast(msg);
+                        }
+                      }}
                       aria-label="Delete rank"
                       className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100 disabled:opacity-40"
                     >

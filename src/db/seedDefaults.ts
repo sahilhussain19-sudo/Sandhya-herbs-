@@ -796,10 +796,14 @@ async function runSeedOnce() {
       await db.insert(mlmLevels).values(SEED_MLM_LEVELS).onConflictDoNothing();
     } else {
       const existingLevels = await db.select().from(mlmLevels);
+      const hasCustomFreeLevels = existingLevels.some(
+        (r) => r.level >= 2 && /0\s*Direct/i.test(r.unlockRequirement || ''),
+      );
       const needsInitialDirectBackfill =
+        !hasCustomFreeLevels &&
         existingLevels.length > 0 &&
         existingLevels.every((r) => Number(r.requiredDirects || 0) === 0) &&
-        existingLevels.some((r) => /\b[1-9]\d*\s+Direct/i.test(r.unlockRequirement || ''));
+        existingLevels.some((r) => r.level >= 2 && /\b[1-9]\d*\s+Direct/i.test(r.unlockRequirement || ''));
       if (needsInitialDirectBackfill) {
         for (const seedLvl of SEED_MLM_LEVELS) {
           await db

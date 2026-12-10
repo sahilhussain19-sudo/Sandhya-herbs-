@@ -510,6 +510,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await fetch(url, {
         method: options.method || 'GET',
         credentials: 'include',
+        cache: 'no-store',
         headers,
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       });
@@ -1732,7 +1733,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const adminSaveMlmLevels = useCallback(
     async (levels: Omit<MlmLevelTier, 'updatedAt'>[]) => {
-      await apiFetch('/api/admin/mlm-levels', { method: 'PUT', body: { levels } });
+      const res = await apiFetch<{
+        ok: boolean;
+        mlmLevels?: MlmLevelTier[];
+        systemConfig?: SystemConfig;
+      }>('/api/admin/mlm-levels', { method: 'PUT', body: { levels } });
+      if (res.mlmLevels && res.mlmLevels.length > 0) {
+        setMlmLevels(res.mlmLevels);
+      }
+      if (res.systemConfig) {
+        setSystemConfig(res.systemConfig);
+      }
       await refreshPublicBootstrap();
       showToast('10-level commission rates saved.');
     },
@@ -1741,7 +1752,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const adminUpsertRankReward = useCallback(
     async (reward: Omit<RankReward, 'updatedAt'>) => {
-      await apiFetch('/api/admin/rank-rewards', { method: 'PUT', body: reward });
+      const res = await apiFetch<{ ok: boolean; rankRewards?: RankReward[] }>(
+        '/api/admin/rank-rewards',
+        { method: 'PUT', body: reward },
+      );
+      if (res.rankRewards && res.rankRewards.length > 0) {
+        setRankRewards(res.rankRewards);
+      }
       await refreshPublicBootstrap();
       showToast(`${reward.rankName} rank reward saved.`);
     },
@@ -1750,7 +1767,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const adminDeleteRankReward = useCallback(
     async (rankId: string) => {
-      await apiFetch(`/api/admin/rank-rewards/${encodeURIComponent(rankId)}`, { method: 'DELETE' });
+      const res = await apiFetch<{ ok: boolean; rankRewards?: RankReward[] }>(
+        `/api/admin/rank-rewards/${encodeURIComponent(rankId)}`,
+        { method: 'DELETE' },
+      );
+      if (res.rankRewards && res.rankRewards.length > 0) {
+        setRankRewards(res.rankRewards);
+      }
       await refreshPublicBootstrap();
       showToast('Rank reward removed.');
     },
@@ -1785,7 +1808,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const adminSaveFranchiseLevels = useCallback(
     async (levels: Omit<FranchiseLevelTier, 'updatedAt'>[]) => {
-      await apiFetch('/api/admin/franchise-levels', { method: 'PUT', body: { levels } });
+      const res = await apiFetch<{ ok: boolean; franchiseLevels?: FranchiseLevelTier[] }>(
+        '/api/admin/franchise-levels',
+        { method: 'PUT', body: { levels } },
+      );
+      if (res.franchiseLevels && res.franchiseLevels.length > 0) {
+        setFranchiseLevels(res.franchiseLevels);
+      }
       await refreshPublicBootstrap();
       showToast('5-Level Franchise referral plan updated live.');
     },
@@ -1967,7 +1996,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const adminUpdateSystemConfig = useCallback(
     async (cfg: Omit<SystemConfig, 'id' | 'updatedBy' | 'updatedAt'>) => {
-      await apiFetch('/api/admin/system-config', { method: 'PUT', body: cfg });
+      const res = await apiFetch<{
+        ok: boolean;
+        systemConfig?: SystemConfig;
+        mlmLevels?: MlmLevelTier[];
+      }>('/api/admin/system-config', { method: 'PUT', body: cfg });
+      if (res.systemConfig) {
+        setSystemConfig(res.systemConfig);
+      }
+      if (res.mlmLevels && res.mlmLevels.length > 0) {
+        setMlmLevels(res.mlmLevels);
+      }
       await refreshPublicBootstrap();
       showToast('System & Wallet configuration saved.');
     },

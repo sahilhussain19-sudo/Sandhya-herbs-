@@ -53,6 +53,10 @@ export const AdminFranchiseManager: React.FC = () => {
   const [levelDrafts, setLevelDrafts] = useState<FranchiseLevelTier[]>(
     franchiseLevels.length > 0 ? franchiseLevels : DEFAULT_FRANCHISE_LEVELS,
   );
+  const [pkgDirty, setPkgDirty] = useState(false);
+  const [pkgError, setPkgError] = useState<string | null>(null);
+  const [levelsDirty, setLevelsDirty] = useState(false);
+  const [levelsError, setLevelsError] = useState<string | null>(null);
   const [savingLevels, setSavingLevels] = useState(false);
 
   const [filterState, setFilterState] = useState('JH');
@@ -66,20 +70,22 @@ export const AdminFranchiseManager: React.FC = () => {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (pkgDirty) return;
     setPackageFee(String(systemConfig.franchisePackageFeeInr || 500000));
     if (systemConfig.franchiseOutlookImageUrl) {
       setOutlookUrl(systemConfig.franchiseOutlookImageUrl);
     }
-  }, [systemConfig.franchisePackageFeeInr, systemConfig.franchiseOutlookImageUrl]);
+  }, [systemConfig.franchisePackageFeeInr, systemConfig.franchiseOutlookImageUrl, pkgDirty]);
 
   useEffect(() => {
+    if (levelsDirty) return;
     const src = franchiseLevels.length > 0 ? franchiseLevels : DEFAULT_FRANCHISE_LEVELS;
     const fiveOnly = [1, 2, 3, 4, 5].map((levelNum) => {
       const found = src.find((l) => l.level === levelNum);
       return found || DEFAULT_FRANCHISE_LEVELS.find((d) => d.level === levelNum)!;
     });
     setLevelDrafts(fiveOnly);
-  }, [franchiseLevels]);
+  }, [franchiseLevels, levelsDirty]);
 
   const parsedPackageFee = useMemo(
     () => Math.max(10000, Math.min(50000000, Number(packageFee) || 500000)),
@@ -110,6 +116,8 @@ export const AdminFranchiseManager: React.FC = () => {
   );
 
   const adjustLevelRate = (levelNum: number, delta: number) => {
+    setLevelsDirty(true);
+    setLevelsError(null);
     setLevelDrafts((prev) =>
       prev.map((x) => {
         if (x.level !== levelNum) return x;
@@ -120,8 +128,10 @@ export const AdminFranchiseManager: React.FC = () => {
   };
 
   const setLevelRateExact = (levelNum: number, value: number) => {
+    setLevelsDirty(true);
+    setLevelsError(null);
     const clamped = Number.isFinite(value)
-      ? Math.round(Math.max(0, Math.min(50, value)) * 100) / 100
+      ? Math.round(Math.max(0, Math.min(50, value)) * 1000) / 1000
       : 0;
     setLevelDrafts((prev) =>
       prev.map((x) => (x.level === levelNum ? { ...x, commissionRatePct: clamped } : x)),
@@ -129,6 +139,8 @@ export const AdminFranchiseManager: React.FC = () => {
   };
 
   const handleResetDefaultLevels = () => {
+    setLevelsDirty(true);
+    setLevelsError(null);
     setLevelDrafts(DEFAULT_FRANCHISE_LEVELS.map((d) => ({ ...d })));
     showToast('Default 5-level rates (6%, 4%, 3%, 2%, 1%) loaded. Click Save to publish.');
   };
@@ -162,6 +174,7 @@ export const AdminFranchiseManager: React.FC = () => {
     e.preventDefault();
     if (!isAdmin) return;
     setSavingPkg(true);
+    setPkgError(null);
     try {
       await adminUpdateSystemConfig({
         directRatePct: systemConfig.directRatePct,
@@ -178,6 +191,11 @@ export const AdminFranchiseManager: React.FC = () => {
         franchisePackageFeeInr: Math.max(10000, Number(packageFee) || 500000),
         franchiseOutlookImageUrl: outlookUrl.trim(),
       });
+      setPkgDirty(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save franchise settings.';
+      setPkgError(msg);
+      showToast(msg);
     } finally {
       setSavingPkg(false);
     }
@@ -188,6 +206,8 @@ export const AdminFranchiseManager: React.FC = () => {
     if (!file) return;
     try {
       const dataUrl = await compressImageFileToDataUrl(file);
+      setPkgDirty(true);
+      setPkgError(null);
       setOutlookUrl(dataUrl);
       showToast('Outlook photo compressed and ready to save.');
     } catch (err) {
@@ -201,8 +221,14 @@ export const AdminFranchiseManager: React.FC = () => {
     e.preventDefault();
     if (!isAdmin) return;
     setSavingLevels(true);
+    setLevelsError(null);
     try {
       await adminSaveFranchiseLevels(levelDrafts);
+      setLevelsDirty(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save 5-level franchise plan.';
+      setLevelsError(msg);
+      showToast(msg);
     } finally {
       setSavingLevels(false);
     }
@@ -300,9 +326,19 @@ export const AdminFranchiseManager: React.FC = () => {
             disabled={!isAdmin || savingPkg}
             className="rounded-lg bg-[#14532D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
           >
-            {savingPkg ? 'Saving...' : 'Save Franchise Settings'}
+            {savingPkg
+              ? 'Saving...'
+              : pkgDirty
+                ? 'Save Franchise Settings *'
+                : 'Save Franchise Settings'}
           </button>
         </div>
+
+        {pkgError && (
+          <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+            Save failed: {pkgError}
+          </div>
+        )}
 
         <div className="grid gap-4 md:grid-cols-2">
           <div>
@@ -314,7 +350,11 @@ export const AdminFranchiseManager: React.FC = () => {
               min={10000}
               max={50000000}
               value={packageFee}
-              onChange={(e) => setPackageFee(e.target.value)}
+              onChange={(e) => {
+                setPkgDirty(true);
+                setPkgError(null);
+                setPackageFee(e.target.value);
+              }}
               className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-sm font-bold text-[#0F2417]"
             />
           </div>
@@ -327,7 +367,11 @@ export const AdminFranchiseManager: React.FC = () => {
               <select
                 value={PRESET_GALLERY_IMAGES.some((p) => p.url === outlookUrl) ? outlookUrl : ''}
                 onChange={(e) => {
-                  if (e.target.value) setOutlookUrl(e.target.value);
+                  if (e.target.value) {
+                    setPkgDirty(true);
+                    setPkgError(null);
+                    setOutlookUrl(e.target.value);
+                  }
                 }}
                 className="h-10 flex-1 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 text-xs text-[#0F2417]"
               >
@@ -379,10 +423,20 @@ export const AdminFranchiseManager: React.FC = () => {
               disabled={!isAdmin || savingLevels}
               className="rounded-lg bg-[#14532D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
             >
-              {savingLevels ? 'Saving...' : 'Save 5-Level Franchise Plan'}
+              {savingLevels
+                ? 'Saving...'
+                : levelsDirty
+                  ? 'Save 5-Level Franchise Plan *'
+                  : 'Save 5-Level Franchise Plan'}
             </button>
           </div>
         </div>
+
+        {levelsError && (
+          <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+            Save failed: {levelsError}
+          </div>
+        )}
 
         {/* Live 5-Level Payout Pool Summary */}
         <div className="grid gap-3 rounded-xl border border-[#14532D]/20 bg-[#0A3D12] p-4 text-white sm:grid-cols-3">
@@ -454,13 +508,15 @@ export const AdminFranchiseManager: React.FC = () => {
                     type="text"
                     maxLength={120}
                     value={lvl.tierLabel}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      setLevelsDirty(true);
+                      setLevelsError(null);
                       setLevelDrafts((prev) =>
                         prev.map((x) =>
                           x.level === lvl.level ? { ...x, tierLabel: e.target.value } : x,
                         ),
-                      )
-                    }
+                      );
+                    }}
                     className="h-9 w-full rounded-lg border border-[#C7D7C0] bg-[#F7FAF3] px-2.5 text-xs font-semibold text-[#0F2417]"
                   />
                 </div>
@@ -473,13 +529,15 @@ export const AdminFranchiseManager: React.FC = () => {
                     type="text"
                     maxLength={200}
                     value={lvl.benefitSummary}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      setLevelsDirty(true);
+                      setLevelsError(null);
                       setLevelDrafts((prev) =>
                         prev.map((x) =>
                           x.level === lvl.level ? { ...x, benefitSummary: e.target.value } : x,
                         ),
-                      )
-                    }
+                      );
+                    }}
                     className="h-9 w-full rounded-lg border border-[#C7D7C0] bg-[#F7FAF3] px-2.5 text-[11px] text-[#2E4B38]"
                   />
                 </div>
@@ -501,7 +559,7 @@ export const AdminFranchiseManager: React.FC = () => {
                       </button>
                       <input
                         type="number"
-                        step="0.25"
+                        step="any"
                         min={0}
                         max={50}
                         value={lvl.commissionRatePct}
