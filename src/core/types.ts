@@ -356,3 +356,10 @@ export interface AdminMemberDetailsPayload {
   depositRequests: DepositRequest[];
   withdrawalRequests: WithdrawalRequest[];
 }
+
+export type DepositPurchaseLock =
+  | { type: 'starter_package' }
+  | { type: 'id_activation' }
+  | { type: 'catalog_item'; itemId: string; quantity?: number }
+  | { type: 'custom' };
+

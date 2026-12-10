@@ -46,6 +46,8 @@ export const JoiningPackagesGrid: React.FC<JoiningPackagesGridProps> = ({
     }
     openPackageDepositModal({
       amount: 1500,
+      lockAmount: true,
+      purchaseLock: { type: 'starter_package' },
       tab: 'deposit',
       contextLabel: '₹1,500 Starter Wellness Package',
     });

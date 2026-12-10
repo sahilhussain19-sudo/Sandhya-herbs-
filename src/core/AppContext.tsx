@@ -20,6 +20,7 @@ import {
 } from './notifications';
 import { createPaymentIntent } from './paymentClient';
 import {
+  JOINT_CARE_PACKAGES,
   JOINT_CARE_PACKAGE_IDS,
   toJointCareCatalogItem,
   type JointCarePlanPackage,
@@ -30,6 +31,7 @@ import type {
   CatalogItem,
   CommissionEntry,
   DepositPaymentMode,
+  DepositPurchaseLock,
   DepositRequest,
   FranchiseDistrictSlot,
   FranchiseInquiry,
@@ -122,6 +124,7 @@ interface AppContextValue {
   allFranchiseInquiries: FranchiseInquiry[];
   systemConfig: SystemConfig;
   joiningPackages: JoiningPackage[];
+  jointCarePackages: JointCarePlanPackage[];
   cart: CartItem[];
   cartCount: number;
   cartSubtotal: number;
@@ -137,10 +140,14 @@ interface AppContextValue {
   closeAuthModal: () => void;
   depositModalOpen: boolean;
   depositModalAmount: number;
+  depositModalLockAmount: boolean;
+  depositModalPurchaseLock: DepositPurchaseLock | null;
   depositModalInitialTab: 'deposit' | 'withdraw';
   depositModalContextLabel: string;
   openPackageDepositModal: (opts?: {
     amount?: number;
+    lockAmount?: boolean;
+    purchaseLock?: DepositPurchaseLock | null;
     tab?: 'deposit' | 'withdraw';
     contextLabel?: string;
   }) => void;
@@ -201,6 +208,7 @@ interface AppContextValue {
     utrNumber: string;
     senderNote?: string;
     proofImageUrl?: string;
+    purchaseLock?: DepositPurchaseLock;
   }) => Promise<void>;
   requestWithdrawal: (params: {
     amount: number;
@@ -240,6 +248,11 @@ interface AppContextValue {
   adminUpsertCatalogItem: (item: Omit<CatalogItem, 'createdAt' | 'updatedAt'>) => Promise<void>;
   adminToggleCatalogStock: (itemId: string, inStock: boolean) => Promise<void>;
   adminDeleteCatalogItem: (itemId: string) => Promise<void>;
+  adminUpsertPackage: (
+    pkg: Omit<JointCarePlanPackage, 'shortIncludes'> & { shortIncludes?: string },
+  ) => Promise<void>;
+  adminTogglePackageActive: (pkgId: string, active: boolean) => Promise<void>;
+  adminDeletePackage: (pkgId: string) => Promise<void>;
   adminSetOrderStatus: (orderId: string, status: 'completed' | 'cancelled') => Promise<void>;
   adminUpsertHeroSlide: (slide: Omit<HeroSlide, 'updatedAt'>) => Promise<void>;
   adminDeleteHeroSlide: (slideId: string) => Promise<void>;
@@ -384,6 +397,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [language, setLanguageState] = useState<LanguageCode>('en');
 
   const [catalog, setCatalog] = useState<CatalogItem[]>(DEFAULT_CATALOG);
+  const [jointCarePackages, setJointCarePackages] = useState<JointCarePlanPackage[]>(JOINT_CARE_PACKAGES);
   const [heroSlides, setHeroSlides] = useState<HeroSlide[]>(HERO_SLIDES);
   const [mlmLevels, setMlmLevels] = useState<MlmLevelTier[]>(TEN_LEVEL_MLM_CHART);
   const [rankRewards, setRankRewards] = useState<RankReward[]>(DEFAULT_RANK_REWARDS);
@@ -428,6 +442,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [depositModalOpen, setDepositModalOpen] = useState<boolean>(false);
   const [depositModalAmount, setDepositModalAmount] = useState<number>(1500);
+  const [depositModalLockAmount, setDepositModalLockAmount] = useState<boolean>(false);
+  const [depositModalPurchaseLock, setDepositModalPurchaseLock] = useState<DepositPurchaseLock | null>(null);
   const [depositModalInitialTab, setDepositModalInitialTab] = useState<'deposit' | 'withdraw'>('deposit');
   const [depositModalContextLabel, setDepositModalContextLabel] = useState<string>(
     '₹1,500 Starter Wellness Package',
@@ -528,6 +544,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const data = await apiFetch<{
         catalog?: CatalogItem[];
+        jointCarePackages?: JointCarePlanPackage[];
         heroSlides?: HeroSlide[];
         mlmLevels?: MlmLevelTier[];
         rankRewards?: RankReward[];
@@ -538,6 +555,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }>('/api/public/bootstrap', { requireAuthHeader: false });
 
       if (data.catalog && data.catalog.length > 0) setCatalog(data.catalog);
+      if (data.jointCarePackages && data.jointCarePackages.length > 0) {
+        setJointCarePackages(data.jointCarePackages);
+      }
       if (data.heroSlides && data.heroSlides.length > 0) setHeroSlides(data.heroSlides);
       if (data.mlmLevels && data.mlmLevels.length > 0) setMlmLevels(data.mlmLevels);
       if (data.rankRewards && data.rankRewards.length > 0) setRankRewards(data.rankRewards);
@@ -1019,8 +1039,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const openPackageDepositModal = useCallback(
-    (opts?: { amount?: number; tab?: 'deposit' | 'withdraw'; contextLabel?: string }) => {
-      setDepositModalAmount(opts?.amount && opts.amount > 0 ? Math.round(opts.amount) : 1500);
+    (opts?: {
+      amount?: number;
+      lockAmount?: boolean;
+      purchaseLock?: DepositPurchaseLock | null;
+      tab?: 'deposit' | 'withdraw';
+      contextLabel?: string;
+    }) => {
+      const nextAmount = opts?.amount && opts.amount > 0 ? Math.round(opts.amount) : 1500;
+      const nextLock = Boolean(opts?.lockAmount || (opts?.purchaseLock && opts.purchaseLock.type !== 'custom'));
+      const inferredPurchaseLock: DepositPurchaseLock | null =
+        opts?.purchaseLock !== undefined
+          ? opts.purchaseLock
+          : nextLock
+            ? { type: 'starter_package' }
+            : null;
+      setDepositModalAmount(nextAmount);
+      setDepositModalLockAmount(nextLock);
+      setDepositModalPurchaseLock(inferredPurchaseLock);
       setDepositModalInitialTab(opts?.tab || 'deposit');
       setDepositModalContextLabel(opts?.contextLabel || '₹1,500 Starter Wellness Package');
       setDepositModalOpen(true);
@@ -1402,18 +1438,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const selectJointCarePackageForCheckout = useCallback(
     (pkg: JointCarePlanPackage) => {
+      if (!pkg.active) {
+        showToast(`${pkg.name} is currently deactivated.`);
+        return;
+      }
       const catItem = toJointCareCatalogItem(pkg, systemConfig.directRatePct);
+      const allPkgIds = new Set([...JOINT_CARE_PACKAGE_IDS, ...jointCarePackages.map((p) => p.id)]);
       setCart((prev) => {
-        const withoutJointPkgs = prev.filter((c) => !JOINT_CARE_PACKAGE_IDS.has(c.item.id));
+        const withoutJointPkgs = prev.filter((c) => !allPkgIds.has(c.item.id));
         return [...withoutJointPkgs, { item: catItem, quantity: 1 }];
       });
       showToast(`${pkg.name} (₹${pkg.priceInr.toLocaleString('en-IN')}) ready in checkout.`);
     },
-    [showToast, systemConfig.directRatePct],
+    [jointCarePackages, showToast, systemConfig.directRatePct],
   );
 
   const buyJointCarePackageWithWallet = useCallback(
     async (pkg: JointCarePlanPackage): Promise<OrderRecord> => {
+      if (!pkg.active) {
+        throw new Error(`${pkg.name} is currently deactivated by Admin.`);
+      }
       if (!authUser || !profile) {
         throw new Error('Please sign in first to purchase this package.');
       }
@@ -1462,6 +1506,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       senderNote?: string;
       proofImageUrl?: string;
     }): Promise<OrderRecord> => {
+      if (!pkg.active) {
+        throw new Error(`${pkg.name} is currently deactivated by Admin.`);
+      }
       if (!authUser || !profile) {
         throw new Error('Please sign in first to submit package deposit UTR.');
       }
@@ -1553,6 +1600,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       utrNumber: string;
       senderNote?: string;
       proofImageUrl?: string;
+      purchaseLock?: DepositPurchaseLock;
     }) => {
       if (!authUser || !profile) throw new Error('Sign in required.');
       await apiFetch('/api/deposits', { method: 'POST', body: params });
@@ -1697,6 +1745,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await apiFetch(`/api/admin/catalog/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
       await refreshPublicBootstrap();
       showToast('Catalog item deleted.');
+    },
+    [apiFetch, refreshPublicBootstrap, showToast],
+  );
+
+  const adminUpsertPackage = useCallback(
+    async (pkg: Omit<JointCarePlanPackage, 'shortIncludes'> & { shortIncludes?: string }) => {
+      await apiFetch('/api/admin/packages', { method: 'PUT', body: pkg });
+      await refreshPublicBootstrap();
+      showToast(`${pkg.name} (${pkg.active ? 'Active' : 'Deactivated'}) saved.`);
+    },
+    [apiFetch, refreshPublicBootstrap, showToast],
+  );
+
+  const adminTogglePackageActive = useCallback(
+    async (pkgId: string, active: boolean) => {
+      await apiFetch(`/api/admin/packages/${encodeURIComponent(pkgId)}/status`, {
+        method: 'PATCH',
+        body: { active },
+      });
+      await refreshPublicBootstrap();
+      showToast(`Package marked as ${active ? 'Active' : 'Deactivated'}.`);
+    },
+    [apiFetch, refreshPublicBootstrap, showToast],
+  );
+
+  const adminDeletePackage = useCallback(
+    async (pkgId: string) => {
+      await apiFetch(`/api/admin/packages/${encodeURIComponent(pkgId)}`, { method: 'DELETE' });
+      await refreshPublicBootstrap();
+      showToast('Package deleted.');
     },
     [apiFetch, refreshPublicBootstrap, showToast],
   );
@@ -2142,6 +2220,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     allFranchiseInquiries,
     systemConfig,
     joiningPackages: JOINING_PACKAGES,
+    jointCarePackages,
     cart,
     cartCount,
     cartSubtotal,
@@ -2157,6 +2236,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     closeAuthModal,
     depositModalOpen,
     depositModalAmount,
+    depositModalLockAmount,
+    depositModalPurchaseLock,
     depositModalInitialTab,
     depositModalContextLabel,
     openPackageDepositModal,
@@ -2190,6 +2271,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     adminUpsertCatalogItem,
     adminToggleCatalogStock,
     adminDeleteCatalogItem,
+    adminUpsertPackage,
+    adminTogglePackageActive,
+    adminDeletePackage,
     adminSetOrderStatus,
     adminUpsertHeroSlide,
     adminDeleteHeroSlide,

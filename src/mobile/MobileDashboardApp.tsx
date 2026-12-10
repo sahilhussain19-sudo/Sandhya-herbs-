@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -8,6 +8,7 @@ import {
   Copy,
   GitBranch,
   Layers,
+  Lock,
   MessageSquareShare,
   QrCode,
   RefreshCw,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useApp, type WalletPartnerLookup } from '../core/AppContext';
 import { buildReferralInviteText, copyToClipboard } from '../core/clipboard';
+import { buildDepositTargetOptions, resolveLockedDepositOption } from '../core/depositTargets';
 import { formatINR, t } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
@@ -95,6 +97,8 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
     authUser,
     authReady,
     profile,
+    catalog,
+    jointCarePackages,
     genealogyNodes,
     orders,
     commissions,
@@ -130,6 +134,10 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
 
   // Deposit (UTR) sheet state
   const [depositOpen, setDepositOpen] = useState(false);
+  const [depTarget, setDepTarget] = useState<string>(() =>
+    profile?.status === 'pending' ? 'id_activation' : 'custom',
+  );
+  const [depQty, setDepQty] = useState<number>(1);
   const [depAmount, setDepAmount] = useState('1000');
   const [depMode, setDepMode] = useState<DepositPaymentMode>('upi');
   const [utrNumber, setUtrNumber] = useState('');
@@ -137,6 +145,19 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
   const [proofImageUrl, setProofImageUrl] = useState('');
   const [depSubmitting, setDepSubmitting] = useState(false);
   const [depError, setDepError] = useState<string | null>(null);
+  const syncedDepUidRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!profile) return;
+    if (syncedDepUidRef.current === profile.uid) return;
+    syncedDepUidRef.current = profile.uid;
+    const fee = Math.max(100, Math.round(systemConfig.idActivationFeeInr ?? 1500));
+    if (profile.status === 'pending' && profile.walletBalance < fee) {
+      setDepTarget('id_activation');
+    } else {
+      setDepTarget('custom');
+    }
+  }, [profile, systemConfig.idActivationFeeInr]);
 
   // ID Activation sheet state
   const [activateOpen, setActivateOpen] = useState(false);
@@ -197,6 +218,17 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
   const minDeposit = systemConfig.minDepositAmount ?? 100;
   const activationFee = systemConfig.idActivationFeeInr ?? 1500;
   const pendingTeamNodes = genealogyNodes.filter((n) => n.status === 'pending' && n.uid !== profile.uid);
+  const depositTargetOptions = buildDepositTargetOptions({
+    profile,
+    catalog,
+    jointCarePackages,
+    systemConfig,
+  });
+  const resolvedDeposit = resolveLockedDepositOption(depositTargetOptions, depTarget, depQty);
+  const effectiveDepAmount =
+    resolvedDeposit.isLocked && resolvedDeposit.exactAmount !== null
+      ? resolvedDeposit.exactAmount
+      : Math.round(Number(depAmount) || 0);
 
   const handleBuyWithWallet = () => {
     if (cartCount > 0 && onOpenCart) {
@@ -276,14 +308,29 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
   const handleDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
     setDepError(null);
+    const submitAmount =
+      resolvedDeposit.isLocked && resolvedDeposit.exactAmount !== null
+        ? resolvedDeposit.exactAmount
+        : Math.round(Number(depAmount));
+    if (
+      resolvedDeposit.isLocked &&
+      resolvedDeposit.exactAmount !== null &&
+      submitAmount !== resolvedDeposit.exactAmount
+    ) {
+      setDepError(
+        `Exact ${formatINR(resolvedDeposit.exactAmount)} deposit is required (neither less nor more).`,
+      );
+      return;
+    }
     setDepSubmitting(true);
     try {
       await requestDeposit({
-        amount: Number(depAmount),
+        amount: submitAmount,
         paymentMode: depMode,
         utrNumber,
         senderNote,
         proofImageUrl,
+        purchaseLock: resolvedDeposit.purchaseLock,
       });
       setDepositOpen(false);
       setUtrNumber('');
@@ -352,7 +399,11 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                 {profile.walletBalance < activationFee && (
                   <button
                     type="button"
-                    onClick={() => setDepositOpen(true)}
+                    onClick={() => {
+                      setDepTarget('id_activation');
+                      setDepError(null);
+                      setDepositOpen(true);
+                    }}
                     className="h-9 rounded-xl border border-amber-400 bg-white px-3 text-[11px] font-bold text-amber-950"
                   >
                     + Deposit UTR
@@ -430,7 +481,13 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setDepositOpen(true)}
+            onClick={() => {
+              if (profile.status === 'pending' && profile.walletBalance < activationFee) {
+                setDepTarget('id_activation');
+              }
+              setDepError(null);
+              setDepositOpen(true);
+            }}
             className="h-10 rounded-2xl border border-white/20 bg-white/10 text-[11px] font-bold text-[#FACC15] active:scale-[0.98]"
           >
             + Deposit (UTR)
@@ -907,7 +964,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                   upiId={companyUpi}
                   accountName={companyAccountName}
                   depositQrUrl={systemConfig.depositQrUrl}
-                  amount={Number(depAmount)}
+                  amount={effectiveDepAmount}
                   size={140}
                 />
               </div>
@@ -960,16 +1017,87 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
             </div>
 
             <form onSubmit={handleDeposit} className="mt-3 space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#2E4B38]">
+                  Deposit For (Package / Product / Top-Up)
+                </label>
+                <div className="mt-1 flex gap-2">
+                  <select
+                    value={resolvedDeposit.option.value}
+                    onChange={(e) => {
+                      setDepTarget(e.target.value);
+                      setDepQty(1);
+                      setDepError(null);
+                    }}
+                    className="h-11 flex-1 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 text-xs font-semibold text-[#0F2417]"
+                  >
+                    {depositTargetOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {resolvedDeposit.option.supportsQty && (
+                    <select
+                      aria-label="Quantity"
+                      value={depQty}
+                      onChange={(e) => setDepQty(Math.max(1, Number(e.target.value)))}
+                      className="h-11 w-16 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2 font-mono text-xs font-bold text-[#0F2417]"
+                    >
+                      {[1, 2, 3, 4, 5, 10].map((q) => (
+                        <option key={q} value={q}>
+                          x{q}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                {resolvedDeposit.isLocked && resolvedDeposit.exactAmount !== null && (
+                  <p className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-[#EBF4E4] px-2.5 py-1 text-[11px] font-semibold text-[#145A1A]">
+                    <Lock className="h-3 w-3 shrink-0" />
+                    Exact Amount Locked ({formatINR(resolvedDeposit.exactAmount)}) · न कम, न ज़्यादा
+                  </p>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#2E4B38]">Amount (₹)</label>
+                  <label className="flex items-center gap-1 text-[11px] font-semibold text-[#2E4B38]">
+                    <span>Amount (₹)</span>
+                    {resolvedDeposit.isLocked && (
+                      <span className="inline-flex items-center gap-0.5 rounded bg-[#145A1A] px-1.5 py-0.5 text-[9px] font-bold text-[#FACC15]">
+                        <Lock className="h-2.5 w-2.5" />
+                        LOCKED
+                      </span>
+                    )}
+                  </label>
                   <input
                     type="number"
-                    min={minDeposit}
-                    max={500000}
-                    value={depAmount}
-                    onChange={(e) => setDepAmount(e.target.value)}
-                    className="mt-1 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-sm"
+                    min={
+                      resolvedDeposit.isLocked && resolvedDeposit.exactAmount !== null
+                        ? resolvedDeposit.exactAmount
+                        : minDeposit
+                    }
+                    max={
+                      resolvedDeposit.isLocked && resolvedDeposit.exactAmount !== null
+                        ? resolvedDeposit.exactAmount
+                        : 500000
+                    }
+                    value={
+                      resolvedDeposit.isLocked && resolvedDeposit.exactAmount !== null
+                        ? String(resolvedDeposit.exactAmount)
+                        : depAmount
+                    }
+                    readOnly={resolvedDeposit.isLocked}
+                    aria-readonly={resolvedDeposit.isLocked}
+                    onChange={(e) => {
+                      if (!resolvedDeposit.isLocked) setDepAmount(e.target.value);
+                    }}
+                    className={`mt-1 h-11 w-full rounded-xl border px-3 font-mono text-sm font-bold ${
+                      resolvedDeposit.isLocked
+                        ? 'cursor-not-allowed border-[#145A1A]/45 bg-[#E9F0E4] text-[#145A1A]'
+                        : 'border-[#C7D7C0] bg-[#FCFDFA] text-[#0F2417]'
+                    }`}
                     required
                   />
                 </div>
@@ -1298,6 +1426,8 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                   type="button"
                   onClick={() => {
                     setActivateOpen(false);
+                    setDepTarget('id_activation');
+                    setDepError(null);
                     setDepositOpen(true);
                   }}
                   className="font-bold text-[#14532D] underline"

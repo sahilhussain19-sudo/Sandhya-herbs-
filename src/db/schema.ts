@@ -71,6 +71,23 @@ export const catalog = pgTable('catalog', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const jointCarePackages = pgTable('joint_care_packages', {
+  id: text('id').primaryKey(),
+  order: integer('order').notNull().default(1),
+  name: text('name').notNull(),
+  includes: text('includes').notNull(),
+  shortIncludes: text('short_includes').notNull(),
+  kitsCount: integer('kits_count').notNull().default(1),
+  sessionsCount: integer('sessions_count').notNull().default(0),
+  kitLasts: text('kit_lasts').notNull().default('1 month'),
+  priceInr: integer('price_inr').notNull(),
+  highlight: text('highlight'),
+  calloutTitle: text('callout_title'),
+  calloutNote: text('callout_note'),
+  active: boolean('active').notNull().default(true),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const heroSlides = pgTable('hero_slides', {
   id: text('id').primaryKey(),
   order: integer('order').notNull().default(0),

@@ -17,6 +17,7 @@ import {
   franchiseLevels,
   genealogyNodes,
   heroSlides,
+  jointCarePackages,
   mlmLevels,
   monthlyReports,
   notifications,
@@ -399,6 +400,7 @@ async function startServer() {
       await ensureSeedData();
       const [
         catalogRows,
+        packageRows,
         slideRows,
         levelRows,
         rankRows,
@@ -408,6 +410,11 @@ async function startServer() {
         nodeRows,
       ] = await Promise.all([
         db.select().from(catalog).where(gt(catalog.price, 0)).limit(100),
+        db
+          .select()
+          .from(jointCarePackages)
+          .orderBy(asc(jointCarePackages.order), asc(jointCarePackages.priceInr))
+          .limit(100),
         db.select().from(heroSlides).where(gte(heroSlides.order, 0)).orderBy(asc(heroSlides.order)).limit(30),
         db.select().from(mlmLevels).where(gte(mlmLevels.level, 1)).orderBy(asc(mlmLevels.level)).limit(20),
         db.select().from(rankRewards).where(gte(rankRewards.order, 1)).orderBy(asc(rankRewards.order)).limit(20),
@@ -437,6 +444,7 @@ async function startServer() {
 
       res.json({
         catalog: catalogRows,
+        jointCarePackages: packageRows,
         heroSlides: slideRows,
         mlmLevels: levelRows,
         rankRewards: rankRows,
@@ -1082,8 +1090,12 @@ async function startServer() {
         return;
       }
 
-      const dbCatalogRows = await db.select().from(catalog);
+      const [dbCatalogRows, dbPackageRows] = await Promise.all([
+        db.select().from(catalog),
+        db.select().from(jointCarePackages),
+      ]);
       const dbPriceMap = new Map(dbCatalogRows.map((c) => [c.id, c]));
+      const dbPackageMap = new Map(dbPackageRows.map((p) => [p.id, p]));
 
       let subtotal = 0;
       let directCommission = 0;
@@ -1111,13 +1123,14 @@ async function startServer() {
 
         if (LOCKED_PACKAGE_IDS.has(item.id)) {
           res.status(400).json({
-            error: 'This joining package is currently inactive. Only the ₹1,500 Starter Package is active.',
+            error: 'This package is currently inactive. Only the ₹1,499 kit is active right now.',
           });
           return;
         }
 
         const dbItem = dbPriceMap.get(item.id);
-        const jointPkg = JOINT_CARE_MAP.get(item.id);
+        const dbPkg = dbPackageMap.get(item.id);
+        const jointPkg = dbPkg || JOINT_CARE_MAP.get(item.id);
         const fallback = FALLBACK_PRICES[item.id];
         if (!dbItem && !jointPkg && !fallback) {
           res.status(400).json({ error: 'Unknown or unavailable catalog item in cart.' });
@@ -1125,6 +1138,10 @@ async function startServer() {
         }
         if (dbItem && (!dbItem.inStock || dbItem.stock <= 0)) {
           res.status(400).json({ error: `${dbItem.title} is currently Coming Soon / unavailable.` });
+          return;
+        }
+        if (jointPkg && !jointPkg.active) {
+          res.status(400).json({ error: `${jointPkg.name} is currently deactivated by Admin.` });
           return;
         }
 
@@ -1588,8 +1605,12 @@ async function startServer() {
         return;
       }
 
-      const dbCatalogRows = await db.select().from(catalog);
+      const [dbCatalogRows, dbPackageRows] = await Promise.all([
+        db.select().from(catalog),
+        db.select().from(jointCarePackages),
+      ]);
       const dbPriceMap = new Map(dbCatalogRows.map((c) => [c.id, c]));
+      const dbPackageMap = new Map(dbPackageRows.map((p) => [p.id, p]));
 
       let subtotal = 0;
       let directCommission = 0;
@@ -1619,7 +1640,8 @@ async function startServer() {
           return;
         }
         const dbItem = dbPriceMap.get(item.id);
-        const jointPkg = JOINT_CARE_MAP.get(item.id);
+        const dbPkg = dbPackageMap.get(item.id);
+        const jointPkg = dbPkg || JOINT_CARE_MAP.get(item.id);
         const fallback = FALLBACK_PRICES[item.id];
         if (!dbItem && !jointPkg && !fallback) {
           res.status(400).json({ error: 'Unknown or unavailable catalog item in bag.' });
@@ -1627,6 +1649,10 @@ async function startServer() {
         }
         if (dbItem && (!dbItem.inStock || dbItem.stock <= 0)) {
           res.status(400).json({ error: `${dbItem.title} is unavailable.` });
+          return;
+        }
+        if (jointPkg && !jointPkg.active) {
+          res.status(400).json({ error: `${jointPkg.name} is currently deactivated by Admin.` });
           return;
         }
         const unitPrice = dbItem ? dbItem.price : jointPkg ? jointPkg.priceInr : fallback.price;
@@ -1740,6 +1766,14 @@ async function startServer() {
 
   // Wallet Deposit Request
   app.post('/api/deposits', requireAuth, async (req: AuthRequest, res: Response) => {
+    class DepositValidationError extends Error {
+      statusCode: number;
+      constructor(message: string, statusCode = 400) {
+        super(message);
+        this.statusCode = statusCode;
+      }
+    }
+
     try {
       await ensureSeedData();
       const callerUid = req.user!.uid;
@@ -1749,13 +1783,16 @@ async function startServer() {
         utrNumber?: unknown;
         senderNote?: unknown;
         proofImageUrl?: unknown;
+        purchaseLock?: {
+          type?: unknown;
+          itemId?: unknown;
+          quantity?: unknown;
+        };
       };
 
       const amount = Math.round(Number(body.amount));
-      const [cfg] = await db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
-      const minDep = cfg?.minDepositAmount ?? 100;
-      if (!Number.isFinite(amount) || amount < minDep || amount > 500000) {
-        res.status(400).json({ error: `Deposit amount must be between ₹${minDep} and ₹5,00,000.` });
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 500000) {
+        res.status(400).json({ error: 'Enter a valid deposit amount up to ₹5,00,000.' });
         return;
       }
 
@@ -1768,15 +1805,103 @@ async function startServer() {
         return;
       }
 
-      const senderNote =
-        typeof body.senderNote === 'string' && body.senderNote.trim()
-          ? body.senderNote.trim().slice(0, 200)
-          : null;
+      const rawLock = body.purchaseLock && typeof body.purchaseLock === 'object' ? body.purchaseLock : null;
+      const lockType =
+        rawLock && typeof rawLock.type === 'string' && ['starter_package', 'id_activation', 'catalog_item', 'custom'].includes(rawLock.type)
+          ? (rawLock.type as 'starter_package' | 'id_activation' | 'catalog_item' | 'custom')
+          : 'custom';
+
+      const baseSenderNote =
+        typeof body.senderNote === 'string' && body.senderNote.trim() ? body.senderNote.trim() : '';
       const proofImageUrl = sanitizeSafeMediaUrl(body.proofImageUrl, 120000);
 
       await db.transaction(async (tx) => {
         const [member] = await tx.select().from(users).where(eq(users.uid, callerUid)).limit(1);
-        if (!member) throw new Error('Partner profile not found.');
+        if (!member) throw new DepositValidationError('Partner profile not found.', 404);
+
+        const [cfg] = await tx.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
+        const minDep = cfg?.minDepositAmount ?? 100;
+        let lockTag = '';
+
+        if (lockType === 'starter_package') {
+          const [starterDb] = await tx
+            .select()
+            .from(catalog)
+            .where(eq(catalog.id, 'pkg-1500-starter'))
+            .limit(1);
+          const expectedAmount = Math.round(starterDb?.price ?? FALLBACK_PRICES['pkg-1500-starter'].price);
+          if (amount !== expectedAmount) {
+            throw new DepositValidationError(
+              `Starter Wellness Package requires exact ₹${expectedAmount.toLocaleString('en-IN')} deposit (neither less nor more).`,
+            );
+          }
+          lockTag = `[Starter Package ₹${expectedAmount}]`;
+        } else if (lockType === 'id_activation') {
+          const activationFee = Math.max(100, Math.round(cfg?.idActivationFeeInr ?? 1500));
+          const shortfall = Math.round(activationFee - member.walletBalance);
+          if (shortfall <= 0) {
+            throw new DepositValidationError(
+              `Your wallet already has sufficient balance (₹${member.walletBalance}) to activate your ID.`,
+            );
+          }
+          if (amount !== shortfall) {
+            throw new DepositValidationError(
+              `ID Activation requires exact ₹${shortfall.toLocaleString('en-IN')} shortfall deposit (neither less nor more).`,
+            );
+          }
+          lockTag = `[ID Activation ₹${shortfall}]`;
+        } else if (lockType === 'catalog_item') {
+          const itemId = typeof rawLock?.itemId === 'string' ? rawLock.itemId.trim().slice(0, 80) : '';
+          const qty = rawLock?.quantity === undefined ? 1 : Math.round(Number(rawLock.quantity));
+          if (!itemId || !Number.isInteger(qty) || qty < 1 || qty > 20) {
+            throw new DepositValidationError('Select a valid package or product (quantity 1–20).');
+          }
+          if (LOCKED_PACKAGE_IDS.has(itemId)) {
+            throw new DepositValidationError('Selected joining package is currently locked.');
+          }
+          const [dbItem] = await tx.select().from(catalog).where(eq(catalog.id, itemId)).limit(1);
+          const [dbPkg] = await tx
+            .select()
+            .from(jointCarePackages)
+            .where(eq(jointCarePackages.id, itemId))
+            .limit(1);
+          const jointPkg = dbPkg || JOINT_CARE_MAP.get(itemId);
+          const fallback = FALLBACK_PRICES[itemId];
+          if (!dbItem && !jointPkg && !fallback) {
+            throw new DepositValidationError('Selected product or package was not found.');
+          }
+          if (dbItem && (!dbItem.inStock || dbItem.stock <= 0)) {
+            throw new DepositValidationError(`${dbItem.title} is currently unavailable.`);
+          }
+          if (jointPkg && !jointPkg.active) {
+            throw new DepositValidationError(`${jointPkg.name} is currently deactivated by Admin.`);
+          }
+          const unitPrice = Math.round(
+            dbItem ? dbItem.price : jointPkg ? jointPkg.priceInr : fallback.price,
+          );
+          const expectedAmount = Math.round(unitPrice * qty);
+          if (!Number.isFinite(expectedAmount) || expectedAmount < 1 || expectedAmount > 500000) {
+            throw new DepositValidationError('Invalid package or product pricing.');
+          }
+          const itemTitle = dbItem?.title || (jointPkg ? jointPkg.name : itemId);
+          if (amount !== expectedAmount) {
+            throw new DepositValidationError(
+              `${itemTitle} requires exact ₹${expectedAmount.toLocaleString('en-IN')} deposit (neither less nor more).`,
+            );
+          }
+          lockTag = `[Item:${itemTitle.slice(0, 60)} x${qty} ₹${expectedAmount}]`;
+        } else {
+          if (amount < minDep || amount > 500000) {
+            throw new DepositValidationError(`Deposit amount must be between ₹${minDep} and ₹5,00,000.`);
+          }
+        }
+
+        const combinedNote =
+          lockTag && !baseSenderNote.includes(lockTag)
+            ? `${lockTag}${baseSenderNote ? ` ${baseSenderNote}` : ''}`.slice(0, 200)
+            : baseSenderNote
+              ? baseSenderNote.slice(0, 200)
+              : null;
 
         const depId = `dep-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
         await tx.insert(depositRequests).values({
@@ -1788,7 +1913,7 @@ async function startServer() {
           amount,
           paymentMode,
           utrNumber: cleanUtr,
-          senderNote,
+          senderNote: combinedNote,
           proofImageUrl,
           status: 'pending',
         });
@@ -1805,6 +1930,10 @@ async function startServer() {
 
       res.status(201).json({ ok: true });
     } catch (err) {
+      if (err instanceof DepositValidationError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
       console.error('Deposit request failed:', err);
       res.status(500).json({ error: 'Unable to submit deposit request.' });
     }
@@ -2978,6 +3107,114 @@ async function startServer() {
     } catch (err) {
       console.error('Delete catalog failed:', err);
       res.status(500).json({ error: 'Unable to delete catalog item.' });
+    }
+  });
+
+  // Super Admin Package Management (Add / Edit / Activate / Deactivate / Delete)
+  app.put('/api/admin/packages', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const pkg = req.body as Record<string, unknown>;
+      const id = typeof pkg.id === 'string' ? pkg.id.trim().slice(0, 80) : '';
+      const name = typeof pkg.name === 'string' ? pkg.name.trim().slice(0, 120) : '';
+      const includes = typeof pkg.includes === 'string' ? pkg.includes.trim().slice(0, 200) : '';
+      const priceInr = Math.round(Number(pkg.priceInr));
+      if (!id || !name || !includes || !Number.isFinite(priceInr) || priceInr < 1 || priceInr > 500000) {
+        res.status(400).json({ error: 'Enter valid package name, includes, and price (₹1–₹5,00,000).' });
+        return;
+      }
+      const rawHighlight =
+        pkg.highlight === 'recommended' || pkg.highlight === 'complete' ? pkg.highlight : null;
+      const values = {
+        id,
+        order: Math.max(1, Math.round(Number(pkg.order || 1))),
+        name,
+        includes,
+        shortIncludes:
+          typeof pkg.shortIncludes === 'string' && pkg.shortIncludes.trim()
+            ? pkg.shortIncludes.trim().slice(0, 120)
+            : includes.slice(0, 120),
+        kitsCount: Math.max(0, Math.round(Number(pkg.kitsCount ?? 1))),
+        sessionsCount: Math.max(0, Math.round(Number(pkg.sessionsCount ?? 0))),
+        kitLasts:
+          typeof pkg.kitLasts === 'string' && pkg.kitLasts.trim()
+            ? pkg.kitLasts.trim().slice(0, 60)
+            : '1 month',
+        priceInr,
+        highlight: rawHighlight,
+        calloutTitle:
+          typeof pkg.calloutTitle === 'string' && pkg.calloutTitle.trim()
+            ? pkg.calloutTitle.trim().slice(0, 120)
+            : rawHighlight === 'recommended'
+              ? `Recommended: ${name}`
+              : rawHighlight === 'complete'
+                ? `Most complete: ${name}`
+                : null,
+        calloutNote:
+          typeof pkg.calloutNote === 'string' && pkg.calloutNote.trim()
+            ? pkg.calloutNote.trim().slice(0, 240)
+            : null,
+        active: Boolean(pkg.active),
+        updatedAt: new Date(),
+      };
+      await db
+        .insert(jointCarePackages)
+        .values(values)
+        .onConflictDoUpdate({ target: jointCarePackages.id, set: values });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Admin upsert package failed:', err);
+      res.status(500).json({ error: 'Unable to save package.' });
+    }
+  });
+
+  app.patch('/api/admin/packages/:id/status', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const pkgId = String(req.params.id || '').slice(0, 80);
+      const active = Boolean((req.body as { active?: unknown }).active);
+      const [existing] = await db
+        .select()
+        .from(jointCarePackages)
+        .where(eq(jointCarePackages.id, pkgId))
+        .limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Package not found.' });
+        return;
+      }
+      await db
+        .update(jointCarePackages)
+        .set({ active, updatedAt: new Date() })
+        .where(eq(jointCarePackages.id, pkgId));
+      res.json({ ok: true, active });
+    } catch (err) {
+      console.error('Toggle package status failed:', err);
+      res.status(500).json({ error: 'Unable to update package status.' });
+    }
+  });
+
+  app.delete('/api/admin/packages/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      await db
+        .delete(jointCarePackages)
+        .where(eq(jointCarePackages.id, String(req.params.id || '').slice(0, 80)));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Delete package failed:', err);
+      res.status(500).json({ error: 'Unable to delete package.' });
     }
   });
 

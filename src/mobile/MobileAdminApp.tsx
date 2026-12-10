@@ -29,9 +29,10 @@ import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
 import { applyDirectUnlockRule, countMemberDirects, formatUnlockRequirementText } from '../core/mlmUnlockRules';
 import { PRESET_GALLERY_IMAGES } from '../core/seedData';
+import type { JointCarePlanPackage } from '../core/jointCarePackages';
 import type { HeroSlide, MemberRank, MlmLevelTier, RankReward, UserRole } from '../core/types';
 
-type MobileAdminTab = 'reports' | 'wallet' | 'hero' | 'catalog' | 'mlm' | 'ranks' | 'franchise' | 'rbac';
+type MobileAdminTab = 'reports' | 'wallet' | 'hero' | 'catalog' | 'packages' | 'mlm' | 'ranks' | 'franchise' | 'rbac';
 
 export const MobileAdminApp: React.FC = () => {
   const {
@@ -47,6 +48,7 @@ export const MobileAdminApp: React.FC = () => {
     allWithdrawals,
     genealogyNodes,
     catalog,
+    jointCarePackages,
     heroSlides,
     mlmLevels,
     rankRewards,
@@ -54,6 +56,9 @@ export const MobileAdminApp: React.FC = () => {
     adminUpsertCatalogItem,
     adminToggleCatalogStock,
     adminDeleteCatalogItem,
+    adminUpsertPackage,
+    adminTogglePackageActive,
+    adminDeletePackage,
     adminUpsertHeroSlide,
     adminDeleteHeroSlide,
     adminSaveMlmLevels,
@@ -139,6 +144,19 @@ export const MobileAdminApp: React.FC = () => {
   const [catImageUrl, setCatImageUrl] = useState(PRESET_GALLERY_IMAGES[4].url);
   const [catInStock, setCatInStock] = useState(true);
   const [catSaving, setCatSaving] = useState(false);
+
+  // Treatment / Wellness Package editor state
+  const [editingPkgId, setEditingPkgId] = useState<string | null>(null);
+  const [pkgOrder, setPkgOrder] = useState('8');
+  const [pkgName, setPkgName] = useState('');
+  const [pkgIncludes, setPkgIncludes] = useState('');
+  const [pkgKitsCount, setPkgKitsCount] = useState('1');
+  const [pkgSessionsCount, setPkgSessionsCount] = useState('0');
+  const [pkgKitLasts, setPkgKitLasts] = useState('1 month');
+  const [pkgPriceInr, setPkgPriceInr] = useState('1499');
+  const [pkgHighlight, setPkgHighlight] = useState<'none' | 'recommended' | 'complete'>('none');
+  const [pkgActive, setPkgActive] = useState(true);
+  const [pkgSaving, setPkgSaving] = useState(false);
 
   // Rank reward editor state
   const [editingRankId, setEditingRankId] = useState<string | null>(null);
@@ -324,6 +342,59 @@ export const MobileAdminApp: React.FC = () => {
     }
   };
 
+  const resetPackageForm = () => {
+    setEditingPkgId(null);
+    setPkgOrder(String(jointCarePackages.length + 1));
+    setPkgName('');
+    setPkgIncludes('');
+    setPkgKitsCount('1');
+    setPkgSessionsCount('0');
+    setPkgKitLasts('1 month');
+    setPkgPriceInr('1499');
+    setPkgHighlight('none');
+    setPkgActive(true);
+  };
+
+  const startEditPackage = (pkg: JointCarePlanPackage) => {
+    setEditingPkgId(pkg.id);
+    setPkgOrder(String(pkg.order ?? 1));
+    setPkgName(pkg.name);
+    setPkgIncludes(pkg.includes);
+    setPkgKitsCount(String(pkg.kitsCount));
+    setPkgSessionsCount(String(pkg.sessionsCount));
+    setPkgKitLasts(pkg.kitLasts);
+    setPkgPriceInr(String(pkg.priceInr));
+    setPkgHighlight(pkg.highlight || 'none');
+    setPkgActive(pkg.active);
+  };
+
+  const handleSavePackage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pkgName.trim() || !pkgIncludes.trim()) return;
+    setPkgSaving(true);
+    try {
+      const id = editingPkgId || `pkg-joint-${Date.now()}`;
+      await adminUpsertPackage({
+        id,
+        order: Math.max(1, Math.round(Number(pkgOrder) || jointCarePackages.length + 1)),
+        name: pkgName.trim(),
+        includes: pkgIncludes.trim(),
+        shortIncludes: pkgIncludes.trim(),
+        kitsCount: Math.max(0, Math.round(Number(pkgKitsCount) || 0)),
+        sessionsCount: Math.max(0, Math.round(Number(pkgSessionsCount) || 0)),
+        kitLasts: pkgKitLasts.trim() || '1 month',
+        priceInr: Math.max(1, Math.round(Number(pkgPriceInr) || 1499)),
+        highlight: pkgHighlight === 'none' ? null : pkgHighlight,
+        active: pkgActive,
+      });
+      resetPackageForm();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save package.');
+    } finally {
+      setPkgSaving(false);
+    }
+  };
+
   const handleSaveRank = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rankName.trim() || !rankRewardTitle.trim()) return;
@@ -460,6 +531,7 @@ export const MobileAdminApp: React.FC = () => {
               { id: 'wallet', label: pendingWalletCount > 0 ? `Wallet (${pendingWalletCount})` : 'Wallet' },
               { id: 'hero', label: 'Hero' },
               { id: 'catalog', label: 'Products' },
+              { id: 'packages', label: 'Packages' },
               { id: 'mlm', label: 'MLM Levels' },
               { id: 'ranks', label: 'Rank Rewards' },
               { id: 'franchise', label: 'Franchise & Map' },
@@ -1303,6 +1375,188 @@ export const MobileAdminApp: React.FC = () => {
               </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {tab === 'packages' && (
+        <div className="space-y-4">
+          <form onSubmit={handleSavePackage} className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#0F2417]">
+                {editingPkgId ? 'Edit Wellness Package' : 'Add New Package'}
+              </h3>
+              {editingPkgId && (
+                <button
+                  type="button"
+                  onClick={resetPackageForm}
+                  className="text-xs font-semibold text-[#14532D]"
+                >
+                  + Add New
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={pkgName}
+                onChange={(e) => setPkgName(e.target.value)}
+                placeholder="Package Name"
+                className="col-span-2 h-11 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
+                required
+              />
+              <input
+                type="number"
+                min="1"
+                value={pkgOrder}
+                onChange={(e) => setPkgOrder(e.target.value)}
+                placeholder="Order"
+                className="h-11 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
+                required
+              />
+            </div>
+
+            <input
+              type="text"
+              value={pkgIncludes}
+              onChange={(e) => setPkgIncludes(e.target.value)}
+              placeholder="Includes (e.g. 1 kit + 10 sessions)"
+              className="h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
+              required
+            />
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[10px] text-[#43594A]">Price (₹)</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={pkgPriceInr}
+                  onChange={(e) => setPkgPriceInr(e.target.value)}
+                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-[#43594A]">Kits</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={pkgKitsCount}
+                  onChange={(e) => setPkgKitsCount(e.target.value)}
+                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-[#43594A]">Sessions</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={pkgSessionsCount}
+                  onChange={(e) => setPkgSessionsCount(e.target.value)}
+                  className="mt-0.5 h-11 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={pkgKitLasts}
+                onChange={(e) => setPkgKitLasts(e.target.value)}
+                placeholder="Kit Lasts (e.g. 1 month)"
+                className="h-11 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
+                required
+              />
+              <select
+                value={pkgHighlight}
+                onChange={(e) =>
+                  setPkgHighlight(e.target.value as 'none' | 'recommended' | 'complete')
+                }
+                className="h-11 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs"
+              >
+                <option value="none">Standard</option>
+                <option value="recommended">Most Balanced</option>
+                <option value="complete">Full Care</option>
+              </select>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-medium text-[#0F2417]">
+              <input
+                type="checkbox"
+                checked={pkgActive}
+                onChange={(e) => setPkgActive(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#14532D]"
+              />
+              Active for customer purchase
+            </label>
+
+            <button
+              type="submit"
+              disabled={!isAdmin || pkgSaving}
+              className="h-11 w-full rounded-2xl bg-[#14532D] text-xs font-bold text-white disabled:opacity-50"
+            >
+              {pkgSaving ? 'Saving...' : editingPkgId ? 'Update Package' : 'Add Package'}
+            </button>
+          </form>
+
+          <div className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4 divide-y divide-[#DCE6D6]">
+            {jointCarePackages.map((pkg) => (
+              <div key={pkg.id} className="flex items-center justify-between gap-2 py-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-xs font-bold text-[#0F2417]">{pkg.name}</p>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                        pkg.active
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {pkg.active ? 'Active' : 'Deactive'}
+                    </span>
+                  </div>
+                  <p className="truncate text-[11px] text-[#43594A]">
+                    <span className="font-mono font-semibold text-[#14532D]">{formatINR(pkg.priceInr)}</span> ·{' '}
+                    {pkg.includes}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={!isAdmin}
+                    onClick={() => adminTogglePackageActive(pkg.id, !pkg.active)}
+                    className={`h-10 rounded-xl border px-2.5 text-[11px] font-bold ${
+                      pkg.active
+                        ? 'border-amber-300 bg-amber-50 text-amber-900'
+                        : 'border-[#14532D]/35 bg-[#EBF4E4] text-[#14532D]'
+                    }`}
+                  >
+                    {pkg.active ? 'Deactive' : 'Activate'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startEditPackage(pkg)}
+                    aria-label="Edit package"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#C7D7C0] bg-[#FCFDFA]"
+                  >
+                    <Pencil className="h-4 w-4 text-[#14532D]" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isAdmin}
+                    onClick={() => adminDeletePackage(pkg.id)}
+                    aria-label="Delete package"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}

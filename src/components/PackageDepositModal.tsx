@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Lock,
   QrCode,
   ShieldCheck,
   Upload,
@@ -22,8 +23,12 @@ export const PackageDepositModal: React.FC = () => {
   const {
     authUser,
     profile,
+    catalog,
+    jointCarePackages,
     depositModalOpen,
     depositModalAmount,
+    depositModalLockAmount,
+    depositModalPurchaseLock,
     depositModalInitialTab,
     depositModalContextLabel,
     closePackageDepositModal,
@@ -84,6 +89,35 @@ export const PackageDepositModal: React.FC = () => {
   const companyIfsc = systemConfig.companyIfsc || 'SBIN0004128';
   const minDeposit = systemConfig.minDepositAmount ?? 100;
   const minPayout = systemConfig.minPayoutAmount ?? 500;
+  const activationFee = Math.max(100, Math.round(systemConfig.idActivationFeeInr ?? 1500));
+
+  const isAmountLocked = Boolean(
+    depositModalLockAmount || (depositModalPurchaseLock && depositModalPurchaseLock.type !== 'custom'),
+  );
+
+  const lockedExactAmount = (() => {
+    if (!isAmountLocked) return null;
+    if (depositModalPurchaseLock?.type === 'starter_package') {
+      const starterRow = catalog.find((c) => c.id === 'pkg-1500-starter');
+      return Math.round(starterRow?.price ?? 1500);
+    }
+    if (depositModalPurchaseLock?.type === 'id_activation' && profile) {
+      const shortfall = Math.round(activationFee - profile.walletBalance);
+      return shortfall > 0 ? shortfall : Math.max(1, Math.round(depositModalAmount || activationFee));
+    }
+    if (depositModalPurchaseLock?.type === 'catalog_item') {
+      const qty = Math.max(1, Math.round(depositModalPurchaseLock.quantity ?? 1));
+      const catItem = catalog.find((c) => c.id === depositModalPurchaseLock.itemId);
+      const jointPkg = jointCarePackages.find((p) => p.id === depositModalPurchaseLock.itemId);
+      const unitPrice = catItem?.price ?? jointPkg?.priceInr;
+      if (unitPrice && unitPrice > 0) {
+        return Math.round(unitPrice * qty);
+      }
+    }
+    return Math.max(1, Math.round(depositModalAmount || 1500));
+  })();
+
+  const effectiveDepAmount = lockedExactAmount !== null ? lockedExactAmount : Math.round(Number(depAmount) || 0);
 
   const handleCopy = async (text: string, type: 'upi' | 'bank' | 'ifsc', toastMsg: string) => {
     const ok = await copyToClipboard(text);
@@ -112,6 +146,11 @@ export const PackageDepositModal: React.FC = () => {
     e.preventDefault();
     setDepError(null);
     setSubmittedUtr(null);
+    const submitAmount = lockedExactAmount !== null ? lockedExactAmount : Math.round(Number(depAmount));
+    if (lockedExactAmount !== null && submitAmount !== lockedExactAmount) {
+      setDepError(`Exact ${formatINR(lockedExactAmount)} deposit is required (neither less nor more).`);
+      return;
+    }
     setDepSubmitting(true);
     try {
       const cleanUtr = utrNumber.trim().replace(/\s+/g, '').toUpperCase();
@@ -119,11 +158,12 @@ export const PackageDepositModal: React.FC = () => {
       const combinedNote = `${contextPrefix}${senderNote.trim()}`.trim().slice(0, 200);
 
       await requestDeposit({
-        amount: Number(depAmount),
+        amount: submitAmount,
         paymentMode: depMode,
         utrNumber: cleanUtr,
         senderNote: combinedNote,
         proofImageUrl,
+        purchaseLock: depositModalPurchaseLock || undefined,
       });
       setSubmittedUtr(cleanUtr);
       setUtrNumber('');
@@ -289,7 +329,7 @@ export const PackageDepositModal: React.FC = () => {
                     upiId={companyUpi}
                     accountName={companyAccountName}
                     depositQrUrl={systemConfig.depositQrUrl}
-                    amount={Number(depAmount)}
+                    amount={effectiveDepAmount}
                     size={136}
                     className="shrink-0"
                   />
@@ -357,18 +397,44 @@ export const PackageDepositModal: React.FC = () => {
 
               {/* Step 2: UTR Submission Form */}
               <form onSubmit={handleDepositSubmit} className="space-y-3">
+                {isAmountLocked && lockedExactAmount !== null && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#145A1A]/35 bg-[#EBF4E4] px-3 py-2 text-[11.5px] font-semibold text-[#145A1A]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                      Exact Amount Locked · न कम, न ज़्यादा
+                    </span>
+                    <span className="font-mono font-extrabold text-[#0F2417]">
+                      {formatINR(lockedExactAmount)}
+                    </span>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-[#2E4B38]">
-                      Deposit Amount (₹)
+                    <label className="flex items-center gap-1 text-xs font-semibold text-[#2E4B38]">
+                      <span>Deposit Amount (₹)</span>
+                      {isAmountLocked && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-[#145A1A] px-1.5 py-0.5 text-[9px] font-bold text-[#FACC15]">
+                          <Lock className="h-2.5 w-2.5" />
+                          LOCKED
+                        </span>
+                      )}
                     </label>
                     <input
                       type="number"
-                      min={minDeposit}
-                      max={500000}
-                      value={depAmount}
-                      onChange={(e) => setDepAmount(e.target.value)}
-                      className="mt-1 h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] px-3 font-mono text-sm font-bold text-[#0F2417] focus:border-[#145A1A] focus:bg-white focus:outline-none"
+                      min={isAmountLocked && lockedExactAmount !== null ? lockedExactAmount : minDeposit}
+                      max={isAmountLocked && lockedExactAmount !== null ? lockedExactAmount : 500000}
+                      value={lockedExactAmount !== null ? String(lockedExactAmount) : depAmount}
+                      readOnly={isAmountLocked}
+                      aria-readonly={isAmountLocked}
+                      onChange={(e) => {
+                        if (!isAmountLocked) setDepAmount(e.target.value);
+                      }}
+                      className={`mt-1 h-10 w-full rounded-xl border px-3 font-mono text-sm font-bold focus:outline-none ${
+                        isAmountLocked
+                          ? 'cursor-not-allowed border-[#145A1A]/45 bg-[#E9F0E4] text-[#145A1A]'
+                          : 'border-[#C7D7C0] bg-[#F7FAF3] text-[#0F2417] focus:border-[#145A1A] focus:bg-white'
+                      }`}
                       required
                     />
                   </div>

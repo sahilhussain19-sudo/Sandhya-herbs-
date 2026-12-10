@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Lock,
   QrCode,
   ShieldCheck,
   Upload,
@@ -18,7 +19,6 @@ import { formatINR } from '../core/i18n';
 import { compressImageFileToDataUrl } from '../core/imageUpload';
 import {
   JOINT_CARE_BENEFITS,
-  JOINT_CARE_PACKAGES,
   type JointCarePlanPackage,
 } from '../core/jointCarePackages';
 import type { DepositPaymentMode, OrderRecord } from '../core/types';
@@ -39,6 +39,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
     authUser,
     profile,
     orders,
+    jointCarePackages,
     systemConfig,
     buyJointCarePackageWithWallet,
     submitJointCarePackageUtr,
@@ -47,7 +48,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
     showToast,
   } = useApp();
 
-  const [selectedId, setSelectedId] = useState<string>('pkg-joint-3');
+  const [selectedId, setSelectedId] = useState<string>('pkg-joint-1');
   const [activeModalPkg, setActiveModalPkg] = useState<JointCarePlanPackage | null>(null);
   const [benefitsExpanded, setBenefitsExpanded] = useState<boolean>(!compact);
   const [submitting, setSubmitting] = useState(false);
@@ -66,18 +67,27 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
   } | null>(null);
   const [copiedType, setCopiedType] = useState<'upi' | 'bank' | 'ifsc' | null>(null);
 
-  const selectedPkg = useMemo(
-    () => JOINT_CARE_PACKAGES.find((p) => p.id === selectedId) ?? JOINT_CARE_PACKAGES[2],
-    [selectedId],
+  const activePackages = useMemo(
+    () => jointCarePackages.filter((p) => p.active !== false),
+    [jointCarePackages],
   );
+
+  const selectedPkg = useMemo(() => {
+    const chosen = activePackages.find((p) => p.id === selectedId);
+    return chosen ?? activePackages[0] ?? jointCarePackages[0] ?? null;
+  }, [activePackages, jointCarePackages, selectedId]);
+
+  const hasActiveSelectedPkg = Boolean(selectedPkg && selectedPkg.active !== false);
 
   const isSignedIn = Boolean(authUser && profile);
   const walletBalance = profile?.walletBalance ?? 0;
   const directRatePct = systemConfig.directRatePct ?? 12;
   const cashbackPct = systemConfig.clinicCashbackPct ?? 5;
-  const canPayWithWallet = isSignedIn && walletBalance >= selectedPkg.priceInr;
-  const sponsorBonus = Math.round((selectedPkg.priceInr * directRatePct) / 100);
-  const selfCashback = Math.round((selectedPkg.priceInr * cashbackPct) / 100);
+  const canPayWithWallet = Boolean(
+    hasActiveSelectedPkg && selectedPkg && isSignedIn && walletBalance >= selectedPkg.priceInr,
+  );
+  const sponsorBonus = selectedPkg ? Math.round((selectedPkg.priceInr * directRatePct) / 100) : 0;
+  const selfCashback = selectedPkg ? Math.round((selectedPkg.priceInr * cashbackPct) / 100) : 0;
 
   const companyUpi = systemConfig.companyUpiId || 'sandhyaherbs@sbi';
   const companyBankName = systemConfig.companyBankName || 'State Bank of India';
@@ -96,19 +106,19 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeModalPkg]);
 
-  // Match any orders placed for Joint Care Packages (`Package 1 — ...` through `Package 7 — ...`)
+  // Match any orders placed for Joint Care Packages
   const packageOrders = useMemo(
     () =>
       orders.filter((ord) =>
-        JOINT_CARE_PACKAGES.some((pkg) => ord.summary.startsWith(`${pkg.name} —`)),
+        jointCarePackages.some((pkg) => ord.summary.startsWith(`${pkg.name} —`)),
       ),
-    [orders],
+    [jointCarePackages, orders],
   );
 
   const purchasedPkgNames = useMemo(() => {
     const map = new Map<string, 'paid' | 'pending'>();
     for (const ord of packageOrders) {
-      const matched = JOINT_CARE_PACKAGES.find((pkg) => ord.summary.startsWith(`${pkg.name} —`));
+      const matched = jointCarePackages.find((pkg) => ord.summary.startsWith(`${pkg.name} —`));
       if (!matched) continue;
       if (ord.paymentStatus === 'paid') {
         map.set(matched.id, 'paid');
@@ -117,9 +127,13 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
       }
     }
     return map;
-  }, [packageOrders]);
+  }, [jointCarePackages, packageOrders]);
 
   const handleSelectPkg = (pkg: JointCarePlanPackage) => {
+    if (!pkg.active) {
+      showToast(`${pkg.name} is currently deactivated. Choose an active package.`);
+      return;
+    }
     setSelectedId(pkg.id);
     setActiveModalPkg(pkg);
     setForceQrMode(false);
@@ -195,6 +209,10 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
   };
 
   const handleQrCheckout = () => {
+    if (!selectedPkg || !selectedPkg.active) {
+      showToast('This package is currently deactivated.');
+      return;
+    }
     setErrorMsg(null);
     setConfirmedOrder(null);
     if (isSignedIn) {
@@ -211,11 +229,14 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
     setActiveModalPkg(selectedPkg);
   };
 
-  const recommendedPkg = JOINT_CARE_PACKAGES.find((p) => p.highlight === 'recommended')!;
-  const completePkg = JOINT_CARE_PACKAGES.find((p) => p.highlight === 'complete')!;
+  const highlightCalloutPkgs = useMemo(() => {
+    const flagged = jointCarePackages.filter((p) => p.highlight === 'recommended' || p.highlight === 'complete');
+    if (flagged.length > 0) return flagged;
+    return jointCarePackages.slice(0, 2);
+  }, [jointCarePackages]);
 
   const modalCanPayWithWallet = Boolean(
-    activeModalPkg && isSignedIn && walletBalance >= activeModalPkg.priceInr,
+    activeModalPkg && activeModalPkg.active && isSignedIn && walletBalance >= activeModalPkg.priceInr,
   );
   const modalSelfCashback = activeModalPkg
     ? Math.round((activeModalPkg.priceInr * cashbackPct) / 100)
@@ -242,7 +263,10 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
               Joint Care Program Benefits
             </h3>
             <p className="text-[11px] text-[#5B5342]">
-              Traditional Ayurvedic + physiotherapy support included across all 7 packages
+              Traditional Ayurvedic + physiotherapy support ·{' '}
+              <strong className="text-[#1B3A26]">
+                {activePackages.length} Active / {jointCarePackages.length} Total Packages
+              </strong>
             </p>
           </div>
           <button
@@ -354,28 +378,37 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E7DEC8]">
-                {JOINT_CARE_PACKAGES.map((pkg, idx) => {
+                {jointCarePackages.map((pkg, idx) => {
+                  const isPkgActive = pkg.active !== false;
                   const isHighlighted = Boolean(pkg.highlight);
-                  const isSelected = pkg.id === selectedPkg.id;
+                  const isSelected = Boolean(selectedPkg && pkg.id === selectedPkg.id && isPkgActive);
                   const purchasedState = purchasedPkgNames.get(pkg.id);
 
                   return (
                     <tr
                       key={pkg.id}
-                      onClick={() => handleSelectPkg(pkg)}
-                      className={`cursor-pointer transition-colors ${
-                        isHighlighted
-                          ? 'bg-[#F6DFCE] hover:bg-[#F3D3BC]'
-                          : idx % 2 === 0
-                            ? 'bg-[#FFFDF8] hover:bg-[#FBF4E5]'
-                            : 'bg-[#FAF4E7] hover:bg-[#F4EBDA]'
+                      onClick={() => isPkgActive && handleSelectPkg(pkg)}
+                      className={`transition-colors ${
+                        !isPkgActive
+                          ? 'bg-[#F3EFE4]/70 opacity-60 cursor-not-allowed'
+                          : isHighlighted
+                            ? 'cursor-pointer bg-[#F6DFCE] hover:bg-[#F3D3BC]'
+                            : idx % 2 === 0
+                              ? 'cursor-pointer bg-[#FFFDF8] hover:bg-[#FBF4E5]'
+                              : 'cursor-pointer bg-[#FAF4E7] hover:bg-[#F4EBDA]'
                       } ${isSelected ? 'ring-2 ring-inset ring-[#1F4A2E]' : ''}`}
                     >
                       <td className={`${compact ? 'px-2.5 py-3 text-xs' : 'px-4 py-3 text-sm'} font-bold text-[#1B3A26] whitespace-nowrap`}>
                         <span className="inline-flex items-center gap-1.5">
                           <span>{pkg.name}</span>
-                          {purchasedState === 'paid' && (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-[#1F4A2E]" aria-label="Purchased" />
+                          {!isPkgActive ? (
+                            <span className="rounded bg-[#E5DEC9] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#5B5342]">
+                              Deactive
+                            </span>
+                          ) : (
+                            purchasedState === 'paid' && (
+                              <CheckCircle2 className="h-3.5 w-3.5 text-[#1F4A2E]" aria-label="Purchased" />
+                            )
                           )}
                         </span>
                       </td>
@@ -394,32 +427,48 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
                       )}
                       <td
                         className={`${compact ? 'px-2.5 py-3 text-xs' : 'px-4 py-3 text-sm'} text-right font-mono font-bold tabular-nums whitespace-nowrap ${
-                          isHighlighted ? 'text-[#D96832]' : 'text-[#1B3A26]'
+                          !isPkgActive
+                            ? 'text-[#6A604E]'
+                            : isHighlighted
+                              ? 'text-[#D96832]'
+                              : 'text-[#1B3A26]'
                         }`}
                       >
                         {formatINR(pkg.priceInr)}
                       </td>
                       <td className={`${compact ? 'px-2 py-3' : 'px-4 py-3'} text-right whitespace-nowrap`}>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleSelectPkg(pkg);
-                          }}
-                          className={`inline-flex min-h-[34px] items-center justify-center rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                            purchasedState === 'paid'
-                              ? 'border border-[#1F4A2E] bg-[#ECF4EB] text-[#1F4A2E]'
-                              : isSelected
-                                ? 'bg-[#1F4A2E] text-white'
-                                : 'border border-[#C9BEA4] bg-white text-[#1B3A26] hover:bg-[#1F4A2E] hover:text-white'
-                          }`}
-                        >
-                          {purchasedState === 'paid'
-                            ? 'Active · Reorder'
-                            : purchasedState === 'pending'
-                              ? 'Pending UTR'
-                              : 'Activate'}
-                        </button>
+                        {isPkgActive ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSelectPkg(pkg);
+                            }}
+                            className={`inline-flex min-h-[34px] items-center justify-center rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                              purchasedState === 'paid'
+                                ? 'border border-[#1F4A2E] bg-[#ECF4EB] text-[#1F4A2E]'
+                                : isSelected
+                                  ? 'bg-[#1F4A2E] text-white'
+                                  : 'border border-[#C9BEA4] bg-white text-[#1B3A26] hover:bg-[#1F4A2E] hover:text-white'
+                            }`}
+                          >
+                            {purchasedState === 'paid'
+                              ? 'Active · Reorder'
+                              : purchasedState === 'pending'
+                                ? 'Pending UTR'
+                                : 'Activate'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            aria-disabled="true"
+                            className="inline-flex min-h-[34px] cursor-not-allowed items-center justify-center gap-1 rounded-lg border border-[#D4CCB5] bg-[#EAE4D4] px-2.5 py-1 text-[10.5px] font-semibold text-[#6A604E] whitespace-nowrap shrink-0"
+                          >
+                            <Lock className="h-3 w-3" />
+                            Coming Soon
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -428,41 +477,64 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
             </table>
           </div>
 
-          {/* Right Highlight Callout Cards: Recommended Package 3 & Most Complete Package 7 */}
+          {/* Right Highlight Callout Cards */}
           <div className={`${compact ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : 'lg:col-span-4 space-y-4'}`}>
-            {[recommendedPkg, completePkg].map((cardPkg) => {
-              const isCardSelected = selectedPkg.id === cardPkg.id;
+            {highlightCalloutPkgs.map((cardPkg) => {
+              const isPkgActive = cardPkg.active !== false;
+              const isCardSelected = Boolean(selectedPkg && selectedPkg.id === cardPkg.id && isPkgActive);
               return (
                 <button
                   key={cardPkg.id}
                   type="button"
-                  onClick={() => handleSelectPkg(cardPkg)}
-                  className={`flex w-full items-stretch gap-3.5 rounded-xl border bg-white p-4 text-left transition-all ${
-                    isCardSelected
-                      ? 'border-[#1F4A2E] ring-2 ring-[#1F4A2E]/25'
-                      : 'border-[#E5DEC9] hover:border-[#DF6D36]'
+                  disabled={!isPkgActive}
+                  onClick={() => isPkgActive && handleSelectPkg(cardPkg)}
+                  className={`flex w-full items-stretch gap-3.5 rounded-xl border p-4 text-left transition-all ${
+                    !isPkgActive
+                      ? 'cursor-not-allowed border-[#E5DEC9] bg-[#F7F3E8] opacity-65'
+                      : isCardSelected
+                        ? 'border-[#1F4A2E] bg-white ring-2 ring-[#1F4A2E]/25'
+                        : 'border-[#E5DEC9] bg-white hover:border-[#DF6D36]'
                   }`}
                 >
                   <span
                     aria-hidden="true"
-                    className="w-1 shrink-0 rounded-full bg-[#DF6D36]"
+                    className={`w-1 shrink-0 rounded-full ${isPkgActive ? 'bg-[#DF6D36]' : 'bg-[#B9AF98]'}`}
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-[#DF6D36]">
-                      {cardPkg.calloutTitle}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className={`text-xs font-bold ${isPkgActive ? 'text-[#DF6D36]' : 'text-[#6A604E]'}`}>
+                        {cardPkg.calloutTitle || cardPkg.name}
+                      </p>
+                      {!isPkgActive && (
+                        <span className="inline-flex items-center gap-1 rounded bg-[#E5DEC9] px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-[#5B5342]">
+                          <Lock className="h-2.5 w-2.5" />
+                          Deactive
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-1 font-display text-3xl font-bold text-[#1B3A26] tabular-nums">
                       {formatINR(cardPkg.priceInr)}
                     </p>
                     <p className="mt-0.5 text-xs font-bold text-[#1B3A26]">
                       {cardPkg.shortIncludes}
                     </p>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#5B5342]">
-                      {cardPkg.calloutNote}
-                    </p>
+                    {cardPkg.calloutNote && (
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#5B5342]">
+                        {cardPkg.calloutNote}
+                      </p>
+                    )}
                     <span className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#1F4A2E]">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      Tap to Activate with Wallet / Deposit
+                      {isPkgActive ? (
+                        <>
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Tap to Activate with Wallet / Deposit
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-3.5 w-3.5 text-[#6A604E]" />
+                          <span className="text-[#6A604E]">Currently Deactivated · Coming Soon</span>
+                        </>
+                      )}
                     </span>
                   </div>
                 </button>
@@ -471,112 +543,121 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
           </div>
         </div>
 
-        {/* Bottom Interactive Activation Bar for Currently Selected Package */}
+        {/* Bottom Interactive Activation Bar for Currently Selected Active Package */}
         <div className="mt-5 rounded-xl border border-[#DFD5BC] bg-white p-4 sm:p-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#5B5342]">
-                <span className="font-bold text-[#1B3A26]">
-                  {selectedPkg.name} · {selectedPkg.includes}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>Kit lasts {selectedPkg.kitLasts}</span>
-                {profile?.status === 'pending' && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#1F4A2E]">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      Activates Your Partner ID
+          {hasActiveSelectedPkg && selectedPkg ? (
+            <>
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#5B5342]">
+                    <span className="font-bold text-[#1B3A26]">
+                      {selectedPkg.name} · {selectedPkg.includes}
                     </span>
-                  </>
-                )}
-              </div>
-              <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                <p className="font-mono text-xl font-bold text-[#1B3A26] tabular-nums">
-                  {formatINR(selectedPkg.priceInr)}
-                </p>
-                <p className="text-xs text-[#2E4B38]">
-                  Sponsor Direct ({directRatePct}%):{' '}
-                  <strong className="font-mono text-[#1F4A2E]">+{formatINR(sponsorBonus)}</strong>
-                  <span aria-hidden="true"> · </span>
-                  Self Cashback ({cashbackPct}%):{' '}
-                  <strong className="font-mono text-[#1F4A2E]">+{formatINR(selfCashback)}</strong>
-                </p>
-              </div>
-            </div>
+                    <span aria-hidden="true">·</span>
+                    <span>Kit lasts {selectedPkg.kitLasts}</span>
+                    {profile?.status === 'pending' && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#1F4A2E]">
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Activates Your Partner ID
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                    <p className="font-mono text-xl font-bold text-[#1B3A26] tabular-nums">
+                      {formatINR(selectedPkg.priceInr)}
+                    </p>
+                    <p className="text-xs text-[#2E4B38]">
+                      Sponsor Direct ({directRatePct}%):{' '}
+                      <strong className="font-mono text-[#1F4A2E]">+{formatINR(sponsorBonus)}</strong>
+                      <span aria-hidden="true"> · </span>
+                      Self Cashback ({cashbackPct}%):{' '}
+                      <strong className="font-mono text-[#1F4A2E]">+{formatINR(selfCashback)}</strong>
+                    </p>
+                  </div>
+                </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              {isSignedIn ? (
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => {
-                    if (canPayWithWallet) {
-                      setActiveModalPkg(selectedPkg);
-                      setForceQrMode(false);
-                    } else {
-                      handleSelectPkg(selectedPkg);
-                    }
-                  }}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1F4A2E] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#143721] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Wallet className="h-4 w-4 text-[#FACC15]" />
-                  {canPayWithWallet
-                    ? `Buy with Wallet (${formatINR(selectedPkg.priceInr)})`
-                    : `Activate / Deposit (${formatINR(selectedPkg.priceInr)})`}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('signin')}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1F4A2E] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#143721] transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Wallet className="h-4 w-4 text-[#FACC15]" />
-                  Sign In to Activate Package
-                </button>
-              )}
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {isSignedIn ? (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => {
+                        if (canPayWithWallet) {
+                          setActiveModalPkg(selectedPkg);
+                          setForceQrMode(false);
+                        } else {
+                          handleSelectPkg(selectedPkg);
+                        }
+                      }}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1F4A2E] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#143721] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Wallet className="h-4 w-4 text-[#FACC15]" />
+                      {canPayWithWallet
+                        ? `Buy with Wallet (${formatINR(selectedPkg.priceInr)})`
+                        : `Activate / Deposit (${formatINR(selectedPkg.priceInr)})`}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal('signin')}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1F4A2E] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#143721] transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Wallet className="h-4 w-4 text-[#FACC15]" />
+                      Sign In to Activate Package
+                    </button>
+                  )}
 
-              <button
-                type="button"
-                onClick={handleQrCheckout}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#DF6D36] bg-[#FDF5EF] px-4 py-2.5 text-xs font-semibold text-[#B44B19] hover:bg-[#F9E8DB] transition-colors whitespace-nowrap shrink-0"
-              >
-                <QrCode className="h-4 w-4" />
-                Deposit / Pay via QR + UTR
-              </button>
-            </div>
-          </div>
-
-          {!isSignedIn ? (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5DEC9] bg-[#FAF5E8] px-3 py-2 text-xs text-[#4F4737]">
-              <span>
-                Tap any package row above to open payment options — activate instantly from Wallet or deposit via <strong>QR / UPI + UTR</strong> for Admin approval.
-              </span>
-              <button
-                type="button"
-                onClick={() => openAuthModal('signup')}
-                className="font-bold text-[#1F4A2E] underline underline-offset-2 whitespace-nowrap shrink-0"
-              >
-                Create Partner Account
-              </button>
-            </div>
-          ) : (
-            !canPayWithWallet && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-[#FFFBEB] px-3 py-2 text-xs text-amber-950">
-                <span>
-                  Wallet balance ({formatINR(walletBalance)}) is {formatINR(selectedPkg.priceInr - walletBalance)} short for instant wallet deduction. Tap any package or <strong>Deposit / Pay via QR + UTR</strong> — Admin approval will automatically activate your Partner ID.
-                </span>
-                {onOpenDeposit && (
                   <button
                     type="button"
-                    onClick={onOpenDeposit}
+                    onClick={handleQrCheckout}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#DF6D36] bg-[#FDF5EF] px-4 py-2.5 text-xs font-semibold text-[#B44B19] hover:bg-[#F9E8DB] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    Deposit / Pay via QR + UTR
+                  </button>
+                </div>
+              </div>
+
+              {!isSignedIn ? (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5DEC9] bg-[#FAF5E8] px-3 py-2 text-xs text-[#4F4737]">
+                  <span>
+                    Tap any active package row above to open payment options — activate instantly from Wallet or deposit via <strong>QR / UPI + UTR</strong> for Admin approval.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signup')}
                     className="font-bold text-[#1F4A2E] underline underline-offset-2 whitespace-nowrap shrink-0"
                   >
-                    Deposit to Wallet
+                    Create Partner Account
                   </button>
-                )}
-              </div>
-            )
+                </div>
+              ) : (
+                !canPayWithWallet && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-[#FFFBEB] px-3 py-2 text-xs text-amber-950">
+                    <span>
+                      Wallet balance ({formatINR(walletBalance)}) is {formatINR(selectedPkg.priceInr - walletBalance)} short for instant wallet deduction. Tap <strong>Deposit / Pay via QR + UTR</strong> — Admin approval will automatically activate your Partner ID.
+                    </span>
+                    {onOpenDeposit && (
+                      <button
+                        type="button"
+                        onClick={onOpenDeposit}
+                        className="font-bold text-[#1F4A2E] underline underline-offset-2 whitespace-nowrap shrink-0"
+                      >
+                        Deposit to Wallet
+                      </button>
+                    )}
+                  </div>
+                )
+              )}
+            </>
+          ) : (
+            <div className="flex items-center gap-2 text-xs text-[#5B5342]">
+              <Lock className="h-4 w-4 text-[#6A604E]" />
+              <span>All multi-kit packages are currently deactivated by Admin.</span>
+            </div>
           )}
 
           {confirmedOrder && !activeModalPkg && (

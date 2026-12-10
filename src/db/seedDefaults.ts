@@ -6,6 +6,7 @@ import {
   franchiseLevels,
   genealogyNodes,
   heroSlides,
+  jointCarePackages,
   mlmLevels,
   monthlyReports,
   notifications,
@@ -13,6 +14,7 @@ import {
   systemConfig,
   users,
 } from './schema.ts';
+import { JOINT_CARE_PACKAGES } from '../core/jointCarePackages.ts';
 import { syncUsersToGenealogyNodes } from './users.ts';
 
 let seedPromise: Promise<void> | null = null;
@@ -611,6 +613,22 @@ const SCHEMA_DDL_STATEMENTS: string[] = [
     updated_by text NOT NULL DEFAULT 'system',
     updated_at timestamp NOT NULL DEFAULT now()
   )`,
+  `CREATE TABLE IF NOT EXISTS joint_care_packages (
+    id text PRIMARY KEY,
+    "order" integer NOT NULL DEFAULT 1,
+    name text NOT NULL,
+    includes text NOT NULL,
+    short_includes text NOT NULL,
+    kits_count integer NOT NULL DEFAULT 1,
+    sessions_count integer NOT NULL DEFAULT 0,
+    kit_lasts text NOT NULL DEFAULT '1 month',
+    price_inr integer NOT NULL,
+    highlight text,
+    callout_title text,
+    callout_note text,
+    active boolean NOT NULL DEFAULT true,
+    updated_at timestamp NOT NULL DEFAULT now()
+  )`,
   // Backfill any columns added after initial database creation on existing VPS deployments
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS phone text`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash text`,
@@ -749,6 +767,30 @@ async function runSeedOnce() {
     await db.insert(catalog).values(SEED_SANDHYAHERBS_PRODUCTS).onConflictDoNothing();
   }
   await db.delete(catalog).where(inArray(catalog.id, DEMO_PRODUCT_IDS));
+
+  const [{ value: pkgCount }] = await db.select({ value: count() }).from(jointCarePackages);
+  if (pkgCount === 0) {
+    await db
+      .insert(jointCarePackages)
+      .values(
+        JOINT_CARE_PACKAGES.map((pkg, idx) => ({
+          id: pkg.id,
+          order: pkg.order ?? idx + 1,
+          name: pkg.name,
+          includes: pkg.includes,
+          shortIncludes: pkg.shortIncludes,
+          kitsCount: pkg.kitsCount,
+          sessionsCount: pkg.sessionsCount,
+          kitLasts: pkg.kitLasts,
+          priceInr: pkg.priceInr,
+          highlight: pkg.highlight ?? null,
+          calloutTitle: pkg.calloutTitle ?? null,
+          calloutNote: pkg.calloutNote ?? null,
+          active: pkg.active,
+        })),
+      )
+      .onConflictDoNothing();
+  }
 
   const [{ value: slideCount }] = await db.select({ value: count() }).from(heroSlides);
   if (slideCount === 0) {
