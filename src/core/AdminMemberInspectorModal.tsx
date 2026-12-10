@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Copy,
   Eye,
@@ -8,6 +9,7 @@ import {
   LogIn,
   Phone,
   ShieldCheck,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -31,10 +33,12 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
   onSwitchMember,
 }) => {
   const {
+    profile,
     mlmLevels,
     adminFetchMemberDetails,
     adminResetMemberPassword,
     adminImpersonateMember,
+    adminDeleteMember,
     showToast,
   } = useApp();
 
@@ -49,6 +53,9 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
   const [resetBusy, setResetBusy] = useState(false);
   const [lastSetPassword, setLastSetPassword] = useState<string | null>(null);
   const [impersonating, setImpersonating] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   useEffect(() => {
     if (!targetUid) {
@@ -56,6 +63,8 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
       setError(null);
       setNewPassword('');
       setLastSetPassword(null);
+      setDeleteOpen(false);
+      setDeleteConfirmText('');
       return;
     }
     let cancelled = false;
@@ -63,6 +72,8 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
     setError(null);
     setLastSetPassword(null);
     setNewPassword('');
+    setDeleteOpen(false);
+    setDeleteConfirmText('');
     adminFetchMemberDetails(targetUid)
       .then((res) => {
         if (!cancelled) {
@@ -161,6 +172,27 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
           : msg,
       );
       setImpersonating(false);
+    }
+  };
+
+  const isSelf = Boolean(activeMember && profile && activeMember.uid === profile.uid);
+  const isProtectedAdmin = Boolean(activeMember && (activeMember.role === 'admin' || isSelf));
+
+  const handlePermanentDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeMember || isProtectedAdmin || deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      return;
+    }
+    setDeleteBusy(true);
+    setError(null);
+    try {
+      await adminDeleteMember(activeMember.uid);
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to delete user from database.';
+      setError(msg);
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -608,6 +640,72 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
               )}
                 </>
               )}
+
+              {/* Separate Main Admin Danger Zone — Permanent Delete */}
+              <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+                    <div>
+                      <p className="text-xs font-bold text-rose-950">
+                        Danger Zone · Permanent Database Delete
+                      </p>
+                      <p className="text-[11px] text-rose-800/85">
+                        {isProtectedAdmin
+                          ? isSelf
+                            ? 'Aap apna khud ka active Main Admin account delete nahi kar sakte.'
+                            : 'Protected Admin role account ko pehle member role me badle bina delete nahi kiya ja sakta.'
+                          : 'Is user ka record, orders, wallet history aur genealogy pure database se permanently hatayein.'}
+                      </p>
+                    </div>
+                  </div>
+                  {!isProtectedAdmin && !deleteOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteOpen(true)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-700 px-3 text-xs font-bold text-white hover:bg-rose-800"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete User from DB
+                    </button>
+                  )}
+                </div>
+
+                {deleteOpen && !isProtectedAdmin && (
+                  <form
+                    onSubmit={handlePermanentDelete}
+                    className="flex flex-wrap items-center gap-2 border-t border-rose-200 pt-2.5"
+                  >
+                    <input
+                      type="text"
+                      value={deleteConfirmText}
+                      onChange={(e) => setDeleteConfirmText(e.target.value)}
+                      placeholder="Confirm karne ke liye DELETE type karein"
+                      disabled={deleteBusy}
+                      className="h-9 flex-1 min-w-[210px] rounded-lg border border-rose-300 bg-white px-3 font-mono text-xs text-[#0F2417]"
+                    />
+                    <button
+                      type="button"
+                      disabled={deleteBusy}
+                      onClick={() => {
+                        setDeleteOpen(false);
+                        setDeleteConfirmText('');
+                      }}
+                      className="h-9 rounded-lg border border-[#C7D7C0] bg-white px-3 text-xs font-semibold text-[#0F2417]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={deleteConfirmText.trim().toUpperCase() !== 'DELETE' || deleteBusy}
+                      className="inline-flex h-9 items-center gap-1 rounded-lg bg-rose-700 px-3.5 text-xs font-bold text-white hover:bg-rose-800 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {deleteBusy ? 'Deleting...' : 'Confirm Delete'}
+                    </button>
+                  </form>
+                )}
+              </div>
             </>
           ) : null}
         </div>

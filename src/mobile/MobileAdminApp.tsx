@@ -15,6 +15,10 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
+import {
+  AdminDeleteMemberModal,
+  type AdminDeletableMemberPreview,
+} from '../core/AdminDeleteMemberModal';
 import { AdminFranchiseManager } from '../core/AdminFranchiseManager';
 import { AdminMemberInspectorModal } from '../core/AdminMemberInspectorModal';
 import { AdminSecurityManager } from '../core/AdminSecurityManager';
@@ -31,6 +35,7 @@ type MobileAdminTab = 'reports' | 'wallet' | 'hero' | 'catalog' | 'mlm' | 'ranks
 
 export const MobileAdminApp: React.FC = () => {
   const {
+    profile,
     isAdmin,
     canApprovePayments,
     canApproveWithdrawals,
@@ -105,6 +110,7 @@ export const MobileAdminApp: React.FC = () => {
   const [expandedWdId, setExpandedWdId] = useState<string | null>(null);
   const [memberSearch, setMemberSearch] = useState('');
   const [inspectMemberUid, setInspectMemberUid] = useState<string | null>(null);
+  const [deleteMemberTarget, setDeleteMemberTarget] = useState<AdminDeletableMemberPreview | null>(null);
 
   // Hero editor state
   const [editingSlideId, setEditingSlideId] = useState<string | null>(null);
@@ -1814,14 +1820,30 @@ export const MobileAdminApp: React.FC = () => {
                           {m.phone || m.email}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={allMembers.length === 0}
-                        onClick={() => setInspectMemberUid(m.uid)}
-                        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[#14532D] px-3 text-[11px] font-bold text-white disabled:opacity-40"
-                      >
-                        <Eye className="h-3.5 w-3.5" /> Inspect / Login
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={allMembers.length === 0}
+                          onClick={() => setInspectMemberUid(m.uid)}
+                          className="inline-flex h-9 items-center gap-1 rounded-xl bg-[#14532D] px-2.5 text-[11px] font-bold text-white disabled:opacity-40"
+                        >
+                          <Eye className="h-3.5 w-3.5" /> Inspect
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            !isAdmin ||
+                            allMembers.length === 0 ||
+                            m.role === 'admin' ||
+                            m.uid === profile?.uid
+                          }
+                          aria-label={`Delete ${m.displayName}`}
+                          onClick={() => setDeleteMemberTarget(m)}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 disabled:opacity-40"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -1883,6 +1905,14 @@ export const MobileAdminApp: React.FC = () => {
         memberPreview={allMembers.find((m) => m.uid === inspectMemberUid) || null}
         onClose={() => setInspectMemberUid(null)}
         onSwitchMember={(uid) => setInspectMemberUid(uid)}
+      />
+
+      <AdminDeleteMemberModal
+        member={deleteMemberTarget}
+        onClose={() => setDeleteMemberTarget(null)}
+        onDeleted={(uid) => {
+          if (inspectMemberUid === uid) setInspectMemberUid(null);
+        }}
       />
 
       {previewProofUrl && (

@@ -22,6 +22,10 @@ import {
   Wallet,
   XCircle,
 } from 'lucide-react';
+import {
+  AdminDeleteMemberModal,
+  type AdminDeletableMemberPreview,
+} from '../core/AdminDeleteMemberModal';
 import { AdminFranchiseManager } from '../core/AdminFranchiseManager';
 import { AdminMemberInspectorModal } from '../core/AdminMemberInspectorModal';
 import { AdminSecurityManager } from '../core/AdminSecurityManager';
@@ -38,6 +42,7 @@ type AdminTab = 'analytics' | 'wallet' | 'hero' | 'catalog' | 'mlm' | 'ranks' | 
 
 export const DesktopAdmin: React.FC = () => {
   const {
+    profile,
     isAdmin,
     isSubAdmin,
     canApprovePayments,
@@ -138,6 +143,7 @@ export const DesktopAdmin: React.FC = () => {
   const [expandedWdId, setExpandedWdId] = useState<string | null>(null);
   const [memberSearch, setMemberSearch] = useState('');
   const [inspectMemberUid, setInspectMemberUid] = useState<string | null>(null);
+  const [deleteMemberTarget, setDeleteMemberTarget] = useState<AdminDeletableMemberPreview | null>(null);
 
   const [levelDrafts, setLevelDrafts] = useState<MlmLevelTier[]>(mlmLevels);
   const [levelsSaving, setLevelsSaving] = useState(false);
@@ -2513,7 +2519,7 @@ export const DesktopAdmin: React.FC = () => {
                     <th className="px-3 py-2.5 font-semibold">Rank</th>
                     <th className="px-3 py-2.5 font-semibold">Role</th>
                     <th className="px-3 py-2.5 font-semibold">Status</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">Inspect / Login</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">Actions (Inspect / Delete)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#DCE6D6]">
@@ -2595,14 +2601,34 @@ export const DesktopAdmin: React.FC = () => {
                           </select>
                         </td>
                         <td className="px-3 py-2.5 text-right">
-                          <button
-                            type="button"
-                            disabled={allMembers.length === 0}
-                            onClick={() => setInspectMemberUid(m.uid)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#14532D] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-40"
-                          >
-                            <Eye className="h-3.5 w-3.5" /> Inspect / Login
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={allMembers.length === 0}
+                              onClick={() => setInspectMemberUid(m.uid)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#14532D] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-40"
+                            >
+                              <Eye className="h-3.5 w-3.5" /> Inspect / Login
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                !isAdmin ||
+                                allMembers.length === 0 ||
+                                m.role === 'admin' ||
+                                m.uid === profile?.uid
+                              }
+                              title={
+                                m.role === 'admin' || m.uid === profile?.uid
+                                  ? 'Protected Admin account'
+                                  : `Delete ${m.displayName} permanently from database`
+                              }
+                              onClick={() => setDeleteMemberTarget(m)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Delete
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -2620,6 +2646,15 @@ export const DesktopAdmin: React.FC = () => {
         memberPreview={allMembers.find((m) => m.uid === inspectMemberUid) || null}
         onClose={() => setInspectMemberUid(null)}
         onSwitchMember={(uid) => setInspectMemberUid(uid)}
+      />
+
+      {/* Separate Permanent Database Delete Confirmation Modal */}
+      <AdminDeleteMemberModal
+        member={deleteMemberTarget}
+        onClose={() => setDeleteMemberTarget(null)}
+        onDeleted={(uid) => {
+          if (inspectMemberUid === uid) setInspectMemberUid(null);
+        }}
       />
 
       {/* Payment Proof Screenshot Modal */}

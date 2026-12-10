@@ -54,6 +54,7 @@ import {
   type AuthRequest,
 } from './src/middleware/auth.ts';
 import { JOINT_CARE_PACKAGES } from './src/core/jointCarePackages.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -3591,6 +3592,104 @@ async function startServer() {
     } catch (err) {
       console.error('Admin impersonate member failed:', err);
       res.status(500).json({ error: 'Unable to open member session.' });
+    }
+  });
+
+  // Permanent User Deletion from Entire Database (Unlocked Main Admin / super_admin ONLY)
+  app.delete('/api/admin/members/:uid', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Main Admin session required.' });
+        return;
+      }
+
+      const targetUid = String(req.params.uid || '').trim().slice(0, 128);
+      if (!targetUid) {
+        res.status(400).json({ error: 'Member UID required.' });
+        return;
+      }
+
+      if (targetUid === req.user!.uid) {
+        res.status(403).json({ error: 'You cannot delete your own active Main Admin account.' });
+        return;
+      }
+
+      const [target] = await db.select().from(users).where(eq(users.uid, targetUid)).limit(1);
+      if (!target) {
+        res.status(404).json({ error: 'Member account not found.' });
+        return;
+      }
+
+      if (
+        target.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() ||
+        target.role === 'admin'
+      ) {
+        res.status(403).json({
+          error: 'Protected Main Admin account cannot be deleted. Change role first if intended.',
+        });
+        return;
+      }
+
+      await db.transaction(async (tx) => {
+        const nextSponsorUid =
+          target.sponsorUid && target.sponsorUid !== targetUid ? target.sponsorUid : null;
+        const nextSponsorCode = nextSponsorUid ? target.sponsorCode || '' : '';
+
+        // 1. Re-link direct downline members & genealogy nodes to deleted user's upline (or root)
+        await tx
+          .update(users)
+          .set({
+            sponsorUid: nextSponsorUid,
+            sponsorCode: nextSponsorCode,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(users.sponsorUid, targetUid), ne(users.uid, targetUid)));
+
+        await tx
+          .update(genealogyNodes)
+          .set({
+            sponsorUid: nextSponsorUid || '',
+            updatedAt: new Date(),
+          })
+          .where(and(eq(genealogyNodes.sponsorUid, targetUid), ne(genealogyNodes.uid, targetUid)));
+
+        await tx
+          .update(genealogyNodes)
+          .set({
+            parentNodeId: nextSponsorUid || '',
+            leg: nextSponsorUid ? 'direct' : 'root',
+            updatedAt: new Date(),
+          })
+          .where(and(eq(genealogyNodes.parentNodeId, targetUid), ne(genealogyNodes.uid, targetUid)));
+
+        // 2. Delete all dependent records referencing users.uid or belonging to this user
+        await tx.delete(orders).where(eq(orders.userId, targetUid));
+        await tx.delete(commissions).where(eq(commissions.userId, targetUid));
+        await tx.delete(depositRequests).where(eq(depositRequests.userId, targetUid));
+        await tx.delete(withdrawalRequests).where(eq(withdrawalRequests.userId, targetUid));
+        await tx.delete(franchiseInquiries).where(eq(franchiseInquiries.userId, targetUid));
+        await tx.delete(notifications).where(eq(notifications.userId, targetUid));
+        await tx.delete(subAdmins).where(eq(subAdmins.uid, targetUid));
+        await tx.delete(genealogyNodes).where(eq(genealogyNodes.uid, targetUid));
+
+        // 3. Delete the primary user record
+        await tx.delete(users).where(eq(users.uid, targetUid));
+      });
+
+      if (!targetUid.startsWith('usr-') && !targetUid.startsWith('kc-') && !targetUid.startsWith('sub-')) {
+        adminAuth.deleteUser(targetUid).catch(() => undefined);
+      }
+
+      res.json({
+        ok: true,
+        deletedUid: targetUid,
+        memberCode: target.memberCode,
+        displayName: target.displayName,
+      });
+    } catch (err) {
+      console.error('Delete member from database failed:', err);
+      res.status(500).json({ error: 'Unable to delete member from database.' });
     }
   });
 

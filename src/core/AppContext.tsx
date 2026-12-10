@@ -264,6 +264,7 @@ interface AppContextValue {
   adminFetchMemberDetails: (targetUid: string) => Promise<AdminMemberDetailsPayload>;
   adminResetMemberPassword: (targetUid: string, newPassword: string) => Promise<void>;
   adminImpersonateMember: (targetUid: string) => Promise<void>;
+  adminDeleteMember: (targetUid: string) => Promise<void>;
   adminApprovePayout: (commissionId: string) => Promise<void>;
   adminReviewDeposit: (
     depositId: string,
@@ -1896,6 +1897,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [apiFetch, refreshMemberState, refreshPublicBootstrap, showToast],
   );
 
+  const adminDeleteMember = useCallback(
+    async (targetUid: string) => {
+      const res = await apiFetch<{
+        ok: boolean;
+        deletedUid: string;
+        memberCode: string;
+        displayName: string;
+      }>(`/api/admin/members/${encodeURIComponent(targetUid)}`, {
+        method: 'DELETE',
+      });
+      await Promise.all([refreshAdminDashboard(), refreshPublicBootstrap()]);
+      showToast(
+        `User permanently deleted from database: ${res.displayName} (${res.memberCode}).`,
+      );
+    },
+    [apiFetch, refreshAdminDashboard, refreshPublicBootstrap, showToast],
+  );
+
   const adminApprovePayout = useCallback(
     async (commissionId: string) => {
       await apiFetch(`/api/admin/commissions/${encodeURIComponent(commissionId)}/approve`, {
@@ -2147,6 +2166,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     adminFetchMemberDetails,
     adminResetMemberPassword,
     adminImpersonateMember,
+    adminDeleteMember,
     adminApprovePayout,
     adminReviewDeposit,
     adminReviewWithdrawal,
