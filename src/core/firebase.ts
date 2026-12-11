@@ -1,6 +1,8 @@
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  initializeAuth,
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
@@ -9,7 +11,10 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+export const auth = initializeAuth(app, {
+  persistence: browserSessionPersistence,
+  popupRedirectResolver: browserPopupRedirectResolver,
+});
 export const googleAuthProvider = new GoogleAuthProvider();
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'sahilhussain19@gmail.com';

@@ -1622,6 +1622,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ifscCode?: string;
     }) => {
       if (!authUser || !profile) throw new Error('Sign in required.');
+      if (profile.status !== 'active') {
+        throw new Error(
+          profile.status === 'suspended'
+            ? 'Your partner account is suspended. Contact clinic support.'
+            : 'Your Partner ID is Pending Activation. Please activate your own ID first before requesting a withdrawal.',
+        );
+      }
       await apiFetch('/api/withdrawals', { method: 'POST', body: params });
       await refreshMemberState();
       showToast(`Withdrawal request for ₹${Math.round(params.amount)} submitted.`);

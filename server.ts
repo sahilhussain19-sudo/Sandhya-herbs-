@@ -77,9 +77,11 @@ function formatCookieHeader(name: string, value: string, maxAgeSec: number, isHt
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     'Path=/',
-    `Max-Age=${maxAgeSec}`,
     'HttpOnly',
   ];
+  if (maxAgeSec <= 0) {
+    parts.push('Max-Age=0');
+  }
   if (isHttps) {
     parts.push('Secure', 'SameSite=None', 'Partitioned');
   } else {
@@ -1985,11 +1987,30 @@ async function startServer() {
     }
   });
 
-  // Withdrawal Request
+  // Withdrawal Request (requires active Partner ID)
   app.post('/api/withdrawals', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const callerUid = req.user!.uid;
+      const [memberStatusRow] = await db
+        .select({ uid: users.uid, status: users.status })
+        .from(users)
+        .where(eq(users.uid, callerUid))
+        .limit(1);
+      if (!memberStatusRow) {
+        res.status(404).json({ error: 'Partner profile not found.' });
+        return;
+      }
+      if (memberStatusRow.status !== 'active') {
+        res.status(403).json({
+          error:
+            memberStatusRow.status === 'suspended'
+              ? 'Your partner account is suspended. Contact clinic support.'
+              : 'Your Partner ID is Pending Activation. Please activate your own ID first before requesting a withdrawal.',
+        });
+        return;
+      }
+
       const body = req.body as {
         amount?: unknown;
         payoutMethod?: unknown;
@@ -2040,11 +2061,27 @@ async function startServer() {
             walletBalance: sql`GREATEST(0, ${users.walletBalance} - ${amount})`,
             updatedAt: new Date(),
           })
-          .where(and(eq(users.uid, callerUid), gte(users.walletBalance, amount)))
+          .where(
+            and(
+              eq(users.uid, callerUid),
+              eq(users.status, 'active'),
+              gte(users.walletBalance, amount),
+            ),
+          )
           .returning();
         if (!debitedMember) {
-          const [existsCheck] = await tx.select({ uid: users.uid }).from(users).where(eq(users.uid, callerUid)).limit(1);
-          throw new Error(existsCheck ? 'Insufficient wallet balance.' : 'Partner profile not found.');
+          const [existsCheck] = await tx
+            .select({ uid: users.uid, status: users.status })
+            .from(users)
+            .where(eq(users.uid, callerUid))
+            .limit(1);
+          if (!existsCheck) {
+            throw new Error('Partner profile not found.');
+          }
+          if (existsCheck.status !== 'active') {
+            throw new Error('Your Partner ID is Pending Activation. Please activate your own ID first before requesting a withdrawal.');
+          }
+          throw new Error('Insufficient wallet balance.');
         }
         const member = debitedMember;
 
@@ -2092,7 +2129,12 @@ async function startServer() {
       res.status(201).json({ ok: true });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to submit withdrawal.';
-      res.status(msg.includes('Insufficient wallet balance') ? 400 : 500).json({ error: msg });
+      const status = msg.includes('Pending Activation')
+        ? 403
+        : msg.includes('Insufficient wallet balance')
+          ? 400
+          : 500;
+      res.status(status).json({ error: msg });
     }
   });
 

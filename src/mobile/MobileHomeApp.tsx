@@ -71,7 +71,9 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
 
   const [slideIdx, setSlideIdx] = useState(0);
   const [syncingTeam, setSyncingTeam] = useState(false);
-  const [portalMode, setPortalMode] = useState<'signup' | 'signin'>('signup');
+  const [portalMode, setPortalMode] = useState<'signup' | 'signin'>(
+    incomingReferralCode ? 'signup' : 'signin',
+  );
   const [fullNameInput, setFullNameInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
   const [emailInput, setEmailInput] = useState('');

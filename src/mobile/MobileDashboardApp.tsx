@@ -1178,6 +1178,31 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
               </button>
             </div>
             <form onSubmit={handleWithdraw} className="mt-3 space-y-3">
+              {profile.status !== 'active' && (
+                <div className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+                  <p className="font-bold">Withdrawal Locked — Activate Your ID First</p>
+                  <p className="text-[11px] text-amber-900">
+                    {profile.status === 'suspended'
+                      ? 'Your Partner ID is currently suspended. Contact clinic support.'
+                      : 'Your Partner ID is Pending Activation. Please activate your own ID first before requesting a withdrawal.'}
+                  </p>
+                  {profile.status === 'pending' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWithdrawOpen(false);
+                        setActError(null);
+                        setActSuccessMsg(null);
+                        setActivateOpen(true);
+                      }}
+                      className="h-9 w-full rounded-xl bg-[#14532D] text-xs font-bold text-white active:scale-[0.98]"
+                    >
+                      Activate My ID Now
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-[#2E4B38]">
                   {t(language, 'payoutAmount')} (Available: {formatINR(profile.walletBalance)})
@@ -1269,10 +1294,18 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
               )}
               <button
                 type="submit"
-                disabled={wdSubmitting || profile.walletBalance < systemConfig.minPayoutAmount}
+                disabled={
+                  wdSubmitting ||
+                  profile.status !== 'active' ||
+                  profile.walletBalance < systemConfig.minPayoutAmount
+                }
                 className="h-12 w-full rounded-2xl bg-[#14532D] text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-50"
               >
-                {wdSubmitting ? 'Submitting...' : t(language, 'requestPayout')}
+                {profile.status !== 'active'
+                  ? 'Activate Your ID to Withdraw'
+                  : wdSubmitting
+                    ? 'Submitting...'
+                    : t(language, 'requestPayout')}
               </button>
             </form>
           </div>

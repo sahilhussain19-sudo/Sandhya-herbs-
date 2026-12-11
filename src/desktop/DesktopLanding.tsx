@@ -83,7 +83,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
   const [sliderPaused, setSliderPaused] = useState(false);
   const [syncingTeam, setSyncingTeam] = useState(false);
   const [portalMode, setPortalMode] = useState<'signup' | 'signin'>(
-    incomingReferralCode ? 'signup' : 'signup',
+    incomingReferralCode ? 'signup' : 'signin',
   );
   const [fullNameInput, setFullNameInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
