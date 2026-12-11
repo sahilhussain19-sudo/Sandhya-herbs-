@@ -247,7 +247,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
 
   return (
     <section
-      className={`border border-[#DFD5BC] bg-[#F7F1E3] ${
+      className={`min-w-0 w-full border border-[#DFD5BC] bg-[#F7F1E3] ${
         compact ? 'rounded-3xl p-4 space-y-4' : 'rounded-2xl p-6 space-y-6'
       }`}
     >
@@ -320,7 +320,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
       </div>
 
       {/* Main Package Heading + Diamond Rule (Exact Reference Match) */}
-      <div className="border-t border-[#E3D8BE] pt-5">
+      <div className="min-w-0 border-t border-[#E3D8BE] pt-5">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2
@@ -356,87 +356,86 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
         {/* Table + Side Callout Highlight Cards */}
         <div className={`mt-5 grid gap-5 ${compact ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12 items-start'}`}>
           {/* 7-Row Joint Care Package Comparison Table */}
-          <div className={`${compact ? '' : 'lg:col-span-8'} overflow-hidden rounded-xl border border-[#DFD5BC] bg-[#FFFDF8]`}>
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="bg-[#1F4A2E] text-white">
-                  <th className={`${compact ? 'px-2.5 py-2.5 text-[11px]' : 'px-4 py-3 text-xs'} font-semibold`}>
-                    Package
-                  </th>
-                  <th className={`${compact ? 'px-2 py-2.5 text-[11px]' : 'px-4 py-3 text-xs'} font-semibold`}>
-                    Includes
-                  </th>
-                  {!compact && (
-                    <th className="px-4 py-3 text-xs font-semibold whitespace-nowrap">Kit lasts</th>
-                  )}
-                  <th className={`${compact ? 'px-2.5 py-2.5 text-[11px]' : 'px-4 py-3 text-xs'} text-right font-semibold`}>
-                    Price
-                  </th>
-                  <th className={`${compact ? 'px-2 py-2.5 text-[11px]' : 'px-4 py-3 text-xs'} text-right font-semibold`}>
-                    Action
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E7DEC8]">
-                {jointCarePackages.map((pkg, idx) => {
-                  const isPkgActive = pkg.active !== false;
-                  const isHighlighted = Boolean(pkg.highlight);
-                  const isSelected = Boolean(selectedPkg && pkg.id === selectedPkg.id && isPkgActive);
-                  const purchasedState = purchasedPkgNames.get(pkg.id);
+          <div className={`${compact ? '' : 'lg:col-span-8'} min-w-0 space-y-1.5`}>
+            {compact && (
+              <p className="text-[10.5px] font-medium text-[#5B5342]">
+                ← Swipe left / right to view all package columns →
+              </p>
+            )}
+            <div className="w-full min-w-0 overflow-x-auto touch-pan-x rounded-xl border border-[#DFD5BC] bg-[#FFFDF8]">
+              <table className={`w-full border-collapse text-left ${compact ? 'min-w-[560px]' : ''}`}>
+                <thead>
+                  <tr className="bg-[#1F4A2E] text-white">
+                    <th className={`${compact ? 'px-3 py-2.5 text-[11px]' : 'px-4 py-3 text-xs'} font-semibold whitespace-nowrap`}>
+                      Package
+                    </th>
+                    <th className={`${compact ? 'px-3 py-2.5 text-[11px]' : 'px-4 py-3 text-xs'} font-semibold whitespace-nowrap`}>
+                      Includes
+                    </th>
+                    <th className={`${compact ? 'px-3 py-2.5 text-[11px]' : 'px-4 py-3 text-xs'} font-semibold whitespace-nowrap`}>
+                      Kit lasts
+                    </th>
+                    <th className={`${compact ? 'px-3 py-2.5 text-[11px]' : 'px-4 py-3 text-xs'} text-right font-semibold whitespace-nowrap`}>
+                      Price
+                    </th>
+                    <th className={`${compact ? 'px-3 py-2.5 text-[11px]' : 'px-4 py-3 text-xs'} text-right font-semibold whitespace-nowrap`}>
+                      Action
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E7DEC8]">
+                  {jointCarePackages.map((pkg, idx) => {
+                    const isPkgActive = pkg.active !== false;
+                    const isHighlighted = Boolean(pkg.highlight);
+                    const isSelected = Boolean(selectedPkg && pkg.id === selectedPkg.id && isPkgActive);
+                    const purchasedState = purchasedPkgNames.get(pkg.id);
 
-                  return (
-                    <tr
-                      key={pkg.id}
-                      onClick={() => isPkgActive && handleSelectPkg(pkg)}
-                      className={`transition-colors ${
-                        !isPkgActive
-                          ? 'bg-[#F3EFE4]/70 opacity-60 cursor-not-allowed'
-                          : isHighlighted
-                            ? 'cursor-pointer bg-[#F6DFCE] hover:bg-[#F3D3BC]'
-                            : idx % 2 === 0
-                              ? 'cursor-pointer bg-[#FFFDF8] hover:bg-[#FBF4E5]'
-                              : 'cursor-pointer bg-[#FAF4E7] hover:bg-[#F4EBDA]'
-                      } ${isSelected ? 'ring-2 ring-inset ring-[#1F4A2E]' : ''}`}
-                    >
-                      <td className={`${compact ? 'px-2.5 py-3 text-xs' : 'px-4 py-3 text-sm'} font-bold text-[#1B3A26] whitespace-nowrap`}>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span>{pkg.name}</span>
-                          {!isPkgActive ? (
-                            <span className="rounded bg-[#E5DEC9] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#5B5342]">
-                              Deactive
-                            </span>
-                          ) : (
-                            purchasedState === 'paid' && (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-[#1F4A2E]" aria-label="Purchased" />
-                            )
-                          )}
-                        </span>
-                      </td>
-                      <td className={`${compact ? 'px-2 py-3 text-[11px]' : 'px-4 py-3 text-sm'} text-[#2F352E]`}>
-                        <span>{pkg.includes}</span>
-                        {compact && (
-                          <span className="block text-[10px] text-[#6A604E]">
-                            Kit lasts {pkg.kitLasts}
+                    return (
+                      <tr
+                        key={pkg.id}
+                        onClick={() => isPkgActive && handleSelectPkg(pkg)}
+                        className={`transition-colors ${
+                          !isPkgActive
+                            ? 'bg-[#F3EFE4]/70 opacity-60 cursor-not-allowed'
+                            : isHighlighted
+                              ? 'cursor-pointer bg-[#F6DFCE] hover:bg-[#F3D3BC]'
+                              : idx % 2 === 0
+                                ? 'cursor-pointer bg-[#FFFDF8] hover:bg-[#FBF4E5]'
+                                : 'cursor-pointer bg-[#FAF4E7] hover:bg-[#F4EBDA]'
+                        } ${isSelected ? 'ring-2 ring-inset ring-[#1F4A2E]' : ''}`}
+                      >
+                        <td className={`${compact ? 'px-3 py-3 text-xs' : 'px-4 py-3 text-sm'} font-bold text-[#1B3A26] whitespace-nowrap`}>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>{pkg.name}</span>
+                            {!isPkgActive ? (
+                              <span className="rounded bg-[#E5DEC9] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#5B5342]">
+                                Deactive
+                              </span>
+                            ) : (
+                              purchasedState === 'paid' && (
+                                <CheckCircle2 className="h-3.5 w-3.5 text-[#1F4A2E]" aria-label="Purchased" />
+                              )
+                            )}
                           </span>
-                        )}
-                      </td>
-                      {!compact && (
-                        <td className="px-4 py-3 text-sm text-[#2F352E] whitespace-nowrap">
+                        </td>
+                        <td className={`${compact ? 'px-3 py-3 text-[11px] min-w-[200px]' : 'px-4 py-3 text-sm'} text-[#2F352E]`}>
+                          <span>{pkg.includes}</span>
+                        </td>
+                        <td className={`${compact ? 'px-3 py-3 text-[11px]' : 'px-4 py-3 text-sm'} text-[#2F352E] whitespace-nowrap`}>
                           {pkg.kitLasts}
                         </td>
-                      )}
-                      <td
-                        className={`${compact ? 'px-2.5 py-3 text-xs' : 'px-4 py-3 text-sm'} text-right font-mono font-bold tabular-nums whitespace-nowrap ${
-                          !isPkgActive
-                            ? 'text-[#6A604E]'
-                            : isHighlighted
-                              ? 'text-[#D96832]'
-                              : 'text-[#1B3A26]'
-                        }`}
-                      >
-                        {formatINR(pkg.priceInr)}
-                      </td>
-                      <td className={`${compact ? 'px-2 py-3' : 'px-4 py-3'} text-right whitespace-nowrap`}>
+                        <td
+                          className={`${compact ? 'px-3 py-3 text-xs' : 'px-4 py-3 text-sm'} text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+                            !isPkgActive
+                              ? 'text-[#6A604E]'
+                              : isHighlighted
+                                ? 'text-[#D96832]'
+                                : 'text-[#1B3A26]'
+                          }`}
+                        >
+                          {formatINR(pkg.priceInr)}
+                        </td>
+                        <td className={`${compact ? 'px-3 py-3' : 'px-4 py-3'} text-right whitespace-nowrap`}>
                         {isPkgActive ? (
                           <button
                             type="button"
@@ -473,12 +472,19 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
                     </tr>
                   );
                 })}
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* Right Highlight Callout Cards */}
-          <div className={`${compact ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : 'lg:col-span-4 space-y-4'}`}>
+          <div
+            className={`${
+              compact
+                ? 'min-w-0 flex gap-3 overflow-x-auto snap-x snap-mandatory touch-pan-x pb-1'
+                : 'lg:col-span-4 space-y-4'
+            }`}
+          >
             {highlightCalloutPkgs.map((cardPkg) => {
               const isPkgActive = cardPkg.active !== false;
               const isCardSelected = Boolean(selectedPkg && selectedPkg.id === cardPkg.id && isPkgActive);
@@ -488,7 +494,9 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
                   type="button"
                   disabled={!isPkgActive}
                   onClick={() => isPkgActive && handleSelectPkg(cardPkg)}
-                  className={`flex w-full items-stretch gap-3.5 rounded-xl border p-4 text-left transition-all ${
+                  className={`flex items-stretch gap-3.5 rounded-xl border p-4 text-left transition-all ${
+                    compact ? 'min-w-[84%] sm:min-w-0 sm:flex-1 shrink-0 snap-start' : 'w-full'
+                  } ${
                     !isPkgActive
                       ? 'cursor-not-allowed border-[#E5DEC9] bg-[#F7F3E8] opacity-65'
                       : isCardSelected
