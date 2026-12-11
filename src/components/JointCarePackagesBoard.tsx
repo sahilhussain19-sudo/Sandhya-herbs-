@@ -362,7 +362,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
                 ← Swipe left / right to view all package columns →
               </p>
             )}
-            <div className="w-full min-w-0 overflow-x-auto touch-pan-x rounded-xl border border-[#DFD5BC] bg-[#FFFDF8]">
+            <div className="w-full min-w-0 overflow-x-auto touch-auto rounded-xl border border-[#DFD5BC] bg-[#FFFDF8]">
               <table className={`w-full border-collapse text-left ${compact ? 'min-w-[560px]' : ''}`}>
                 <thead>
                   <tr className="bg-[#1F4A2E] text-white">
@@ -481,7 +481,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
           <div
             className={`${
               compact
-                ? 'min-w-0 flex gap-3 overflow-x-auto snap-x snap-mandatory touch-pan-x pb-1'
+                ? 'min-w-0 flex gap-3 overflow-x-auto snap-x snap-mandatory touch-auto pb-1'
                 : 'lg:col-span-4 space-y-4'
             }`}
           >
