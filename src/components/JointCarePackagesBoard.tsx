@@ -248,7 +248,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
   return (
     <section
       className={`min-w-0 w-full border border-[#DFD5BC] bg-[#F7F1E3] ${
-        compact ? 'rounded-3xl p-4 space-y-4' : 'rounded-2xl p-6 space-y-6'
+        compact ? 'rounded-2xl px-2.5 py-3.5 space-y-3.5' : 'rounded-2xl p-5 space-y-6'
       }`}
     >
       {/* Benefits Overview Section (Matches Top Half of Reference Brochure) */}
@@ -354,16 +354,16 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
         </div>
 
         {/* Table + Side Callout Highlight Cards */}
-        <div className={`mt-5 grid gap-5 ${compact ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12 items-start'}`}>
+        <div className={`mt-5 grid gap-4 ${compact ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12 items-start'}`}>
           {/* 7-Row Joint Care Package Comparison Table */}
-          <div className={`${compact ? '' : 'lg:col-span-8'} min-w-0 space-y-1.5`}>
+          <div className={`${compact ? '' : 'lg:col-span-9'} min-w-0 space-y-1.5`}>
             {compact && (
               <p className="text-[10.5px] font-medium text-[#5B5342]">
                 ← Swipe left / right to view all package columns →
               </p>
             )}
             <div className="w-full min-w-0 overflow-x-auto touch-auto rounded-xl border border-[#DFD5BC] bg-[#FFFDF8]">
-              <table className={`w-full border-collapse text-left ${compact ? 'min-w-[560px]' : ''}`}>
+              <table className={`w-full border-collapse text-left ${compact ? 'min-w-[660px]' : ''}`}>
                 <thead>
                   <tr className="bg-[#1F4A2E] text-white">
                     <th className={`${compact ? 'px-3 py-2.5 text-[11px]' : 'px-4 py-3 text-xs'} font-semibold whitespace-nowrap`}>
@@ -418,7 +418,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
                             )}
                           </span>
                         </td>
-                        <td className={`${compact ? 'px-3 py-3 text-[11px] min-w-[200px]' : 'px-4 py-3 text-sm'} text-[#2F352E]`}>
+                        <td className={`${compact ? 'px-3.5 py-3 text-[11.5px] min-w-[235px]' : 'px-4 py-3 text-sm'} text-[#2F352E]`}>
                           <span>{pkg.includes}</span>
                         </td>
                         <td className={`${compact ? 'px-3 py-3 text-[11px]' : 'px-4 py-3 text-sm'} text-[#2F352E] whitespace-nowrap`}>
@@ -482,7 +482,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
             className={`${
               compact
                 ? 'min-w-0 flex gap-3 overflow-x-auto snap-x snap-mandatory touch-auto pb-1'
-                : 'lg:col-span-4 space-y-4'
+                : 'lg:col-span-3 space-y-4'
             }`}
           >
             {highlightCalloutPkgs.map((cardPkg) => {
@@ -495,7 +495,7 @@ export const JointCarePackagesBoard: React.FC<JointCarePackagesBoardProps> = ({
                   disabled={!isPkgActive}
                   onClick={() => isPkgActive && handleSelectPkg(cardPkg)}
                   className={`flex items-stretch gap-3.5 rounded-xl border p-4 text-left transition-all ${
-                    compact ? 'min-w-[84%] sm:min-w-0 sm:flex-1 shrink-0 snap-start' : 'w-full'
+                    compact ? 'min-w-[92%] sm:min-w-0 sm:flex-1 shrink-0 snap-start' : 'w-full'
                   } ${
                     !isPkgActive
                       ? 'cursor-not-allowed border-[#E5DEC9] bg-[#F7F3E8] opacity-65'

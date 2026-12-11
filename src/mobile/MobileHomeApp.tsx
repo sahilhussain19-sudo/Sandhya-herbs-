@@ -560,7 +560,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
       </section>
 
       {/* Joint Care Packages Plan System (Home Page Working Model) */}
-      <div className="mx-2 mt-3.5">
+      <div className="mx-1.5 mt-3.5">
         <JointCarePackagesBoard
           compact
           onOpenCart={onOpenCart}
