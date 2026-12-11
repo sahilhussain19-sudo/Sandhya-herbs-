@@ -778,10 +778,19 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                     type="tel"
                     inputMode="numeric"
                     autoComplete="tel-national"
-                    maxLength={12}
+                    maxLength={14}
                     required
                     value={phoneInput}
-                    onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      const normalized =
+                        digits.length > 10 && digits.startsWith('91')
+                          ? digits.slice(2, 12)
+                          : digits.length > 10 && digits.startsWith('0')
+                            ? digits.slice(1, 11)
+                            : digits.slice(0, 10);
+                      setPhoneInput(normalized);
+                    }}
                     placeholder={`${t(language, 'mobileLabel')} *`}
                     className="h-11 w-full rounded-r-xl border border-[#DCE4D5] bg-[#FCFDFA] px-3 font-mono text-sm text-[#111827] focus:border-[#145A1A] focus:outline-none"
                   />

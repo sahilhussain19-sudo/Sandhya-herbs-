@@ -338,12 +338,16 @@ function cleanupExpiredIntents() {
   }
 }
 
-async function startServer() {
+async function ensureSeedDataSafe(): Promise<void> {
   try {
     await ensureSeedData();
   } catch (seedErr) {
-    console.error('Database schema/seed initialization failed at startup:', seedErr);
+    console.warn('Database seed/sync deferred:', seedErr);
   }
+}
+
+async function startServer() {
+  await ensureSeedDataSafe();
   await initPersistentSessionSecret();
   const app = express();
   app.disable('x-powered-by');
@@ -397,7 +401,7 @@ async function startServer() {
   app.get('/api/public/bootstrap', async (_req: Request, res: Response) => {
     try {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const [
         catalogRows,
         packageRows,
@@ -414,10 +418,17 @@ async function startServer() {
           .select()
           .from(jointCarePackages)
           .orderBy(asc(jointCarePackages.order), asc(jointCarePackages.priceInr))
-          .limit(100),
+          .limit(100)
+          .catch(() => JOINT_CARE_PACKAGES.map((pkg, idx) => ({ ...pkg, order: pkg.order ?? idx + 1, updatedAt: new Date() }))),
         db.select().from(heroSlides).where(gte(heroSlides.order, 0)).orderBy(asc(heroSlides.order)).limit(30),
         db.select().from(mlmLevels).where(gte(mlmLevels.level, 1)).orderBy(asc(mlmLevels.level)).limit(20),
-        db.select().from(rankRewards).where(gte(rankRewards.order, 1)).orderBy(asc(rankRewards.order)).limit(50),
+        db
+          .select()
+          .from(rankRewards)
+          .where(gte(rankRewards.order, 1))
+          .orderBy(asc(rankRewards.order))
+          .limit(50)
+          .catch(() => []),
         db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1),
         db
           .select()
@@ -462,7 +473,6 @@ async function startServer() {
   // Lightweight public sponsor verification (returns Partner ID & display name only; no PII)
   app.get('/api/auth/resolve-sponsor', async (req: Request, res: Response) => {
     try {
-      await ensureSeedData();
       const rawCode = typeof req.query.code === 'string' ? req.query.code.trim().slice(0, 200) : '';
       if (!rawCode) {
         res.json({ found: false });
@@ -487,12 +497,12 @@ async function startServer() {
   // Partner registration directly into PostgreSQL (works for self-signup AND upline registering downline users)
   app.post('/api/auth/register-partner', async (req: Request, res: Response) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkLoginRateLimit(`reg:${clientIp}`, 25)) {
+    if (!checkLoginRateLimit(`reg:${clientIp}`, 60)) {
       res.status(429).json({ error: 'Too many registration attempts. Please wait a few minutes and try again.' });
       return;
     }
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const body = req.body as {
         displayName?: unknown;
         phone?: unknown;
@@ -537,7 +547,13 @@ async function startServer() {
 
       const loginEmail = hasCustomEmail ? rawEmail.slice(0, 200) : `m${phone10}@member.sandhyaherbs.in`;
 
-      const existingPhone = await db.select().from(users).where(eq(users.phone, phone10)).limit(1);
+      const existingPhone = await db
+        .select({ uid: users.uid })
+        .from(users)
+        .where(
+          inArray(users.phone, [phone10, `+91${phone10}`, `91${phone10}`, `0${phone10}`]),
+        )
+        .limit(1);
       if (existingPhone.length > 0) {
         res.status(409).json({
           error: 'This mobile number is already registered. Please Sign In using your mobile number and password.',
@@ -546,7 +562,11 @@ async function startServer() {
       }
 
       if (hasCustomEmail) {
-        const existingEmail = await db.select().from(users).where(eq(users.email, loginEmail)).limit(1);
+        const existingEmail = await db
+          .select({ uid: users.uid })
+          .from(users)
+          .where(ilike(users.email, loginEmail))
+          .limit(1);
         if (existingEmail.length > 0) {
           res.status(409).json({
             error: 'This email address is already registered. Please Sign In instead.',
@@ -678,6 +698,14 @@ async function startServer() {
         user: sanitizePublicUser(createdUser),
       });
     } catch (err) {
+      const pgCode = (err as { code?: string; cause?: { code?: string } } | null)?.code ||
+        (err as { cause?: { code?: string } } | null)?.cause?.code;
+      if (pgCode === '23505') {
+        res.status(409).json({
+          error: 'This mobile number or email is already registered. Please Sign In instead.',
+        });
+        return;
+      }
       console.error('Partner registration error:', err);
       res.status(500).json({ error: 'Unable to register partner right now. Please try again.' });
     }
@@ -692,7 +720,7 @@ async function startServer() {
     }
 
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const body = req.body as { identifier?: unknown; password?: unknown };
       const rawIdentifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
       const password = typeof body.password === 'string' ? body.password : '';
@@ -702,6 +730,7 @@ async function startServer() {
         return;
       }
 
+      const compactIdentifier = rawIdentifier.replace(/\s+/g, '');
       let userRow = null;
       if (rawIdentifier.includes('@')) {
         const cleanEmail = rawIdentifier.toLowerCase();
@@ -709,10 +738,10 @@ async function startServer() {
           res.status(400).json({ error: 'Please enter a valid email address or 10-digit mobile number.' });
           return;
         }
-        const rows = await db.select().from(users).where(eq(users.email, cleanEmail)).limit(1);
+        const rows = await db.select().from(users).where(ilike(users.email, cleanEmail)).limit(1);
         userRow = rows[0] || null;
-      } else if (/[a-zA-Z]/.test(rawIdentifier) && /^[a-zA-Z0-9_-]{3,24}$/.test(rawIdentifier)) {
-        const cleanCode = rawIdentifier.toUpperCase();
+      } else if (/[a-zA-Z]/.test(compactIdentifier) && /^[a-zA-Z0-9_-]{3,24}$/.test(compactIdentifier)) {
+        const cleanCode = compactIdentifier.toUpperCase();
         const nameDigitsMatch = /^([A-Z]{2,10})(\d{3,5})$/.exec(cleanCode);
         const altCode = nameDigitsMatch ? `${nameDigitsMatch[1]}-${nameDigitsMatch[2]}` : cleanCode;
         const rows = await db
@@ -731,11 +760,28 @@ async function startServer() {
           res.status(400).json({ error: 'Please enter a valid 10-digit mobile number or email address.' });
           return;
         }
-        const rows = await db.select().from(users).where(eq(users.phone, phone10)).limit(1);
+        const rows = await db
+          .select()
+          .from(users)
+          .where(
+            inArray(users.phone, [phone10, `+91${phone10}`, `91${phone10}`, `0${phone10}`]),
+          )
+          .limit(1);
         userRow = rows[0] || null;
       }
 
-      if (!userRow || !userRow.passwordHash || !verifyPasswordScrypt(password, userRow.passwordHash)) {
+      if (!userRow) {
+        res.status(401).json({ error: 'Invalid mobile number, email, or password.' });
+        return;
+      }
+      if (!userRow.passwordHash) {
+        res.status(401).json({
+          error:
+            'This account uses Google Sign-In and has no password set yet. Please tap "Continue with Google".',
+        });
+        return;
+      }
+      if (!verifyPasswordScrypt(password, userRow.passwordHash)) {
         res.status(401).json({ error: 'Invalid mobile number, email, or password.' });
         return;
       }
@@ -767,7 +813,7 @@ async function startServer() {
   // Google Sign-In session synchronization into PostgreSQL
   app.post('/api/auth/google-session', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const body = req.body as {
         displayName?: unknown;
         phone?: unknown;
@@ -803,7 +849,7 @@ async function startServer() {
   // Restore session silently from HttpOnly cookie or Bearer header across browser refreshes
   app.get('/api/auth/session', async (req: Request, res: Response) => {
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const caller = await resolveBearerUser(req);
       if (!caller) {
         res.json({ authenticated: false });
@@ -868,7 +914,7 @@ async function startServer() {
   // Authenticated member workspace state
   app.get('/api/me/state', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const caller = req.user!;
       let userRow = await getUserByUid(caller.uid);
       if (!userRow) {
@@ -2621,7 +2667,7 @@ async function startServer() {
 
   app.get('/api/admin/auth-status', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const caller = req.user!;
       const access = await resolveAdminAccessFromDb(caller.uid, caller.email, caller.emailVerified);
       const envPasscodeActive = Boolean((process.env.ADMIN_PANEL_PASSCODE || '').trim());
@@ -2807,7 +2853,7 @@ async function startServer() {
     }
 
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const body = req.body as { email?: unknown; password?: unknown };
       const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
       const password = typeof body.password === 'string' ? body.password : '';

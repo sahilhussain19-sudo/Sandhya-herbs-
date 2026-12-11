@@ -800,10 +800,19 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                               type="tel"
                               inputMode="numeric"
                               autoComplete="tel-national"
-                              maxLength={12}
+                              maxLength={14}
                               required
                               value={phoneInput}
-                              onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                              onChange={(e) => {
+                                const digits = e.target.value.replace(/\D/g, '');
+                                const normalized =
+                                  digits.length > 10 && digits.startsWith('91')
+                                    ? digits.slice(2, 12)
+                                    : digits.length > 10 && digits.startsWith('0')
+                                      ? digits.slice(1, 11)
+                                      : digits.slice(0, 10);
+                                setPhoneInput(normalized);
+                              }}
                               placeholder="9876543210"
                               className="h-10 w-full rounded-r-xl border border-[#DCE4D5] bg-[#FAFBF8] px-2.5 font-mono text-xs text-[#111827] focus:border-[#145A1A] focus:bg-[#FCFDFA] focus:outline-none"
                             />

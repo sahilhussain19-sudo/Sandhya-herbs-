@@ -746,210 +746,225 @@ async function ensureDatabaseSchema(): Promise<void> {
   }
 }
 
+async function safeSeedStep(label: string, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    console.warn(`Seed step skipped (${label}):`, err);
+  }
+}
+
 async function runSeedOnce() {
-  await ensureDatabaseSchema();
+  await safeSeedStep('schema', () => ensureDatabaseSchema());
 
-  const [{ value: cfgCount }] = await db.select({ value: count() }).from(systemConfig);
-  if (cfgCount === 0) {
-    await db.insert(systemConfig).values(SEED_SYSTEM_CONFIG).onConflictDoNothing();
-  } else {
-    await db
-      .update(systemConfig)
-      .set({
-        franchiseOutlookImageUrl:
-          '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png',
-      })
-      .where(
-        inArray(systemConfig.franchiseOutlookImageUrl, [
-          '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg',
-          '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
-          '/assets/aistudio/WhatsApp_Image_2026-12-02_at_7.50.42_AM_6a1b1b4d.jpeg',
-          '/assets/sandhya_clinic_outlet_clean.jpg',
-        ]),
-      );
-  }
-
-  const [{ value: catCount }] = await db.select({ value: count() }).from(catalog);
-  if (catCount === 0) {
-    await db.insert(catalog).values(SEED_CATALOG).onConflictDoNothing();
-  } else {
-    await db.insert(catalog).values(SEED_SANDHYAHERBS_PRODUCTS).onConflictDoNothing();
-  }
-  await db.delete(catalog).where(inArray(catalog.id, DEMO_PRODUCT_IDS));
-
-  const [{ value: pkgCount }] = await db.select({ value: count() }).from(jointCarePackages);
-  if (pkgCount === 0) {
-    await db
-      .insert(jointCarePackages)
-      .values(
-        JOINT_CARE_PACKAGES.map((pkg, idx) => ({
-          id: pkg.id,
-          order: pkg.order ?? idx + 1,
-          name: pkg.name,
-          includes: pkg.includes,
-          shortIncludes: pkg.shortIncludes,
-          kitsCount: pkg.kitsCount,
-          sessionsCount: pkg.sessionsCount,
-          kitLasts: pkg.kitLasts,
-          priceInr: pkg.priceInr,
-          highlight: pkg.highlight ?? null,
-          calloutTitle: pkg.calloutTitle ?? null,
-          calloutNote: pkg.calloutNote ?? null,
-          active: pkg.active,
-        })),
-      )
-      .onConflictDoNothing();
-  }
-
-  const [{ value: slideCount }] = await db.select({ value: count() }).from(heroSlides);
-  if (slideCount === 0) {
-    await db.insert(heroSlides).values(SEED_HERO_SLIDES).onConflictDoNothing();
-  } else {
-    const productSlide = SEED_HERO_SLIDES.find((s) => s.id === 'slide-products');
-    if (productSlide) {
+  await safeSeedStep('system_config', async () => {
+    const [{ value: cfgCount }] = await db.select({ value: count() }).from(systemConfig);
+    if (cfgCount === 0) {
+      await db.insert(systemConfig).values(SEED_SYSTEM_CONFIG).onConflictDoNothing();
+    } else {
       await db
-        .update(heroSlides)
+        .update(systemConfig)
         .set({
-          tagEn: productSlide.tagEn,
-          tagHi: productSlide.tagHi,
-          tagHg: productSlide.tagHg,
-          titleEn: productSlide.titleEn,
-          titleHi: productSlide.titleHi,
-          titleHg: productSlide.titleHg,
-          descEn: productSlide.descEn,
-          descHi: productSlide.descHi,
-          descHg: productSlide.descHg,
+          franchiseOutlookImageUrl:
+            '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png',
         })
         .where(
-          and(
-            eq(heroSlides.id, 'slide-products'),
-            sql`${heroSlides.descEn} ILIKE '%TENS/EMS%'`,
-          ),
+          inArray(systemConfig.franchiseOutlookImageUrl, [
+            '/src/assets/images/franchise_clinic_outlook_1796030457695.jpg',
+            '/src/assets/images/tier3_franchise_outlet_1796432317812.jpg',
+            '/assets/aistudio/WhatsApp_Image_2026-12-02_at_7.50.42_AM_6a1b1b4d.jpeg',
+            '/assets/sandhya_clinic_outlet_clean.jpg',
+          ]),
         );
     }
-  }
+  });
 
-  let hasRequiredDirectsCol = false;
-  try {
+  await safeSeedStep('catalog', async () => {
+    const [{ value: catCount }] = await db.select({ value: count() }).from(catalog);
+    if (catCount === 0) {
+      await db.insert(catalog).values(SEED_CATALOG).onConflictDoNothing();
+    } else {
+      await db.insert(catalog).values(SEED_SANDHYAHERBS_PRODUCTS).onConflictDoNothing();
+    }
+    await db.delete(catalog).where(inArray(catalog.id, DEMO_PRODUCT_IDS));
+  });
+
+  await safeSeedStep('joint_care_packages', async () => {
+    const [{ value: pkgCount }] = await db.select({ value: count() }).from(jointCarePackages);
+    if (pkgCount === 0) {
+      await db
+        .insert(jointCarePackages)
+        .values(
+          JOINT_CARE_PACKAGES.map((pkg, idx) => ({
+            id: pkg.id,
+            order: pkg.order ?? idx + 1,
+            name: pkg.name,
+            includes: pkg.includes,
+            shortIncludes: pkg.shortIncludes,
+            kitsCount: pkg.kitsCount,
+            sessionsCount: pkg.sessionsCount,
+            kitLasts: pkg.kitLasts,
+            priceInr: pkg.priceInr,
+            highlight: pkg.highlight ?? null,
+            calloutTitle: pkg.calloutTitle ?? null,
+            calloutNote: pkg.calloutNote ?? null,
+            active: pkg.active,
+          })),
+        )
+        .onConflictDoNothing();
+    }
+  });
+
+  await safeSeedStep('hero_slides', async () => {
+    const [{ value: slideCount }] = await db.select({ value: count() }).from(heroSlides);
+    if (slideCount === 0) {
+      await db.insert(heroSlides).values(SEED_HERO_SLIDES).onConflictDoNothing();
+    } else {
+      const productSlide = SEED_HERO_SLIDES.find((s) => s.id === 'slide-products');
+      if (productSlide) {
+        await db
+          .update(heroSlides)
+          .set({
+            tagEn: productSlide.tagEn,
+            tagHi: productSlide.tagHi,
+            tagHg: productSlide.tagHg,
+            titleEn: productSlide.titleEn,
+            titleHi: productSlide.titleHi,
+            titleHg: productSlide.titleHg,
+            descEn: productSlide.descEn,
+            descHi: productSlide.descHi,
+            descHg: productSlide.descHg,
+          })
+          .where(
+            and(
+              eq(heroSlides.id, 'slide-products'),
+              sql`${heroSlides.descEn} ILIKE '%TENS/EMS%'`,
+            ),
+          );
+      }
+    }
+  });
+
+  await safeSeedStep('mlm_levels', async () => {
     const colCheck = await db.execute(sql`
       SELECT 1 FROM information_schema.columns
       WHERE table_name = 'mlm_levels' AND column_name = 'required_directs'
       LIMIT 1
     `);
-    hasRequiredDirectsCol = colCheck.rows.length > 0;
-  } catch {
-    hasRequiredDirectsCol = false;
-  }
-
-  if (hasRequiredDirectsCol) {
-    const [{ value: lvlCount }] = await db.select({ value: count() }).from(mlmLevels);
-    if (lvlCount === 0) {
-      await db.insert(mlmLevels).values(SEED_MLM_LEVELS).onConflictDoNothing();
-    } else {
-      const existingLevels = await db.select().from(mlmLevels);
-      const hasCustomFreeLevels = existingLevels.some(
-        (r) => r.level >= 2 && /0\s*Direct/i.test(r.unlockRequirement || ''),
-      );
-      const needsInitialDirectBackfill =
-        !hasCustomFreeLevels &&
-        existingLevels.length > 0 &&
-        existingLevels.every((r) => Number(r.requiredDirects || 0) === 0) &&
-        existingLevels.some((r) => r.level >= 2 && /\b[1-9]\d*\s+Direct/i.test(r.unlockRequirement || ''));
-      if (needsInitialDirectBackfill) {
-        for (const seedLvl of SEED_MLM_LEVELS) {
-          await db
-            .update(mlmLevels)
-            .set({
-              requiredDirects: seedLvl.requiredDirects,
-              unlockRequirement: seedLvl.unlockRequirement,
-              unlockRequirementHi: seedLvl.unlockRequirementHi,
-            })
-            .where(eq(mlmLevels.level, seedLvl.level));
+    if (colCheck.rows.length > 0) {
+      const [{ value: lvlCount }] = await db.select({ value: count() }).from(mlmLevels);
+      if (lvlCount === 0) {
+        await db.insert(mlmLevels).values(SEED_MLM_LEVELS).onConflictDoNothing();
+      } else {
+        const existingLevels = await db.select().from(mlmLevels);
+        const hasCustomFreeLevels = existingLevels.some(
+          (r) => r.level >= 2 && /0\s*Direct/i.test(r.unlockRequirement || ''),
+        );
+        const needsInitialDirectBackfill =
+          !hasCustomFreeLevels &&
+          existingLevels.length > 0 &&
+          existingLevels.every((r) => Number(r.requiredDirects || 0) === 0) &&
+          existingLevels.some((r) => r.level >= 2 && /\b[1-9]\d*\s+Direct/i.test(r.unlockRequirement || ''));
+        if (needsInitialDirectBackfill) {
+          for (const seedLvl of SEED_MLM_LEVELS) {
+            await db
+              .update(mlmLevels)
+              .set({
+                requiredDirects: seedLvl.requiredDirects,
+                unlockRequirement: seedLvl.unlockRequirement,
+                unlockRequirementHi: seedLvl.unlockRequirementHi,
+              })
+              .where(eq(mlmLevels.level, seedLvl.level));
+          }
         }
       }
     }
-  }
+  });
 
-  const existingRankRows = await db.select().from(rankRewards);
-  const LEGACY_SEED_RANK_IDS = ['rank-associate', 'rank-silver', 'rank-gold', 'rank-platinum', 'rank-diamond'];
-  const isUntouchedLegacySeed =
-    existingRankRows.length === 5 &&
-    existingRankRows.every((r) => LEGACY_SEED_RANK_IDS.includes(r.id));
-  if (existingRankRows.length === 0 || isUntouchedLegacySeed) {
-    if (isUntouchedLegacySeed) {
-      await db.delete(rankRewards).where(inArray(rankRewards.id, LEGACY_SEED_RANK_IDS));
+  await safeSeedStep('rank_rewards', async () => {
+    const existingRankRows = await db.select().from(rankRewards);
+    const LEGACY_SEED_RANK_IDS = ['rank-associate', 'rank-silver', 'rank-gold', 'rank-platinum', 'rank-diamond'];
+    const isUntouchedLegacySeed =
+      existingRankRows.length === 5 &&
+      existingRankRows.every((r) => LEGACY_SEED_RANK_IDS.includes(r.id));
+    if (existingRankRows.length === 0 || isUntouchedLegacySeed) {
+      if (isUntouchedLegacySeed) {
+        await db.delete(rankRewards).where(inArray(rankRewards.id, LEGACY_SEED_RANK_IDS));
+      }
+      await db.insert(rankRewards).values(SEED_RANK_REWARDS).onConflictDoNothing();
     }
-    await db.insert(rankRewards).values(SEED_RANK_REWARDS).onConflictDoNothing();
-  }
+  });
 
-  // Purge legacy demo monthly reports (exact seeded fake revenue rows only)
-  await db
-    .delete(monthlyReports)
-    .where(
-      or(
-        and(eq(monthlyReports.monthKey, '2026-06'), eq(monthlyReports.productRevenue, 312000)),
-        and(eq(monthlyReports.monthKey, '2026-07'), eq(monthlyReports.productRevenue, 358400)),
-        and(eq(monthlyReports.monthKey, '2026-08'), eq(monthlyReports.productRevenue, 410500)),
-        and(eq(monthlyReports.monthKey, '2026-09'), eq(monthlyReports.productRevenue, 462000)),
-        and(eq(monthlyReports.monthKey, '2026-10'), eq(monthlyReports.productRevenue, 528000)),
-        and(eq(monthlyReports.monthKey, '2026-11'), eq(monthlyReports.productRevenue, 589000)),
-      ),
-    );
+  await safeSeedStep('legacy_demo_cleanup', async () => {
+    await db
+      .delete(monthlyReports)
+      .where(
+        or(
+          and(eq(monthlyReports.monthKey, '2026-06'), eq(monthlyReports.productRevenue, 312000)),
+          and(eq(monthlyReports.monthKey, '2026-07'), eq(monthlyReports.productRevenue, 358400)),
+          and(eq(monthlyReports.monthKey, '2026-08'), eq(monthlyReports.productRevenue, 410500)),
+          and(eq(monthlyReports.monthKey, '2026-09'), eq(monthlyReports.productRevenue, 462000)),
+          and(eq(monthlyReports.monthKey, '2026-10'), eq(monthlyReports.productRevenue, 528000)),
+          and(eq(monthlyReports.monthKey, '2026-11'), eq(monthlyReports.productRevenue, 589000)),
+        ),
+      );
 
-  // Detach any real users/nodes that previously pointed to legacy demo UIDs before removing demo IDs
-  await db
-    .update(users)
-    .set({ sponsorUid: null, sponsorCode: '' })
-    .where(inArray(users.sponsorUid, DEMO_GENEALOGY_UIDS));
-  await db
-    .update(genealogyNodes)
-    .set({ sponsorUid: '', parentNodeId: '', leg: 'root' })
-    .where(inArray(genealogyNodes.sponsorUid, DEMO_GENEALOGY_UIDS));
-  await db
-    .update(genealogyNodes)
-    .set({ sponsorUid: '', parentNodeId: '', leg: 'root' })
-    .where(inArray(genealogyNodes.parentNodeId, DEMO_GENEALOGY_UIDS));
+    await db
+      .update(users)
+      .set({ sponsorUid: null, sponsorCode: '' })
+      .where(inArray(users.sponsorUid, DEMO_GENEALOGY_UIDS));
+    await db
+      .update(genealogyNodes)
+      .set({ sponsorUid: '', parentNodeId: '', leg: 'root' })
+      .where(inArray(genealogyNodes.sponsorUid, DEMO_GENEALOGY_UIDS));
+    await db
+      .update(genealogyNodes)
+      .set({ sponsorUid: '', parentNodeId: '', leg: 'root' })
+      .where(inArray(genealogyNodes.parentNodeId, DEMO_GENEALOGY_UIDS));
 
-  await db.delete(notifications).where(inArray(notifications.userId, DEMO_GENEALOGY_UIDS));
-  await db.delete(genealogyNodes).where(inArray(genealogyNodes.uid, DEMO_GENEALOGY_UIDS));
-  await db.delete(users).where(inArray(users.uid, DEMO_GENEALOGY_UIDS));
+    await db.delete(notifications).where(inArray(notifications.userId, DEMO_GENEALOGY_UIDS));
+    await db.delete(genealogyNodes).where(inArray(genealogyNodes.uid, DEMO_GENEALOGY_UIDS));
+    await db.delete(users).where(inArray(users.uid, DEMO_GENEALOGY_UIDS));
+  });
 
-  await db
-    .update(franchiseDistricts)
-    .set({ contactPhone: null })
-    .where(eq(franchiseDistricts.contactPhone, '+91 98765 43210'));
+  await safeSeedStep('franchise_districts', async () => {
+    await db
+      .update(franchiseDistricts)
+      .set({ contactPhone: null })
+      .where(eq(franchiseDistricts.contactPhone, '+91 98765 43210'));
 
-  const [{ value: frDistCount }] = await db.select({ value: count() }).from(franchiseDistricts);
-  if (frDistCount === 0) {
-    await db.insert(franchiseDistricts).values(SEED_FRANCHISE_DISTRICTS).onConflictDoNothing();
-  }
-
-  // Migrate legacy 6-level franchise rates (10/5/3/2/1.5/1%) to the 5-level plan (6/4/3/2/1%)
-  // while preserving any subsequent custom edits saved by Admin.
-  const existingFrLevels = await db.select().from(franchiseLevels);
-  const hasLegacySixLevel = existingFrLevels.some((r) => r.level > 5);
-  await db.delete(franchiseLevels).where(gt(franchiseLevels.level, 5));
-  if (existingFrLevels.length === 0 || hasLegacySixLevel) {
-    for (const lvl of SEED_FRANCHISE_LEVELS) {
-      await db
-        .insert(franchiseLevels)
-        .values(lvl)
-        .onConflictDoUpdate({
-          target: franchiseLevels.id,
-          set: {
-            level: lvl.level,
-            tierLabel: lvl.tierLabel,
-            tierLabelHi: lvl.tierLabelHi,
-            commissionRatePct: lvl.commissionRatePct,
-            benefitSummary: lvl.benefitSummary,
-            benefitSummaryHi: lvl.benefitSummaryHi,
-            updatedAt: new Date(),
-          },
-        });
+    const [{ value: frDistCount }] = await db.select({ value: count() }).from(franchiseDistricts);
+    if (frDistCount === 0) {
+      await db.insert(franchiseDistricts).values(SEED_FRANCHISE_DISTRICTS).onConflictDoNothing();
     }
-  }
+  });
 
-  await syncUsersToGenealogyNodes();
+  await safeSeedStep('franchise_levels', async () => {
+    const existingFrLevels = await db.select().from(franchiseLevels);
+    const hasLegacySixLevel = existingFrLevels.some((r) => r.level > 5);
+    await db.delete(franchiseLevels).where(gt(franchiseLevels.level, 5));
+    if (existingFrLevels.length === 0 || hasLegacySixLevel) {
+      for (const lvl of SEED_FRANCHISE_LEVELS) {
+        await db
+          .insert(franchiseLevels)
+          .values(lvl)
+          .onConflictDoUpdate({
+            target: franchiseLevels.id,
+            set: {
+              level: lvl.level,
+              tierLabel: lvl.tierLabel,
+              tierLabelHi: lvl.tierLabelHi,
+              commissionRatePct: lvl.commissionRatePct,
+              benefitSummary: lvl.benefitSummary,
+              benefitSummaryHi: lvl.benefitSummaryHi,
+              updatedAt: new Date(),
+            },
+          });
+      }
+    }
+  });
+
+  await safeSeedStep('genealogy_sync', () => syncUsersToGenealogyNodes());
 }
 
 export async function ensureSeedData(): Promise<void> {
