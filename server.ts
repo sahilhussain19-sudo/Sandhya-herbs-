@@ -370,6 +370,50 @@ function cleanupExpiredIntents() {
   }
 }
 
+async function safeRunFranchiseInquiryQuery<T>(
+  primaryFn: () => Promise<T[]>,
+  fallbackFn: () => Promise<T[]>,
+): Promise<T[]> {
+  try {
+    return await primaryFn();
+  } catch (err: unknown) {
+    const code = (err as { code?: string; cause?: { code?: string } })?.code ||
+      (err as { cause?: { code?: string } })?.cause?.code;
+    if (code === '42703') {
+      try {
+        await db.execute(
+          sql`ALTER TABLE franchise_inquiries ADD COLUMN IF NOT EXISTS package_amount_inr integer NOT NULL DEFAULT 500000`,
+        );
+        await db.execute(
+          sql`ALTER TABLE franchise_inquiries ADD COLUMN IF NOT EXISTS package_label text`,
+        );
+        return await primaryFn();
+      } catch {
+        return await fallbackFn().catch(() => []);
+      }
+    }
+    throw err;
+  }
+}
+
+const BASE_FRANCHISE_INQUIRY_COLS = {
+  id: franchiseInquiries.id,
+  userId: franchiseInquiries.userId,
+  applicantName: franchiseInquiries.applicantName,
+  phone: franchiseInquiries.phone,
+  email: franchiseInquiries.email,
+  stateCode: franchiseInquiries.stateCode,
+  stateName: franchiseInquiries.stateName,
+  districtName: franchiseInquiries.districtName,
+  sponsorCode: franchiseInquiries.sponsorCode,
+  notes: franchiseInquiries.notes,
+  status: franchiseInquiries.status,
+  adminNote: franchiseInquiries.adminNote,
+  reviewedBy: franchiseInquiries.reviewedBy,
+  createdAt: franchiseInquiries.createdAt,
+  updatedAt: franchiseInquiries.updatedAt,
+};
+
 async function ensureSeedDataSafe(): Promise<void> {
   try {
     await ensureSeedData();
@@ -1027,12 +1071,24 @@ async function startServer() {
           .orderBy(desc(notifications.createdAt))
           .limit(60),
         db.select().from(monthlyReports).orderBy(asc(monthlyReports.monthKey)).limit(24),
-        db
-          .select()
-          .from(franchiseInquiries)
-          .where(eq(franchiseInquiries.userId, caller.uid))
-          .orderBy(desc(franchiseInquiries.createdAt))
-          .limit(50),
+        safeRunFranchiseInquiryQuery(
+          () =>
+            db
+              .select()
+              .from(franchiseInquiries)
+              .where(eq(franchiseInquiries.userId, caller.uid))
+              .orderBy(desc(franchiseInquiries.createdAt))
+              .limit(50),
+          async () =>
+            (
+              await db
+                .select(BASE_FRANCHISE_INQUIRY_COLS)
+                .from(franchiseInquiries)
+                .where(eq(franchiseInquiries.userId, caller.uid))
+                .orderBy(desc(franchiseInquiries.createdAt))
+                .limit(50)
+            ).map((r) => ({ ...r, packageAmountInr: 500000, packageLabel: null })),
+        ),
         db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1),
       ]);
 
@@ -1050,7 +1106,16 @@ async function startServer() {
 
       const linkedInqRows =
         linkedInqIds.length > 0
-          ? await db.select().from(franchiseInquiries).where(inArray(franchiseInquiries.id, linkedInqIds))
+          ? await safeRunFranchiseInquiryQuery(
+              () => db.select().from(franchiseInquiries).where(inArray(franchiseInquiries.id, linkedInqIds)),
+              async () =>
+                (
+                  await db
+                    .select(BASE_FRANCHISE_INQUIRY_COLS)
+                    .from(franchiseInquiries)
+                    .where(inArray(franchiseInquiries.id, linkedInqIds))
+                ).map((r) => ({ ...r, packageAmountInr: 500000, packageLabel: null })),
+            )
           : [];
       const inquiryById = new Map(linkedInqRows.map((i) => [i.id, i]));
 
@@ -3202,7 +3267,17 @@ async function startServer() {
         isSuper ? db.select().from(users).orderBy(desc(users.createdAt)).limit(1000) : Promise.resolve([]),
         isSuper ? db.select().from(subAdmins).limit(100) : Promise.resolve([]),
         isSuper
-          ? db.select().from(franchiseInquiries).orderBy(desc(franchiseInquiries.createdAt)).limit(1000)
+          ? safeRunFranchiseInquiryQuery(
+              () => db.select().from(franchiseInquiries).orderBy(desc(franchiseInquiries.createdAt)).limit(1000),
+              async () =>
+                (
+                  await db
+                    .select(BASE_FRANCHISE_INQUIRY_COLS)
+                    .from(franchiseInquiries)
+                    .orderBy(desc(franchiseInquiries.createdAt))
+                    .limit(1000)
+                ).map((r) => ({ ...r, packageAmountInr: 500000, packageLabel: null })),
+            )
           : Promise.resolve([]),
         allowPayments ? db.select().from(orders).orderBy(desc(orders.createdAt)).limit(300) : Promise.resolve([]),
         allowPayments
@@ -3886,10 +3961,16 @@ async function startServer() {
         return;
       }
       await ensureSeedDataSafe();
-      const rows = await db
-        .select()
-        .from(franchiseInquiries)
-        .orderBy(desc(franchiseInquiries.createdAt));
+      const rows = await safeRunFranchiseInquiryQuery(
+        () => db.select().from(franchiseInquiries).orderBy(desc(franchiseInquiries.createdAt)),
+        async () =>
+          (
+            await db
+              .select(BASE_FRANCHISE_INQUIRY_COLS)
+              .from(franchiseInquiries)
+              .orderBy(desc(franchiseInquiries.createdAt))
+          ).map((r) => ({ ...r, packageAmountInr: 500000, packageLabel: null })),
+      );
 
       const header = [
         'Inquiry ID',
