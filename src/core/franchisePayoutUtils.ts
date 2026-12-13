@@ -7,6 +7,44 @@ import type {
 export const OUTLET_REFERENCE_PATH =
   '/assets/aistudio/c26a3905-7de7-4bab-a44b-5a7cad44220e_5028bbd2.png';
 
+export interface FranchisePackageTier {
+  id: 'fr-150k' | 'fr-350k' | 'fr-500k';
+  amountInr: 150000 | 350000 | 500000;
+  label: string;
+  shortLabel: string;
+  tagline: string;
+}
+
+export const FRANCHISE_PACKAGE_TIERS: readonly FranchisePackageTier[] = [
+  {
+    id: 'fr-150k',
+    amountInr: 150000,
+    label: 'Silver Franchise',
+    shortLabel: '₹1,50,000',
+    tagline: 'Compact Physiotherapy & Ayurveda Clinic Setup',
+  },
+  {
+    id: 'fr-350k',
+    amountInr: 350000,
+    label: 'Gold Franchise',
+    shortLabel: '₹3,50,000',
+    tagline: 'Multi-Bed Physiotherapy Clinic & Stock Setup',
+  },
+  {
+    id: 'fr-500k',
+    amountInr: 500000,
+    label: 'Diamond Franchise',
+    shortLabel: '₹5,00,000',
+    tagline: 'Full-Scale Physiotherapy & Wellness Centre',
+  },
+] as const;
+
+export function resolveFranchisePackageTier(amountInput: unknown): FranchisePackageTier | null {
+  const num = Number(amountInput);
+  if (!Number.isFinite(num)) return null;
+  return FRANCHISE_PACKAGE_TIERS.find((t) => t.amountInr === num) || null;
+}
+
 export interface FranchiseCarouselSlide {
   id: string;
   imageUrl: string;

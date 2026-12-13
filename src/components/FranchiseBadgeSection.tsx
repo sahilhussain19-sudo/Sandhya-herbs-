@@ -14,7 +14,7 @@ export const FranchiseBadgeSection: React.FC<FranchiseBadgeSectionProps> = ({
   compact = false,
   onOpenFranchise,
 }) => {
-  const { systemConfig, franchiseDistricts, franchiseLevels, language } = useApp();
+  const { systemConfig, franchiseDistricts, language } = useApp();
   const isHi = language === 'hi';
 
   const rawOutlet = systemConfig.franchiseOutlookImageUrl;
@@ -27,7 +27,6 @@ export const FranchiseBadgeSection: React.FC<FranchiseBadgeSectionProps> = ({
 
   const openDistrictsCount = franchiseDistricts.filter((d) => d.status === 'open').length;
   const vacantDistrictsCount = franchiseDistricts.filter((d) => d.status === 'vacant').length;
-  const levelsCount = franchiseLevels.length || 5;
 
   return (
     <section
@@ -81,14 +80,14 @@ export const FranchiseBadgeSection: React.FC<FranchiseBadgeSectionProps> = ({
                 </p>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#2F3E31] max-w-2xl">
                   {isHi
-                    ? `टियर-3 शहर मॉडल — ${levelsCount}-लेवल फ्रैंचाइज़ी इनकम, जिला-वार मैप स्लॉट, और पूरा क्लिनिक सेटअप सपोर्ट।`
-                    : `Tier-3 small-town clinic & herbal outlet look with ${levelsCount}-level franchise income, district map slots, and complete clinic branding support.`}
+                    ? 'टियर-3 शहर मॉडल — ₹1.5L / ₹3.5L / ₹5L फ्रैंचाइज़ी प्लान देखें, जिला-वार मैप स्लॉट जांचें और अपनी क्वेरी भेजें।'
+                    : 'Tier-3 small-town clinic & herbal outlet look — compare ₹1.5L / ₹3.5L / ₹5L plans, check district map slots, and send a query.'}
                 </p>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold text-[#11581E]">
                   <span className="inline-flex items-center gap-1.5 tabular-nums">
                     <ShieldCheck className="h-3.5 w-3.5 text-[#D4A926]" />
-                    {levelsCount}-Level Franchise Plan
+                    3 Plans · Query Portal
                   </span>
                   <span aria-hidden="true" className="text-[#C89B22]">·</span>
                   <span className="inline-flex items-center gap-1.5 tabular-nums">

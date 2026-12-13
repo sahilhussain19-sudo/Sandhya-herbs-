@@ -279,6 +279,8 @@ export const franchiseInquiries = pgTable('franchise_inquiries', {
   stateName: text('state_name').notNull(),
   districtName: text('district_name').notNull(),
   sponsorCode: text('sponsor_code'),
+  packageAmountInr: integer('package_amount_inr').notNull().default(500000),
+  packageLabel: text('package_label'),
   notes: text('notes'),
   status: text('status').notNull().default('pending'),
   adminNote: text('admin_note'),

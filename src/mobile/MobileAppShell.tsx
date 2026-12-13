@@ -315,7 +315,7 @@ export const MobileAppShell: React.FC = () => {
                 {(
                   [
                     { id: 'home', label: 'Home' },
-                    { id: 'franchise', label: `⭐ ${t(language, 'navFranchise')} (5-Level & Map)` },
+                    { id: 'franchise', label: `⭐ ${t(language, 'navFranchise')} (Plans & Query)` },
                     { id: 'services', label: 'Physiotherapy Services' },
                     { id: 'shop', label: 'Wellness Store' },
                     { id: 'tree', label: t(language, 'navNetwork') },

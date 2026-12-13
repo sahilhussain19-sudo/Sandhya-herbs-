@@ -28,7 +28,6 @@ import { compressImageFileToDataUrl } from '../core/imageUpload';
 import { DepositQrCard } from '../core/DepositQrCard';
 import { computeRealLevelStats, countMemberDirects, getOpenLevelsSummary } from '../core/mlmUnlockRules';
 import type { DepositPaymentMode } from '../core/types';
-import { AccountFranchiseIncomeSection } from '../components/AccountFranchiseIncomeSection';
 import { AccountLevelTeamSection } from '../components/AccountLevelTeamSection';
 import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
 
@@ -89,7 +88,6 @@ interface MobileDashboardAppProps {
 export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
   onOpenMlmPlan,
   onOpenTree,
-  onOpenFranchise,
   onOpenCart,
   onOpenShop,
 }) => {
@@ -112,6 +110,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
     requestWithdrawal,
     lookupPartnerForActivation,
     activateIdWithWallet,
+    buyJointCarePackageWithWallet,
     openAuthModal,
     logout,
     getReferralLink,
@@ -119,6 +118,10 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
     showToast,
   } = useApp();
   const [refreshingTeam, setRefreshingTeam] = useState(false);
+
+  const activeJointPackages = jointCarePackages.filter((p) => p.active !== false);
+  const primaryPkg = activeJointPackages[0] || null;
+  const primaryPkgPrice = primaryPkg ? Math.round(primaryPkg.priceInr) : 0;
 
   // Withdrawal sheet state
   const [withdrawOpen, setWithdrawOpen] = useState(false);
@@ -135,7 +138,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
   // Deposit (UTR) sheet state
   const [depositOpen, setDepositOpen] = useState(false);
   const [depTarget, setDepTarget] = useState<string>(() =>
-    profile?.status === 'pending' ? 'id_activation' : 'custom',
+    profile?.status === 'pending' && primaryPkg ? `item:${primaryPkg.id}` : 'custom',
   );
   const [depQty, setDepQty] = useState<number>(1);
   const [depAmount, setDepAmount] = useState('1000');
@@ -149,15 +152,14 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
 
   useEffect(() => {
     if (!profile) return;
-    if (syncedDepUidRef.current === profile.uid) return;
-    syncedDepUidRef.current = profile.uid;
-    const fee = Math.max(100, Math.round(systemConfig.idActivationFeeInr ?? 1500));
-    if (profile.status === 'pending' && profile.walletBalance < fee) {
-      setDepTarget('id_activation');
+    if (syncedDepUidRef.current === `${profile.uid}:${primaryPkg?.id || ''}`) return;
+    syncedDepUidRef.current = `${profile.uid}:${primaryPkg?.id || ''}`;
+    if (profile.status === 'pending' && primaryPkg) {
+      setDepTarget(`item:${primaryPkg.id}`);
     } else {
       setDepTarget('custom');
     }
-  }, [profile, systemConfig.idActivationFeeInr]);
+  }, [profile, primaryPkg]);
 
   // ID Activation sheet state
   const [activateOpen, setActivateOpen] = useState(false);
@@ -382,7 +384,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
             <div className="min-w-0 flex-1">
               <p className="font-bold">ID {profile.memberCode} — Pending Activation</p>
               <p className="mt-0.5 text-[11px] text-amber-900">
-                Activate your ID via Wallet ({formatINR(activationFee)}) or by buying a product.
+                Purchase an active Joint Care Package ({primaryPkg ? `${primaryPkg.name} · ${formatINR(primaryPkgPrice)}` : 'Admin-approved package'}) OR get a District Franchise approved by Admin to activate your ID (regular products do not activate your ID).
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
@@ -394,19 +396,20 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                   }}
                   className="h-9 rounded-xl bg-[#14532D] px-3 text-[11px] font-bold text-white"
                 >
-                  Activate ID ({formatINR(activationFee)})
+                  {primaryPkg ? `Activate via ${primaryPkg.name}` : 'View Packages'}
                 </button>
-                {profile.walletBalance < activationFee && (
+                {primaryPkg && (
                   <button
                     type="button"
                     onClick={() => {
-                      setDepTarget('id_activation');
+                      setDepTarget(`item:${primaryPkg.id}`);
+                      setDepQty(1);
                       setDepError(null);
                       setDepositOpen(true);
                     }}
                     className="h-9 rounded-xl border border-amber-400 bg-white px-3 text-[11px] font-bold text-amber-950"
                   >
-                    + Deposit UTR
+                    + Pay {formatINR(primaryPkgPrice)} UTR
                   </button>
                 )}
               </div>
@@ -482,8 +485,9 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
           <button
             type="button"
             onClick={() => {
-              if (profile.status === 'pending' && profile.walletBalance < activationFee) {
-                setDepTarget('id_activation');
+              if (profile.status === 'pending' && primaryPkg) {
+                setDepTarget(`item:${primaryPkg.id}`);
+                setDepQty(1);
               }
               setDepError(null);
               setDepositOpen(true);
@@ -845,8 +849,6 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
           </div>
         </section>
       )}
-
-      <AccountFranchiseIncomeSection compact onOpenFranchise={onOpenFranchise} />
 
       {/* Commission Ledger Tap List */}
       <section className="rounded-3xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">
@@ -1338,27 +1340,91 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                 <span className="font-mono font-bold text-[#0F2417]">{formatINR(profile.walletBalance)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#2E4B38]">ID Activation Fee</span>
-                <span className="font-mono font-bold text-[#14532D]">{formatINR(activationFee)}</span>
+                <span className="text-[#2E4B38]">Active Joining Package</span>
+                <span className="font-mono font-bold text-[#14532D]">
+                  {primaryPkg ? `${primaryPkg.name} · ${formatINR(primaryPkgPrice)}` : 'None Active'}
+                </span>
               </div>
             </div>
 
             {profile.status === 'pending' && (
-              <div className="rounded-2xl border border-amber-300 bg-[#FFFBEB] p-3.5 text-xs space-y-2">
-                <p className="font-bold text-amber-950">
-                  Your Own ID ({profile.memberCode}) is Pending Activation
-                </p>
-                <button
-                  type="button"
-                  disabled={actSubmitting || profile.walletBalance < activationFee}
-                  onClick={() => void handleActivateId({ partnerCode: profile.memberCode })}
-                  className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[#14532D] text-xs font-bold text-white disabled:opacity-50"
-                >
-                  <UserCheck className="h-4 w-4 text-[#FACC15]" />
-                  {actSubmitting
-                    ? 'Activating...'
-                    : `Activate My ID (${formatINR(activationFee)})`}
-                </button>
+              <div className="rounded-2xl border border-amber-300 bg-[#FFFBEB] p-3.5 text-xs space-y-2.5">
+                <div>
+                  <p className="font-bold text-amber-950">
+                    Your ID ({profile.memberCode}) Activates Upon Active Package Purchase &amp; Admin Approval
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-amber-900">
+                    Select an Admin-active package below (regular products do not activate IDs).
+                  </p>
+                </div>
+                {activeJointPackages.length === 0 ? (
+                  <p className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-[11px] text-amber-900">
+                    No packages are active right now. Admin can activate packages from the Admin panel.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {activeJointPackages.map((pkg) => {
+                      const pkgPrice = Math.round(pkg.priceInr);
+                      const canBuyWallet = profile.walletBalance >= pkgPrice;
+                      return (
+                        <div
+                          key={pkg.id}
+                          className="rounded-xl border border-[#C7D7C0] bg-white p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-bold text-[#0F2417]">{pkg.name} — {pkg.includes}</p>
+                              <p className="text-[11px] text-[#43594A]">Kit lasts {pkg.kitLasts}</p>
+                            </div>
+                            <span className="font-mono text-sm font-bold text-[#14532D] shrink-0">
+                              {formatINR(pkgPrice)}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 gap-1.5">
+                            <button
+                              type="button"
+                              disabled={actSubmitting || !canBuyWallet}
+                              onClick={async () => {
+                                setActError(null);
+                                setActSuccessMsg(null);
+                                setActSubmitting(true);
+                                try {
+                                  const ord = await buyJointCarePackageWithWallet(pkg);
+                                  setActSuccessMsg(
+                                    `${pkg.name} purchased via Wallet · ID ${profile.memberCode} Active · Ref ${ord.gatewayRef}`,
+                                  );
+                                } catch (err) {
+                                  setActError(err instanceof Error ? err.message : 'Unable to purchase package.');
+                                } finally {
+                                  setActSubmitting(false);
+                                }
+                              }}
+                              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[#14532D] text-[11px] font-bold text-white disabled:opacity-50"
+                            >
+                              <UserCheck className="h-3.5 w-3.5 text-[#FACC15]" />
+                              {canBuyWallet
+                                ? `Buy via Wallet & Activate (${formatINR(pkgPrice)})`
+                                : `Need ${formatINR(pkgPrice)} Wallet`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActivateOpen(false);
+                                setDepTarget(`item:${pkg.id}`);
+                                setDepQty(1);
+                                setDepError(null);
+                                setDepositOpen(true);
+                              }}
+                              className="flex h-10 w-full items-center justify-center rounded-xl border border-[#14532D] bg-[#ECF2E8] text-[11px] font-bold text-[#14532D]"
+                            >
+                              Pay {formatINR(pkgPrice)} via QR / UTR (Admin Approves)
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1452,14 +1518,15 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
               </div>
             )}
 
-            {profile.walletBalance < activationFee && (
+            {primaryPkg && profile.walletBalance < primaryPkgPrice && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
-                <span>Need {formatINR(activationFee - profile.walletBalance)} more in wallet.</span>
+                <span>Pay {formatINR(primaryPkgPrice)} via QR &amp; UTR for {primaryPkg.name}.</span>
                 <button
                   type="button"
                   onClick={() => {
                     setActivateOpen(false);
-                    setDepTarget('id_activation');
+                    setDepTarget(`item:${primaryPkg.id}`);
+                    setDepQty(1);
                     setDepError(null);
                     setDepositOpen(true);
                   }}

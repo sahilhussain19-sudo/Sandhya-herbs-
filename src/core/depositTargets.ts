@@ -17,21 +17,8 @@ export function buildDepositTargetOptions(params: {
   systemConfig: SystemConfig;
 }): DepositTargetOption[] {
   const { profile, catalog, jointCarePackages, systemConfig } = params;
-  const activationFee = Math.max(100, Math.round(systemConfig.idActivationFeeInr ?? 1500));
   const minDeposit = systemConfig.minDepositAmount ?? 100;
   const options: DepositTargetOption[] = [];
-
-  if (profile && profile.status === 'pending' && profile.walletBalance < activationFee) {
-    const shortfall = Math.max(1, Math.round(activationFee - profile.walletBalance));
-    options.push({
-      value: 'id_activation',
-      label: `ID Activation Shortfall (₹${shortfall.toLocaleString('en-IN')}) — Exact Locked`,
-      exactUnitPrice: shortfall,
-      supportsQty: false,
-      purchaseLock: { type: 'id_activation' },
-    });
-  }
-
   const seenIds = new Set<string>(['pkg-1500-starter']);
 
   for (const pkg of jointCarePackages) {
@@ -40,7 +27,7 @@ export function buildDepositTargetOptions(params: {
     const price = Math.round(pkg.priceInr);
     options.push({
       value: `item:${pkg.id}`,
-      label: `${pkg.name} — ${pkg.includes} (₹${price.toLocaleString('en-IN')}) — Exact Locked`,
+      label: `${pkg.name} — ${pkg.includes} (₹${price.toLocaleString('en-IN')}) — Activates ID on Approval`,
       exactUnitPrice: price,
       supportsQty: true,
       purchaseLock: { type: 'catalog_item', itemId: pkg.id, quantity: 1 },

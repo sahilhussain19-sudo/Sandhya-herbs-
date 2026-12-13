@@ -310,6 +310,8 @@ export interface FranchiseInquiry {
   stateName: string;
   districtName: string;
   sponsorCode?: string;
+  packageAmountInr?: number;
+  packageLabel?: string;
   notes?: string;
   status: 'pending' | 'approved' | 'rejected';
   adminNote?: string;

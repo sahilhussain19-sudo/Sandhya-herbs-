@@ -2,12 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
-  Layers,
+  Download,
   MapPin,
-  Minus,
   Plus,
   RotateCcw,
-  ShieldCheck,
   Trash2,
   Upload,
   XCircle,
@@ -21,25 +19,21 @@ import {
   resolveStateDistricts,
 } from './franchiseMapUtils';
 import { INDIA_REAL_STATE_MAPS } from './indiaDistrictMapsData';
-import {
-  DEFAULT_FRANCHISE_LEVELS,
-  PRESET_GALLERY_IMAGES,
-} from './seedData';
-import type { FranchiseDistrictSlot, FranchiseLevelTier } from './types';
+import { PRESET_GALLERY_IMAGES } from './seedData';
+import type { FranchiseDistrictSlot } from './types';
 
 export const AdminFranchiseManager: React.FC = () => {
   const {
     isAdmin,
     systemConfig,
     franchiseDistricts,
-    franchiseLevels,
     allFranchiseInquiries,
     adminUpdateSystemConfig,
-    adminSaveFranchiseLevels,
     adminUpsertFranchiseDistrict,
     adminDeleteFranchiseDistrict,
     adminResetFranchiseMapToDhanbad,
     adminReviewFranchiseInquiry,
+    adminExportFranchiseInquiriesCsv,
     showToast,
   } = useApp();
 
@@ -50,14 +44,10 @@ export const AdminFranchiseManager: React.FC = () => {
   );
   const [savingPkg, setSavingPkg] = useState(false);
 
-  const [levelDrafts, setLevelDrafts] = useState<FranchiseLevelTier[]>(
-    franchiseLevels.length > 0 ? franchiseLevels : DEFAULT_FRANCHISE_LEVELS,
-  );
   const [pkgDirty, setPkgDirty] = useState(false);
   const [pkgError, setPkgError] = useState<string | null>(null);
-  const [levelsDirty, setLevelsDirty] = useState(false);
-  const [levelsError, setLevelsError] = useState<string | null>(null);
-  const [savingLevels, setSavingLevels] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [inquiryFilter, setInquiryFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
 
   const [filterState, setFilterState] = useState('JH');
   const [resettingMap, setResettingMap] = useState(false);
@@ -77,78 +67,29 @@ export const AdminFranchiseManager: React.FC = () => {
     }
   }, [systemConfig.franchisePackageFeeInr, systemConfig.franchiseOutlookImageUrl, pkgDirty]);
 
-  useEffect(() => {
-    if (levelsDirty) return;
-    const src = franchiseLevels.length > 0 ? franchiseLevels : DEFAULT_FRANCHISE_LEVELS;
-    const fiveOnly = [1, 2, 3, 4, 5].map((levelNum) => {
-      const found = src.find((l) => l.level === levelNum);
-      return found || DEFAULT_FRANCHISE_LEVELS.find((d) => d.level === levelNum)!;
-    });
-    setLevelDrafts(fiveOnly);
-  }, [franchiseLevels, levelsDirty]);
-
-  const parsedPackageFee = useMemo(
-    () => Math.max(10000, Math.min(50000000, Number(packageFee) || 500000)),
-    [packageFee],
-  );
-
-  const activeLevelsCount = useMemo(
-    () => levelDrafts.filter((lvl) => (Number(lvl.commissionRatePct) || 0) > 0).length,
-    [levelDrafts],
-  );
-
-  const totalFiveLevelRatePct = useMemo(
-    () =>
-      Math.round(
-        levelDrafts.reduce((sum, lvl) => sum + (Number(lvl.commissionRatePct) || 0), 0) * 100,
-      ) / 100,
-    [levelDrafts],
-  );
-
-  const totalFiveLevelPoolInr = useMemo(
-    () =>
-      levelDrafts.reduce(
-        (sum, lvl) =>
-          sum + Math.round((parsedPackageFee * (Number(lvl.commissionRatePct) || 0)) / 100),
-        0,
-      ),
-    [levelDrafts, parsedPackageFee],
-  );
-
-  const adjustLevelRate = (levelNum: number, delta: number) => {
-    setLevelsDirty(true);
-    setLevelsError(null);
-    setLevelDrafts((prev) =>
-      prev.map((x) => {
-        if (x.level !== levelNum) return x;
-        const next = Math.round(Math.max(0, Math.min(50, (Number(x.commissionRatePct) || 0) + delta)) * 100) / 100;
-        return { ...x, commissionRatePct: next };
-      }),
-    );
-  };
-
-  const setLevelRateExact = (levelNum: number, value: number) => {
-    setLevelsDirty(true);
-    setLevelsError(null);
-    const clamped = Number.isFinite(value)
-      ? Math.round(Math.max(0, Math.min(50, value)) * 1000) / 1000
-      : 0;
-    setLevelDrafts((prev) =>
-      prev.map((x) => (x.level === levelNum ? { ...x, commissionRatePct: clamped } : x)),
-    );
-  };
-
-  const handleResetDefaultLevels = () => {
-    setLevelsDirty(true);
-    setLevelsError(null);
-    setLevelDrafts(DEFAULT_FRANCHISE_LEVELS.map((d) => ({ ...d })));
-    showToast('Default 5-level rates (6%, 4%, 3%, 2%, 1%) loaded. Click Save to publish.');
-  };
-
   const activeStateGeo = useMemo(
     () => INDIA_REAL_STATE_MAPS.find((s) => s.stateCode === filterState) || INDIA_REAL_STATE_MAPS[0],
     [filterState],
   );
+
+  const filteredInquiries = useMemo(
+    () =>
+      inquiryFilter === 'all'
+        ? allFranchiseInquiries
+        : allFranchiseInquiries.filter((inq) => inq.status === inquiryFilter),
+    [allFranchiseInquiries, inquiryFilter],
+  );
+
+  const handleExportCsv = async () => {
+    setExportingCsv(true);
+    try {
+      await adminExportFranchiseInquiriesCsv();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to export CSV.');
+    } finally {
+      setExportingCsv(false);
+    }
+  };
 
   const resolvedStateDistricts = useMemo(
     () => resolveStateDistricts(activeStateGeo, franchiseDistricts),
@@ -217,23 +158,6 @@ export const AdminFranchiseManager: React.FC = () => {
     }
   };
 
-  const handleSaveLevels = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isAdmin) return;
-    setSavingLevels(true);
-    setLevelsError(null);
-    try {
-      await adminSaveFranchiseLevels(levelDrafts);
-      setLevelsDirty(false);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to save 5-level franchise plan.';
-      setLevelsError(msg);
-      showToast(msg);
-    } finally {
-      setSavingLevels(false);
-    }
-  };
-
   const handleToggleDistrict = async (slot: FranchiseDistrictSlot, cx: number, cy: number) => {
     if (!isAdmin) return;
     const nextStatus = slot.status === 'open' ? 'vacant' : 'open';
@@ -293,17 +217,115 @@ export const AdminFranchiseManager: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Separation Notice Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EAB308]/60 bg-[#FEFCE8] px-4 py-3 text-xs text-[#713F12]">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-[#B45309]" />
-          <span>
-            <strong>Independent Franchise Model (5 Levels Only):</strong> Admin controls all 5 franchise levels, rates (%), titles, package fee, and district approvals separately from the 10-Level Product &amp; Clinic Plan.
-          </span>
+      {/* 1. User Franchise Queries + CSV Export */}
+      <div className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-[#0F2417]">
+              Franchise User Queries ({allFranchiseInquiries.length})
+            </h3>
+            <p className="text-xs text-[#43594A]">
+              All inquiries submitted on the Franchise Portal (view-only &amp; query mode). Export everything to CSV anytime.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={inquiryFilter}
+              onChange={(e) =>
+                setInquiryFilter(e.target.value as 'all' | 'pending' | 'approved' | 'rejected')
+              }
+              className="h-10 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 text-xs font-semibold text-[#0F2417]"
+            >
+              <option value="all">All ({allFranchiseInquiries.length})</option>
+              <option value="pending">
+                Pending ({allFranchiseInquiries.filter((i) => i.status === 'pending').length})
+              </option>
+              <option value="approved">
+                Approved ({allFranchiseInquiries.filter((i) => i.status === 'approved').length})
+              </option>
+              <option value="rejected">
+                Rejected ({allFranchiseInquiries.filter((i) => i.status === 'rejected').length})
+              </option>
+            </select>
+
+            <button
+              type="button"
+              disabled={!isAdmin || exportingCsv}
+              onClick={handleExportCsv}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#14532D] px-4 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {exportingCsv ? 'Downloading CSV...' : 'Download CSV'}
+            </button>
+          </div>
         </div>
-        <span className="rounded-md bg-[#FEF3C7] px-2.5 py-1 font-mono text-[11px] font-bold text-[#92400E]">
-          5-LEVEL ADMIN CONTROL
-        </span>
+
+        {filteredInquiries.length === 0 ? (
+          <p className="text-xs text-[#5A7261]">No franchise queries found for this filter.</p>
+        ) : (
+          <div className="max-h-[420px] divide-y divide-[#DCE6D6] overflow-y-auto rounded-xl border border-[#DCE6D6] bg-[#FCFDFA] px-4">
+            {filteredInquiries.map((inq) => (
+              <div
+                key={inq.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-bold text-[#0F2417]">
+                      {inq.applicantName} · <span className="font-mono text-[#14532D]">{inq.phone}</span>
+                    </p>
+                    <span className="rounded-md bg-[#E8F5E9] px-2 py-0.5 font-mono text-[11px] font-bold text-[#14532D]">
+                      {formatINR(inq.packageAmountInr || systemConfig.franchisePackageFeeInr || 500000)}
+                      {inq.packageLabel ? ` · ${inq.packageLabel}` : ''}
+                    </span>
+                  </div>
+                  <p className="text-[#43594A]">
+                    Location: <strong>{inq.districtName}, {inq.stateName}</strong>
+                    {inq.email ? ` · ${inq.email}` : ''}
+                    {inq.sponsorCode ? ` · Ref: ${inq.sponsorCode}` : ''}
+                  </p>
+                  {inq.notes && (
+                    <p className="text-[11px] font-medium text-[#14532D]">Query: {inq.notes}</p>
+                  )}
+                </div>
+
+                {inq.status === 'pending' ? (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!isAdmin}
+                      onClick={() => adminReviewFranchiseInquiry(inq.id, 'approved')}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#14532D] px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isAdmin}
+                      onClick={() => adminReviewFranchiseInquiry(inq.id, 'rejected')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Reject
+                    </button>
+                  </div>
+                ) : (
+                  <span
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold uppercase shrink-0 ${
+                      inq.status === 'approved'
+                        ? 'bg-[#DCFCE7] text-[#166534]'
+                        : 'bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    {inq.status}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 1. Franchise Package & Outlook Image Settings */}
@@ -389,207 +411,6 @@ export const AdminFranchiseManager: React.FC = () => {
               </label>
             </div>
           </div>
-        </div>
-      </form>
-
-      {/* 2. Dynamic 5-Level Franchise Referral Income Control */}
-      <form
-        onSubmit={handleSaveLevels}
-        className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-5 space-y-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="flex items-center gap-2 text-base font-semibold text-[#0F2417]">
-              <Layers className="h-4 w-4 text-[#14532D]" />
-              Franchise Level Income Control (5 Levels)
-            </h3>
-            <p className="text-xs text-[#43594A]">
-              Full Admin control over Level 1 to Level 5 commission rates (%), tier names, and benefit notes (set 0% to pause a level). Updates live on the Franchise Portal and payouts.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={!isAdmin || savingLevels}
-              onClick={handleResetDefaultLevels}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-2 text-xs font-semibold text-[#2E4B38] hover:bg-[#ECF2E8] disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset Defaults (6/4/3/2/1%)
-            </button>
-            <button
-              type="submit"
-              disabled={!isAdmin || savingLevels}
-              className="rounded-lg bg-[#14532D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
-            >
-              {savingLevels
-                ? 'Saving...'
-                : levelsDirty
-                  ? 'Save 5-Level Franchise Plan *'
-                  : 'Save 5-Level Franchise Plan'}
-            </button>
-          </div>
-        </div>
-
-        {levelsError && (
-          <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
-            Save failed: {levelsError}
-          </div>
-        )}
-
-        {/* Live 5-Level Payout Pool Summary */}
-        <div className="grid gap-3 rounded-xl border border-[#14532D]/20 bg-[#0A3D12] p-4 text-white sm:grid-cols-3">
-          <div>
-            <p className="text-[11px] uppercase tracking-wider text-[#A7F3D0]">Active Depth</p>
-            <p className="mt-0.5 font-mono text-base font-bold text-[#FACC15]">
-              {activeLevelsCount} of 5 Levels Active (L1–L5)
-            </p>
-          </div>
-          <div>
-            <p className="text-[11px] uppercase tracking-wider text-[#A7F3D0]">
-              Total 5-Level Commission %
-            </p>
-            <p className="mt-0.5 font-mono text-base font-bold text-white">
-              {totalFiveLevelRatePct}% of Setup Package
-            </p>
-          </div>
-          <div>
-            <p className="text-[11px] uppercase tracking-wider text-[#A7F3D0]">
-              Total Pool Per Approved Centre
-            </p>
-            <p className="mt-0.5 font-mono text-base font-bold text-[#FACC15]">
-              {formatINR(totalFiveLevelPoolInr)}{' '}
-              <span className="text-[11px] font-normal text-[#D1FAE5]">
-                on {formatINR(parsedPackageFee)}
-              </span>
-            </p>
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {levelDrafts.map((lvl) => {
-            const rateNum = Number(lvl.commissionRatePct) || 0;
-            const rupeePerFranchise = Math.round((parsedPackageFee * rateNum) / 100);
-            const defaultRate = DEFAULT_FRANCHISE_LEVELS.find((d) => d.level === lvl.level)?.commissionRatePct ?? 1;
-            return (
-              <div
-                key={lvl.id}
-                className="flex flex-col justify-between rounded-xl border border-[#DCE6D6] bg-[#FCFDFA] p-3.5 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded-md bg-[#ECF2E8] px-2 py-0.5 font-mono text-xs font-bold text-[#14532D]">
-                      Level {lvl.level}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!isAdmin}
-                      onClick={() => setLevelRateExact(lvl.level, rateNum > 0 ? 0 : defaultRate)}
-                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
-                        rateNum > 0
-                          ? 'bg-[#DCFCE7] text-[#166534] hover:bg-[#BBF7D0]'
-                          : 'bg-rose-100 text-rose-700 hover:bg-rose-200'
-                      }`}
-                    >
-                      {rateNum > 0 ? 'Active' : 'Paused'}
-                    </button>
-                  </div>
-                  <span className="font-mono text-xs font-bold text-[#15803D]">
-                    {formatINR(rupeePerFranchise)} / centre
-                  </span>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-[#43594A]">
-                    Tier Title
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={lvl.tierLabel}
-                    onChange={(e) => {
-                      setLevelsDirty(true);
-                      setLevelsError(null);
-                      setLevelDrafts((prev) =>
-                        prev.map((x) =>
-                          x.level === lvl.level ? { ...x, tierLabel: e.target.value } : x,
-                        ),
-                      );
-                    }}
-                    className="h-9 w-full rounded-lg border border-[#C7D7C0] bg-[#F7FAF3] px-2.5 text-xs font-semibold text-[#0F2417]"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-[#43594A]">
-                    Benefit Description
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={200}
-                    value={lvl.benefitSummary}
-                    onChange={(e) => {
-                      setLevelsDirty(true);
-                      setLevelsError(null);
-                      setLevelDrafts((prev) =>
-                        prev.map((x) =>
-                          x.level === lvl.level ? { ...x, benefitSummary: e.target.value } : x,
-                        ),
-                      );
-                    }}
-                    className="h-9 w-full rounded-lg border border-[#C7D7C0] bg-[#F7FAF3] px-2.5 text-[11px] text-[#2E4B38]"
-                  />
-                </div>
-
-                <div className="space-y-1.5 border-t border-[#EDF3EA] pt-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[11px] font-semibold text-[#2E4B38]">
-                      Commission Rate (%)
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={!isAdmin || lvl.commissionRatePct <= 0}
-                        onClick={() => adjustLevelRate(lvl.level, -0.5)}
-                        aria-label={`Decrease Level ${lvl.level} rate`}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C7D7C0] bg-[#F7FAF3] text-[#14532D] hover:bg-[#ECF2E8] disabled:opacity-40"
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <input
-                        type="number"
-                        step="any"
-                        min={0}
-                        max={50}
-                        value={lvl.commissionRatePct}
-                        onChange={(e) => setLevelRateExact(lvl.level, Number(e.target.value))}
-                        className="h-8 w-16 rounded-lg border border-[#C7D7C0] bg-[#FCFDFA] px-1.5 text-center font-mono text-xs font-bold text-[#14532D]"
-                      />
-                      <button
-                        type="button"
-                        disabled={!isAdmin || lvl.commissionRatePct >= 50}
-                        onClick={() => adjustLevelRate(lvl.level, 0.5)}
-                        aria-label={`Increase Level ${lvl.level} rate`}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C7D7C0] bg-[#F7FAF3] text-[#14532D] hover:bg-[#ECF2E8] disabled:opacity-40"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={50}
-                    step={0.5}
-                    value={Math.min(50, Number(lvl.commissionRatePct) || 0)}
-                    onChange={(e) => setLevelRateExact(lvl.level, Number(e.target.value))}
-                    className="w-full accent-[#14532D]"
-                  />
-                </div>
-              </div>
-            );
-          })}
         </div>
       </form>
 
@@ -749,70 +570,6 @@ export const AdminFranchiseManager: React.FC = () => {
             );
           })}
         </div>
-      </div>
-
-      {/* 4. Franchise Applications Review Queue */}
-      <div className="rounded-2xl border border-[#C7D7C0] bg-[#F7FAF3] p-5 space-y-3">
-        <h3 className="text-base font-semibold text-[#0F2417]">
-          Franchise Applications ({allFranchiseInquiries.length})
-        </h3>
-
-        {allFranchiseInquiries.length === 0 ? (
-          <p className="text-xs text-[#5A7261]">No franchise applications submitted yet.</p>
-        ) : (
-          <div className="divide-y divide-[#DCE6D6]">
-            {allFranchiseInquiries.map((inq) => (
-              <div
-                key={inq.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
-              >
-                <div>
-                  <p className="font-bold text-[#0F2417]">
-                    {inq.applicantName} · <span className="font-mono text-[#14532D]">{inq.phone}</span>
-                  </p>
-                  <p className="text-[#43594A]">
-                    District: <strong>{inq.districtName}, {inq.stateName}</strong> · Sponsor:{' '}
-                    <span className="font-mono">{inq.sponsorCode || 'Direct'}</span>
-                  </p>
-                  {inq.notes && <p className="text-[11px] text-[#5A7261]">Note: {inq.notes}</p>}
-                </div>
-
-                {inq.status === 'pending' ? (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!isAdmin}
-                      onClick={() => adminReviewFranchiseInquiry(inq.id, 'approved')}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#14532D] px-3 py-1.5 text-xs font-semibold text-white"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!isAdmin}
-                      onClick={() => adminReviewFranchiseInquiry(inq.id, 'rejected')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700"
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      Reject
-                    </button>
-                  </div>
-                ) : (
-                  <span
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold uppercase ${
-                      inq.status === 'approved'
-                        ? 'bg-[#DCFCE7] text-[#166534]'
-                        : 'bg-rose-100 text-rose-700'
-                    }`}
-                  >
-                    {inq.status}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );

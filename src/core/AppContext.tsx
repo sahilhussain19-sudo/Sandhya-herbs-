@@ -10,7 +10,6 @@ import {
   HERO_SLIDES,
   JOINING_PACKAGES,
   LOCKED_PACKAGE_IDS,
-  STARTER_PACKAGE_CATALOG_ITEM,
   TEN_LEVEL_MLM_CHART,
 } from './seedData';
 import {
@@ -239,6 +238,7 @@ interface AppContextValue {
     stateCode: string;
     stateName: string;
     districtName: string;
+    packageAmountInr: number;
     sponsorCode?: string;
     notes?: string;
   }) => Promise<void>;
@@ -269,6 +269,7 @@ interface AppContextValue {
     decision: 'approved' | 'rejected',
     adminNote?: string,
   ) => Promise<void>;
+  adminExportFranchiseInquiriesCsv: () => Promise<void>;
   adminUpdateMemberRole: (
     targetUid: string,
     role: UserRole,
@@ -442,12 +443,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     extractReferralCodeFromUrl(),
   );
   const [depositModalOpen, setDepositModalOpen] = useState<boolean>(false);
-  const [depositModalAmount, setDepositModalAmount] = useState<number>(1500);
+  const [depositModalAmount, setDepositModalAmount] = useState<number>(1499);
   const [depositModalLockAmount, setDepositModalLockAmount] = useState<boolean>(false);
   const [depositModalPurchaseLock, setDepositModalPurchaseLock] = useState<DepositPurchaseLock | null>(null);
   const [depositModalInitialTab, setDepositModalInitialTab] = useState<'deposit' | 'withdraw'>('deposit');
   const [depositModalContextLabel, setDepositModalContextLabel] = useState<string>(
-    '₹1,500 Starter Wellness Package',
+    'Package 1 — 1 kit only (₹1,499)',
   );
   const [signupReceipt, setSignupReceipt] = useState<{
     summary: RegisteredPartnerSummary;
@@ -465,6 +466,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   languageRef.current = language;
   const incomingReferralCodeRef = useRef(incomingReferralCode);
   incomingReferralCodeRef.current = incomingReferralCode;
+  const jointCarePackagesRef = useRef(jointCarePackages);
+  jointCarePackagesRef.current = jointCarePackages;
+  const directRatePctRef = useRef(systemConfig.directRatePct);
+  directRatePctRef.current = systemConfig.directRatePct;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -772,15 +777,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             await refreshMemberStateRef.current();
             setAuthModalOpen(false);
             if (draft?.mode === 'signup' && draft.includeStarterPackage !== false && payload.user.role !== 'admin') {
-              setCart((prev) =>
-                prev.some((c) => c.item.id === STARTER_PACKAGE_CATALOG_ITEM.id)
-                  ? prev
-                  : [...prev, { item: STARTER_PACKAGE_CATALOG_ITEM, quantity: 1 }],
-              );
-              setDepositModalAmount(1500);
-              setDepositModalInitialTab('deposit');
-              setDepositModalContextLabel('₹1,500 Starter Wellness Package');
-              setDepositModalOpen(true);
+              const firstActivePkg =
+                jointCarePackagesRef.current.find((p) => p.active !== false) || JOINT_CARE_PACKAGES[0];
+              if (firstActivePkg) {
+                const pkgItem = toJointCareCatalogItem(firstActivePkg, directRatePctRef.current);
+                const pkgPrice = Math.round(firstActivePkg.priceInr);
+                setCart((prev) =>
+                  prev.some((c) => c.item.id === pkgItem.id)
+                    ? prev
+                    : [...prev, { item: pkgItem, quantity: 1 }],
+                );
+                setDepositModalAmount(pkgPrice);
+                setDepositModalLockAmount(true);
+                setDepositModalPurchaseLock({ type: 'catalog_item', itemId: firstActivePkg.id, quantity: 1 });
+                setDepositModalInitialTab('deposit');
+                setDepositModalContextLabel(`${firstActivePkg.name} — ${firstActivePkg.includes} (₹${pkgPrice.toLocaleString('en-IN')})`);
+                setDepositModalOpen(true);
+              }
             }
           }
           pendingGoogleDraftRef.current = null;
@@ -1047,22 +1060,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tab?: 'deposit' | 'withdraw';
       contextLabel?: string;
     }) => {
-      const nextAmount = opts?.amount && opts.amount > 0 ? Math.round(opts.amount) : 1500;
+      const firstActivePkg = jointCarePackages.find((p) => p.active !== false) || JOINT_CARE_PACKAGES[0];
+      const fallbackAmount = Math.round(firstActivePkg?.priceInr || 1499);
+      const nextAmount = opts?.amount && opts.amount > 0 ? Math.round(opts.amount) : fallbackAmount;
       const nextLock = Boolean(opts?.lockAmount || (opts?.purchaseLock && opts.purchaseLock.type !== 'custom'));
       const inferredPurchaseLock: DepositPurchaseLock | null =
         opts?.purchaseLock !== undefined
           ? opts.purchaseLock
-          : nextLock
-            ? { type: 'starter_package' }
+          : nextLock && firstActivePkg
+            ? { type: 'catalog_item', itemId: firstActivePkg.id, quantity: 1 }
             : null;
       setDepositModalAmount(nextAmount);
       setDepositModalLockAmount(nextLock);
       setDepositModalPurchaseLock(inferredPurchaseLock);
       setDepositModalInitialTab(opts?.tab || 'deposit');
-      setDepositModalContextLabel(opts?.contextLabel || '₹1,500 Starter Wellness Package');
+      setDepositModalContextLabel(
+        opts?.contextLabel ||
+          (firstActivePkg
+            ? `${firstActivePkg.name} — ${firstActivePkg.includes} (₹${fallbackAmount.toLocaleString('en-IN')})`
+            : 'Active Joint Care Package'),
+      );
       setDepositModalOpen(true);
     },
-    [],
+    [jointCarePackages],
   );
 
   const closePackageDepositModal = useCallback(() => {
@@ -1335,8 +1355,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addToCart = useCallback(
     (item: CatalogItem, appointmentDate?: string) => {
-      if (LOCKED_PACKAGE_IDS.has(item.id)) {
-        showToast('Only the ₹1,500 Starter Package is active right now. Other packages are currently locked.');
+      if (LOCKED_PACKAGE_IDS.has(item.id) || item.id === 'pkg-1500-starter') {
+        showToast('This package is currently deactivated by Admin.');
         return;
       }
       if (!item.inStock || item.stock <= 0) {
@@ -1360,13 +1380,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const activateStarterPackage = useCallback(() => {
+    const firstActivePkg = jointCarePackages.find((p) => p.active !== false);
+    if (!firstActivePkg) {
+      showToast('No package is currently active. Please contact Admin.');
+      return;
+    }
+    const pkgItem = toJointCareCatalogItem(firstActivePkg, systemConfig.directRatePct);
+    const allPkgIds = new Set([...JOINT_CARE_PACKAGE_IDS, ...jointCarePackages.map((p) => p.id)]);
     setCart((prev) => {
-      const existing = prev.find((c) => c.item.id === STARTER_PACKAGE_CATALOG_ITEM.id);
-      if (existing) return prev;
-      return [...prev, { item: STARTER_PACKAGE_CATALOG_ITEM, quantity: 1 }];
+      const filtered = prev.filter((c) => !allPkgIds.has(c.item.id));
+      return [...filtered, { item: pkgItem, quantity: 1 }];
     });
-    showToast('₹1,500 Starter Wellness Package ready in checkout bag.');
-  }, [showToast]);
+    showToast(`${firstActivePkg.name} (₹${Math.round(firstActivePkg.priceInr).toLocaleString('en-IN')}) ready in checkout bag.`);
+  }, [jointCarePackages, showToast, systemConfig.directRatePct]);
 
   const updateCartQuantity = useCallback((itemId: string, delta: number) => {
     setCart((prev) =>
@@ -1405,8 +1431,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }): Promise<OrderRecord> => {
       if (!authUser || !profile) throw new Error('Please sign in first to complete checkout.');
       if (cart.length === 0) throw new Error('Your checkout bag is empty.');
-      if (cart.some((c) => LOCKED_PACKAGE_IDS.has(c.item.id))) {
-        throw new Error('Inactive joining package found in bag. Only the ₹1,500 Starter Package is active right now.');
+      if (cart.some((c) => LOCKED_PACKAGE_IDS.has(c.item.id) || c.item.id === 'pkg-1500-starter')) {
+        throw new Error('Inactive package found in bag. Only Admin-active packages can be purchased.');
       }
       if (cart.some((c) => !c.item.inStock || c.item.stock <= 0)) {
         throw new Error('An inactive or Coming Soon product is in your bag. Please remove it to continue.');
@@ -1690,13 +1716,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       stateCode: string;
       stateName: string;
       districtName: string;
+      packageAmountInr: number;
       sponsorCode?: string;
       notes?: string;
     }) => {
       if (!authUser) throw new Error('Please sign in first to submit your district franchise application.');
       await apiFetch('/api/franchise/inquiries', { method: 'POST', body: params });
       await refreshMemberState();
-      showToast(`Franchise request submitted for ${params.districtName}, ${params.stateName}.`);
+      showToast(
+        `Franchise request (₹${params.packageAmountInr.toLocaleString('en-IN')}) submitted for ${params.districtName}, ${params.stateName}.`,
+      );
     },
     [apiFetch, authUser, refreshMemberState, showToast],
   );
@@ -1926,21 +1955,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (inquiryId: string, decision: 'approved' | 'rejected', adminNote?: string) => {
       const res = await apiFetch<{
         districtName: string;
-        paidLevelsCount: number;
-        totalFranchisePayout: number;
       }>(`/api/admin/franchise-inquiries/${encodeURIComponent(inquiryId)}/review`, {
         method: 'POST',
         body: { decision, adminNote },
       });
       await Promise.all([refreshAdminDashboard(), refreshMemberState()]);
-      showToast(
-        res.paidLevelsCount > 0
-          ? `Franchise approved for ${res.districtName}. Credited ₹${res.totalFranchisePayout.toLocaleString('en-IN')} across ${res.paidLevelsCount} sponsor level(s).`
-          : `Franchise application ${decision} for ${res.districtName}.`,
-      );
+      showToast(`Franchise query ${decision} for ${res.districtName}.`);
     },
     [apiFetch, refreshAdminDashboard, refreshMemberState, showToast],
   );
+
+  const adminExportFranchiseInquiriesCsv = useCallback(async () => {
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    const token = await getValidBearerToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    if (adminSessionToken) {
+      headers['X-Admin-Session'] = adminSessionToken;
+    }
+
+    const res = await fetch('/api/admin/franchise-inquiries/export-csv', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      headers,
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || `CSV download failed (${res.status}).`);
+    }
+
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `franchise-queries-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Franchise queries CSV downloaded.');
+  }, [adminSessionToken, getValidBearerToken, showToast]);
 
   const adminUpdateMemberRole = useCallback(
     async (targetUid: string, role: UserRole, status: UserProfile['status'], rank?: MemberRank) => {
@@ -2309,6 +2367,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     adminResetFranchiseMapToDhanbad,
     adminSaveFranchiseLevels,
     adminReviewFranchiseInquiry,
+    adminExportFranchiseInquiriesCsv,
     adminUpdateMemberRole,
     adminFetchMemberDetails,
     adminResetMemberPassword,

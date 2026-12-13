@@ -44,8 +44,11 @@ export const PackageDepositModal: React.FC = () => {
 
   const [tab, setTab] = useState<'deposit' | 'withdraw'>(depositModalInitialTab);
 
+  const firstActivePkg = jointCarePackages.find((p) => p.active !== false) || jointCarePackages[0];
+  const defaultPkgAmount = Math.round(firstActivePkg?.priceInr || 1499);
+
   // Deposit form state
-  const [depAmount, setDepAmount] = useState(String(depositModalAmount || 1500));
+  const [depAmount, setDepAmount] = useState(String(depositModalAmount || defaultPkgAmount));
   const [depMode, setDepMode] = useState<DepositPaymentMode>('upi');
   const [utrNumber, setUtrNumber] = useState('');
   const [senderNote, setSenderNote] = useState('');
@@ -71,14 +74,14 @@ export const PackageDepositModal: React.FC = () => {
   useEffect(() => {
     if (depositModalOpen) {
       setTab(depositModalInitialTab);
-      setDepAmount(String(depositModalAmount || 1500));
+      setDepAmount(String(depositModalAmount || defaultPkgAmount));
       setWdAmount(String(systemConfig.minPayoutAmount || 500));
       setDepError(null);
       setWdError(null);
       setSubmittedUtr(null);
       setWdSuccessMsg(null);
     }
-  }, [depositModalOpen, depositModalInitialTab, depositModalAmount, systemConfig.minPayoutAmount]);
+  }, [depositModalOpen, depositModalInitialTab, depositModalAmount, defaultPkgAmount, systemConfig.minPayoutAmount]);
 
   if (!depositModalOpen) return null;
 
@@ -89,7 +92,6 @@ export const PackageDepositModal: React.FC = () => {
   const companyIfsc = systemConfig.companyIfsc || 'SBIN0004128';
   const minDeposit = systemConfig.minDepositAmount ?? 100;
   const minPayout = systemConfig.minPayoutAmount ?? 500;
-  const activationFee = Math.max(100, Math.round(systemConfig.idActivationFeeInr ?? 1500));
 
   const isAmountLocked = Boolean(
     depositModalLockAmount || (depositModalPurchaseLock && depositModalPurchaseLock.type !== 'custom'),
@@ -97,14 +99,6 @@ export const PackageDepositModal: React.FC = () => {
 
   const lockedExactAmount = (() => {
     if (!isAmountLocked) return null;
-    if (depositModalPurchaseLock?.type === 'starter_package') {
-      const starterRow = catalog.find((c) => c.id === 'pkg-1500-starter');
-      return Math.round(starterRow?.price ?? 1500);
-    }
-    if (depositModalPurchaseLock?.type === 'id_activation' && profile) {
-      const shortfall = Math.round(activationFee - profile.walletBalance);
-      return shortfall > 0 ? shortfall : Math.max(1, Math.round(depositModalAmount || activationFee));
-    }
     if (depositModalPurchaseLock?.type === 'catalog_item') {
       const qty = Math.max(1, Math.round(depositModalPurchaseLock.quantity ?? 1));
       const catItem = catalog.find((c) => c.id === depositModalPurchaseLock.itemId);
@@ -114,7 +108,7 @@ export const PackageDepositModal: React.FC = () => {
         return Math.round(unitPrice * qty);
       }
     }
-    return Math.max(1, Math.round(depositModalAmount || 1500));
+    return Math.max(1, Math.round(depositModalAmount || defaultPkgAmount));
   })();
 
   const effectiveDepAmount = lockedExactAmount !== null ? lockedExactAmount : Math.round(Number(depAmount) || 0);
@@ -284,7 +278,7 @@ export const PackageDepositModal: React.FC = () => {
               <Wallet className="mx-auto h-8 w-8 text-[#145A1A]" />
               <p className="text-sm font-bold text-[#0F2417]">Sign Up / Sign In to Continue</p>
               <p className="text-xs text-[#43594A]">
-                Create your partner account first so your ₹1,500 UTR deposit and wallet balance link directly to your Member ID.
+                Create your partner account first so your package UTR deposit and wallet balance link directly to your Member ID.
               </p>
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <button

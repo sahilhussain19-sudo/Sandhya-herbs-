@@ -55,6 +55,10 @@ import {
   type AuthRequest,
 } from './src/middleware/auth.ts';
 import { JOINT_CARE_PACKAGES } from './src/core/jointCarePackages.ts';
+import {
+  FRANCHISE_PACKAGE_TIERS,
+  resolveFranchisePackageTier,
+} from './src/core/franchisePayoutUtils.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 
 
@@ -143,6 +147,12 @@ function timingSafeCompareStrings(a: string, b: string): boolean {
   const hashA = crypto.createHash('sha256').update(a).digest();
   const hashB = crypto.createHash('sha256').update(b).digest();
   return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function escapeCsvCell(val: unknown): string {
+  const raw = val === null || val === undefined ? '' : String(val);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 function issueAdminSessionToken(claims: Omit<AdminSessionClaims, 'exp'>): string {
@@ -296,9 +306,28 @@ interface PendingIntent {
   directCommission: number;
   itemsCount: number;
   itemType: 'product' | 'service' | 'mixed';
+  activatesPartnerId: boolean;
   summary: string;
   createdAt: number;
   expiresAt: number;
+}
+
+function isPackageCatalogItem(params: {
+  itemId: string;
+  hasJointPkg: boolean;
+}): boolean {
+  const { itemId, hasJointPkg } = params;
+  if (hasJointPkg) return true;
+  if (itemId.startsWith('pkg-joint-')) return true;
+  return false;
+}
+
+function sanitizeUserSenderNote(raw: unknown, maxLen = 140): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/\[(?:PackageActivation|Starter\s*Package|ID\s*Activation|Package:|Product:|Item:|OrderID:)[^\]]*\]/gi, '')
+    .trim()
+    .slice(0, maxLen);
 }
 
 const JOINT_CARE_MAP = new Map(JOINT_CARE_PACKAGES.map((pkg) => [pkg.id, pkg]));
@@ -324,6 +353,7 @@ const FALLBACK_PRICES: Record<string, { price: number; directCommission: number;
 };
 
 const LOCKED_PACKAGE_IDS = new Set([
+  'pkg-1500-starter',
   'pkg-3000-silver',
   'pkg-6000-gold',
   'pkg-12000-platinum',
@@ -1027,12 +1057,15 @@ async function startServer() {
         const ratePct = Number(rateMatch?.[1]) || 0;
         const earnedAmount = Number(c.amount) || 0;
         const parsedPkg = pkgMatch ? Number(pkgMatch[1].replace(/,/g, '')) : 0;
+        const inqPkg = Number(inq?.packageAmountInr) || 0;
         const franchiseAmount =
           parsedPkg > 0
             ? parsedPkg
-            : ratePct > 0 && earnedAmount > 0
-              ? Math.round((earnedAmount * 100) / ratePct)
-              : defaultPkgFee;
+            : inqPkg > 0
+              ? inqPkg
+              : ratePct > 0 && earnedAmount > 0
+                ? Math.round((earnedAmount * 100) / ratePct)
+                : defaultPkgFee;
 
         const cleanSourceCode = c.sourceMemberCode?.trim() || '';
         const looksLikeMemberId = cleanSourceCode.length > 0 && cleanSourceCode !== inq?.districtName;
@@ -1150,6 +1183,7 @@ async function startServer() {
       let itemsCount = 0;
       let hasProduct = false;
       let hasService = false;
+      let hasPackage = false;
       const summaryParts: string[] = [];
 
       const [cfg] = await db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
@@ -1171,7 +1205,7 @@ async function startServer() {
 
         if (LOCKED_PACKAGE_IDS.has(item.id)) {
           res.status(400).json({
-            error: 'This package is currently inactive. Only the ₹1,499 kit is active right now.',
+            error: 'Please select an active Joint Care Package.',
           });
           return;
         }
@@ -1220,6 +1254,14 @@ async function startServer() {
         itemsCount += item.quantity;
         if (itemType === 'product') hasProduct = true;
         if (itemType === 'service') hasService = true;
+        if (
+          isPackageCatalogItem({
+            itemId: item.id,
+            hasJointPkg: Boolean(jointPkg),
+          })
+        ) {
+          hasPackage = true;
+        }
         summaryParts.push(`${itemTitle.slice(0, 48)} x${item.quantity}`);
       }
 
@@ -1237,6 +1279,7 @@ async function startServer() {
         directCommission,
         itemsCount,
         itemType,
+        activatesPartnerId: hasPackage,
         summary,
         createdAt,
         expiresAt,
@@ -1423,7 +1466,7 @@ async function startServer() {
             walletBalance: Math.max(0, buyer.walletBalance - intent.subtotal + cashbackAmt),
             totalEarned: buyer.totalEarned + cashbackAmt,
             clinicCashback: buyer.clinicCashback + cashbackAmt,
-            status: buyer.status === 'pending' ? 'active' : buyer.status,
+            status: intent.activatesPartnerId && buyer.status === 'pending' ? 'active' : buyer.status,
             updatedAt: new Date(),
           })
           .where(and(eq(users.uid, callerUid), gte(users.walletBalance, intent.subtotal)))
@@ -1457,7 +1500,7 @@ async function startServer() {
             .update(genealogyNodes)
             .set({
               personalSales: buyerNode.personalSales + intent.subtotal,
-              status: buyerNode.status === 'pending' ? 'active' : buyerNode.status,
+              status: intent.activatesPartnerId && buyerNode.status === 'pending' ? 'active' : buyerNode.status,
               updatedAt: new Date(),
             })
             .where(eq(genealogyNodes.uid, callerUid));
@@ -1665,6 +1708,7 @@ async function startServer() {
       let itemsCount = 0;
       let hasProduct = false;
       let hasService = false;
+      let hasPackage = false;
       const summaryParts: string[] = [];
 
       const [cfg] = await db.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
@@ -1725,6 +1769,14 @@ async function startServer() {
         itemsCount += item.quantity;
         if (itemType === 'product') hasProduct = true;
         if (itemType === 'service') hasService = true;
+        if (
+          isPackageCatalogItem({
+            itemId: item.id,
+            hasJointPkg: Boolean(jointPkg),
+          })
+        ) {
+          hasPackage = true;
+        }
         summaryParts.push(`${itemTitle.slice(0, 48)} x${item.quantity}`);
       }
 
@@ -1739,8 +1791,9 @@ async function startServer() {
       const orderId = `ord-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
       const depId = `dep-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
       const monthKey = makeServerMonthKey();
-      const senderNote = typeof body.senderNote === 'string' ? body.senderNote.trim() : '';
-      const orderTag = `[OrderID:${orderId}] ${summary.slice(0, 90)}`;
+      const senderNote = sanitizeUserSenderNote(body.senderNote);
+      const pkgFlag = hasPackage ? '[PackageActivation] ' : '';
+      const orderTag = `${pkgFlag}[OrderID:${orderId}] ${summary.slice(0, 90)}`;
       const combinedNote = `${orderTag}${senderNote ? ` · ${senderNote}` : ''}`.slice(0, 200);
       const proofImageUrl = sanitizeSafeMediaUrl(body.proofImageUrl, 120000);
       const appointmentDate =
@@ -1859,8 +1912,7 @@ async function startServer() {
           ? (rawLock.type as 'starter_package' | 'id_activation' | 'catalog_item' | 'custom')
           : 'custom';
 
-      const baseSenderNote =
-        typeof body.senderNote === 'string' && body.senderNote.trim() ? body.senderNote.trim() : '';
+      const baseSenderNote = sanitizeUserSenderNote(body.senderNote);
       const proofImageUrl = sanitizeSafeMediaUrl(body.proofImageUrl, 120000);
 
       await db.transaction(async (tx) => {
@@ -1871,33 +1923,10 @@ async function startServer() {
         const minDep = cfg?.minDepositAmount ?? 100;
         let lockTag = '';
 
-        if (lockType === 'starter_package') {
-          const [starterDb] = await tx
-            .select()
-            .from(catalog)
-            .where(eq(catalog.id, 'pkg-1500-starter'))
-            .limit(1);
-          const expectedAmount = Math.round(starterDb?.price ?? FALLBACK_PRICES['pkg-1500-starter'].price);
-          if (amount !== expectedAmount) {
-            throw new DepositValidationError(
-              `Starter Wellness Package requires exact ₹${expectedAmount.toLocaleString('en-IN')} deposit (neither less nor more).`,
-            );
-          }
-          lockTag = `[Starter Package ₹${expectedAmount}]`;
-        } else if (lockType === 'id_activation') {
-          const activationFee = Math.max(100, Math.round(cfg?.idActivationFeeInr ?? 1500));
-          const shortfall = Math.round(activationFee - member.walletBalance);
-          if (shortfall <= 0) {
-            throw new DepositValidationError(
-              `Your wallet already has sufficient balance (₹${member.walletBalance}) to activate your ID.`,
-            );
-          }
-          if (amount !== shortfall) {
-            throw new DepositValidationError(
-              `ID Activation requires exact ₹${shortfall.toLocaleString('en-IN')} shortfall deposit (neither less nor more).`,
-            );
-          }
-          lockTag = `[ID Activation ₹${shortfall}]`;
+        if (lockType === 'starter_package' || lockType === 'id_activation') {
+          throw new DepositValidationError(
+            'Please select an active Joint Care Package from the package list to activate your ID.',
+          );
         } else if (lockType === 'catalog_item') {
           const itemId = typeof rawLock?.itemId === 'string' ? rawLock.itemId.trim().slice(0, 80) : '';
           const qty = rawLock?.quantity === undefined ? 1 : Math.round(Number(rawLock.quantity));
@@ -1905,7 +1934,7 @@ async function startServer() {
             throw new DepositValidationError('Select a valid package or product (quantity 1–20).');
           }
           if (LOCKED_PACKAGE_IDS.has(itemId)) {
-            throw new DepositValidationError('Selected joining package is currently locked.');
+            throw new DepositValidationError('Please select an active Joint Care Package.');
           }
           const [dbItem] = await tx.select().from(catalog).where(eq(catalog.id, itemId)).limit(1);
           const [dbPkg] = await tx
@@ -1937,7 +1966,11 @@ async function startServer() {
               `${itemTitle} requires exact ₹${expectedAmount.toLocaleString('en-IN')} deposit (neither less nor more).`,
             );
           }
-          lockTag = `[Item:${itemTitle.slice(0, 60)} x${qty} ₹${expectedAmount}]`;
+          const isCatalogPackage = isPackageCatalogItem({
+            itemId,
+            hasJointPkg: Boolean(jointPkg),
+          });
+          lockTag = `[${isCatalogPackage ? 'Package' : 'Product'}:${itemTitle.slice(0, 60)} x${qty} ₹${expectedAmount}]`;
         } else {
           if (amount < minDep || amount > 500000) {
             throw new DepositValidationError(`Deposit amount must be between ₹${minDep} and ₹5,00,000.`);
@@ -2640,6 +2673,7 @@ async function startServer() {
         stateCode?: unknown;
         stateName?: unknown;
         districtName?: unknown;
+        packageAmountInr?: unknown;
         sponsorCode?: unknown;
         notes?: unknown;
       };
@@ -2653,6 +2687,18 @@ async function startServer() {
       }
       if (phoneDigits.length < 10) {
         res.status(400).json({ error: 'Enter a valid 10-digit mobile number.' });
+        return;
+      }
+
+      const rawPkg = body.packageAmountInr;
+      const selectedTier =
+        rawPkg === undefined || rawPkg === null || rawPkg === ''
+          ? FRANCHISE_PACKAGE_TIERS[0]
+          : resolveFranchisePackageTier(rawPkg);
+      if (!selectedTier) {
+        res.status(400).json({
+          error: 'Select a valid franchise package (₹1,50,000, ₹3,50,000, or ₹5,00,000).',
+        });
         return;
       }
 
@@ -2684,6 +2730,8 @@ async function startServer() {
           stateName,
           districtName,
           sponsorCode,
+          packageAmountInr: selectedTier.amountInr,
+          packageLabel: selectedTier.label,
           notes,
           status: 'pending',
         });
@@ -2692,7 +2740,7 @@ async function startServer() {
           id: `notif-frq-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
           userId: callerUid,
           title: 'Franchise Application Received',
-          body: `Your Physiotherapy Franchise inquiry for ${districtName}, ${stateName} has been sent to Admin.`,
+          body: `Your ${selectedTier.shortLabel} (${selectedTier.label}) inquiry for ${districtName}, ${stateName} has been sent to Admin.`,
           category: 'system',
           read: false,
         });
@@ -3086,7 +3134,7 @@ async function startServer() {
         isSuper ? db.select().from(users).orderBy(desc(users.createdAt)).limit(1000) : Promise.resolve([]),
         isSuper ? db.select().from(subAdmins).limit(100) : Promise.resolve([]),
         isSuper
-          ? db.select().from(franchiseInquiries).orderBy(desc(franchiseInquiries.createdAt)).limit(200)
+          ? db.select().from(franchiseInquiries).orderBy(desc(franchiseInquiries.createdAt)).limit(1000)
           : Promise.resolve([]),
         allowPayments ? db.select().from(orders).orderBy(desc(orders.createdAt)).limit(300) : Promise.resolve([]),
         allowPayments
@@ -3762,6 +3810,71 @@ async function startServer() {
     }
   });
 
+  app.get('/api/admin/franchise-inquiries/export-csv', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      await ensureSeedDataSafe();
+      const rows = await db
+        .select()
+        .from(franchiseInquiries)
+        .orderBy(desc(franchiseInquiries.createdAt));
+
+      const header = [
+        'Inquiry ID',
+        'Submitted At',
+        'Applicant Name',
+        'Mobile Number',
+        'Email',
+        'Franchise Plan (INR)',
+        'Franchise Plan Name',
+        'State Code',
+        'State Name',
+        'District Name',
+        'Reference / Partner Code',
+        'User Query / Notes',
+        'Status',
+        'Admin Note',
+      ];
+
+      const lines = [
+        header.map(escapeCsvCell).join(','),
+        ...rows.map((r) =>
+          [
+            r.id,
+            r.createdAt ? new Date(r.createdAt).toISOString() : '',
+            r.applicantName,
+            r.phone,
+            r.email || '',
+            r.packageAmountInr || 500000,
+            r.packageLabel || '',
+            r.stateCode,
+            r.stateName,
+            r.districtName,
+            r.sponsorCode || '',
+            r.notes || '',
+            r.status,
+            r.adminNote || '',
+          ]
+            .map(escapeCsvCell)
+            .join(','),
+        ),
+      ];
+
+      const dateTag = new Date().toISOString().slice(0, 10);
+      const csvContent = '\uFEFF' + lines.join('\r\n');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="franchise-queries-${dateTag}.csv"`);
+      res.send(csvContent);
+    } catch (err) {
+      console.error('Export franchise CSV error:', err);
+      res.status(500).json({ error: 'Unable to export franchise queries CSV.' });
+    }
+  });
+
   app.post('/api/admin/franchise-inquiries/:id/review', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
       const session = getAdminSessionFromReq(req);
@@ -3778,8 +3891,8 @@ async function startServer() {
           typeof body.adminNote === 'string' && body.adminNote.trim()
             ? body.adminNote.trim().slice(0, 240)
             : decision === 'approved'
-              ? 'District approved for Sandhya Herbs Physiotherapy Centre'
-              : 'Application declined';
+              ? 'Franchise inquiry approved by Admin'
+              : 'Franchise inquiry declined';
 
         const [inq] = await tx
           .update(franchiseInquiries)
@@ -3804,95 +3917,24 @@ async function startServer() {
         await tx.insert(notifications).values({
           id: `notif-frqrev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
           userId: inq.userId,
-          title: decision === 'approved' ? 'Franchise Application Approved!' : 'Franchise Application Update',
+          title:
+            decision === 'approved'
+              ? 'Franchise Inquiry Approved!'
+              : 'Franchise Inquiry Update',
           body:
             decision === 'approved'
-              ? `Your Physiotherapy Franchise for ${inq.districtName}, ${inq.stateName} has been approved. ${cleanNote}`
-              : `Your inquiry for ${inq.districtName} was declined: ${cleanNote}`,
+              ? `Your Physiotherapy Franchise query for ${inq.districtName}, ${inq.stateName} has been approved. ${cleanNote}`
+              : `Your query for ${inq.districtName} was declined: ${cleanNote}`,
           category: 'system',
           read: false,
         });
 
-        let paidLevelsCount = 0;
-        let totalFranchisePayout = 0;
-
-        if (decision === 'approved' && inq.sponsorCode?.trim()) {
-          const tiers = await tx
-            .select()
-            .from(franchiseLevels)
-            .where(and(gte(franchiseLevels.level, 1), lte(franchiseLevels.level, 5)))
-            .orderBy(asc(franchiseLevels.level));
-          const [cfg] = await tx.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
-          const packageFee = Math.max(10000, Number(cfg?.franchisePackageFeeInr) || 500000);
-          const monthKey = makeServerMonthKey();
-
-          const allUserRows = await tx.select().from(users);
-          const byCode = new Map(allUserRows.map((u) => [u.memberCode.toUpperCase(), u]));
-          const byUid = new Map(allUserRows.map((u) => [u.uid, u]));
-          const applicantUser = byUid.get(inq.userId);
-          const buyerMemberCode = applicantUser?.memberCode || 'FR-PARTNER';
-
-          let currentSponsorUid: string | undefined = byCode.get(inq.sponsorCode.trim().toUpperCase())?.uid;
-          const visited = new Set<string>([inq.userId]);
-
-          for (let levelNum = 1; levelNum <= 5 && currentSponsorUid; levelNum += 1) {
-            if (visited.has(currentSponsorUid)) break;
-            visited.add(currentSponsorUid);
-
-            const spUser = byUid.get(currentSponsorUid);
-            if (!spUser) break;
-
-            const tier = tiers.find((t) => t.level === levelNum);
-            const ratePct = Math.max(0, Math.min(50, Number(tier?.commissionRatePct) || 0));
-            const computedAmount = Math.min(500000, Math.max(0, Math.round((packageFee * ratePct) / 100)));
-
-            if (computedAmount > 0) {
-              await tx
-                .update(users)
-                .set({
-                  walletBalance: spUser.walletBalance + computedAmount,
-                  totalEarned: spUser.totalEarned + computedAmount,
-                  directBonus: spUser.directBonus + computedAmount,
-                  updatedAt: new Date(),
-                })
-                .where(eq(users.uid, spUser.uid));
-
-              await tx.insert(commissions).values({
-                id: `com-fr-${Date.now()}-l${levelNum}-${crypto.randomBytes(2).toString('hex')}`,
-                userId: spUser.uid,
-                sourceOrderId: inq.id,
-                sourceMemberCode: buyerMemberCode,
-                type: 'direct',
-                amount: computedAmount,
-                description: `Franchise Level ${levelNum} (${ratePct}%) · ID ${buyerMemberCode} · Pkg ₹${packageFee.toLocaleString('en-IN')} · ${inq.districtName}, ${inq.stateCode}`.slice(
-                  0,
-                  240,
-                ),
-                status: 'credited',
-                monthKey,
-              });
-
-              await tx.insert(notifications).values({
-                id: `notif-frl${levelNum}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
-                userId: spUser.uid,
-                title: `Franchise Level ${levelNum} Commission Credited`,
-                body: `₹${computedAmount.toLocaleString('en-IN')} (${ratePct}%) credited from ${buyerMemberCode} (₹${packageFee.toLocaleString('en-IN')} ${inq.districtName}, ${inq.stateName} franchise).`.slice(
-                  0,
-                  300,
-                ),
-                category: 'commission',
-                read: false,
-              });
-
-              paidLevelsCount += 1;
-              totalFranchisePayout += computedAmount;
-            }
-
-            currentSponsorUid = spUser.sponsorUid || undefined;
-          }
-        }
-
-        return { districtName: inq.districtName, paidLevelsCount, totalFranchisePayout };
+        return {
+          districtName: inq.districtName,
+          paidLevelsCount: 0,
+          totalFranchisePayout: 0,
+          activatedApplicantId: false,
+        };
       });
 
       res.json(result);
@@ -4279,6 +4321,12 @@ async function startServer() {
               })
               .where(eq(orders.id, linkedOrder.id));
 
+            const pkgRowsForCheck = await tx.select({ name: jointCarePackages.name }).from(jointCarePackages);
+            const isPackageLinkedOrder =
+              Boolean(existingDep.senderNote?.startsWith('[PackageActivation]')) ||
+              pkgRowsForCheck.some((pkg) => linkedOrder.summary.includes(`${pkg.name} —`)) ||
+              JOINT_CARE_PACKAGES.some((pkg) => linkedOrder.summary.includes(`${pkg.name} —`));
+
             const [buyerProfile] = await tx.select().from(users).where(eq(users.uid, dep.userId)).limit(1);
             if (buyerProfile) {
               await tx
@@ -4288,7 +4336,10 @@ async function startServer() {
                   walletBalance: buyerProfile.walletBalance + cashbackAmt,
                   totalEarned: buyerProfile.totalEarned + cashbackAmt,
                   clinicCashback: buyerProfile.clinicCashback + cashbackAmt,
-                  status: buyerProfile.status === 'pending' ? 'active' : buyerProfile.status,
+                  status:
+                    isPackageLinkedOrder && buyerProfile.status === 'pending'
+                      ? 'active'
+                      : buyerProfile.status,
                   updatedAt: new Date(),
                 })
                 .where(eq(users.uid, dep.userId));
@@ -4304,7 +4355,10 @@ async function startServer() {
                 .update(genealogyNodes)
                 .set({
                   personalSales: buyerNode.personalSales + linkedOrder.subtotal,
-                  status: buyerNode.status === 'pending' ? 'active' : buyerNode.status,
+                  status:
+                    isPackageLinkedOrder && buyerNode.status === 'pending'
+                      ? 'active'
+                      : buyerNode.status,
                   updatedAt: new Date(),
                 })
                 .where(eq(genealogyNodes.uid, dep.userId));
@@ -4453,13 +4507,17 @@ async function startServer() {
               });
             }
 
-            const wasPending = buyerProfile?.status === 'pending' || buyerNode?.status === 'pending';
+            const activatedViaLinkedOrder =
+              isPackageLinkedOrder &&
+              (buyerProfile?.status === 'pending' || buyerNode?.status === 'pending');
             await tx.insert(notifications).values({
               id: `notif-deprev-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
               userId: dep.userId,
-              title: wasPending ? 'Partner ID Activated & Order Confirmed' : 'Payment Approved & Order Confirmed',
+              title: activatedViaLinkedOrder
+                ? 'Partner ID Activated & Order Confirmed'
+                : 'Payment Approved & Order Confirmed',
               body: `₹${linkedOrder.subtotal} (UTR: ${dep.utrNumber}) verified by Admin. ${
-                wasPending ? 'Your Partner ID is now ACTIVE and order is confirmed' : 'Order confirmed'
+                activatedViaLinkedOrder ? 'Your Partner ID is now ACTIVE and order is confirmed' : 'Order confirmed'
               }${cashbackAmt > 0 ? ` + ₹${cashbackAmt} cashback added` : ''}.`,
               category: linkedOrder.itemType === 'service' ? 'clinic' : 'order',
               read: false,
@@ -4482,14 +4540,13 @@ async function startServer() {
         } else {
           let activatedStandaloneId = false;
           if (decision === 'approved') {
-            const [cfg] = await tx.select().from(systemConfig).where(eq(systemConfig.id, 'default')).limit(1);
-            const minActivationThreshold = Math.min(1499, Math.max(100, Math.round(cfg?.idActivationFeeInr ?? 1500)));
-            const isPackageOrActivationNote = /package|joint\s*care|activat|starter/i.test(dep.senderNote || '');
+            const depNote = existingDep.senderNote || '';
+            const isExplicitPackageDeposit = depNote.startsWith('[Package:');
 
             const [member] = await tx.select().from(users).where(eq(users.uid, dep.userId)).limit(1);
-            const shouldActivatePending =
-              Boolean(member && member.status === 'pending') &&
-              (dep.amount >= minActivationThreshold || isPackageOrActivationNote);
+            const shouldActivatePending = Boolean(
+              member && member.status === 'pending' && isExplicitPackageDeposit,
+            );
 
             if (member) {
               if (shouldActivatePending) activatedStandaloneId = true;
