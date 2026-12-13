@@ -390,7 +390,7 @@ async function startServer() {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
   });
-  app.use(express.json({ limit: '512kb' }));
+  app.use(express.json({ limit: '2mb' }));
   app.use('/api', (_req: Request, res: Response, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
@@ -1405,7 +1405,7 @@ async function startServer() {
   // Complete Wallet Checkout atomically in PostgreSQL
   app.post('/api/orders/wallet-checkout', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       cleanupExpiredIntents();
       const callerUid = req.user!.uid;
       const body = req.body as {
@@ -1702,7 +1702,7 @@ async function startServer() {
   // Manual QR/UPI Order submission (Pending Admin approval)
   app.post('/api/orders/manual-utr', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const callerUid = req.user!.uid;
       const body = req.body as {
         items?: unknown;
@@ -1845,7 +1845,7 @@ async function startServer() {
           ? body.appointmentDate.trim().slice(0, 40)
           : null;
 
-      const createdOrder = await db.transaction(async (tx) => {
+      const createdResult = await db.transaction(async (tx) => {
         const [buyer] = await tx.select().from(users).where(eq(users.uid, callerUid)).limit(1);
         if (!buyer) throw new Error('Partner profile not found.');
 
@@ -1876,19 +1876,22 @@ async function startServer() {
           })
           .returning();
 
-        await tx.insert(depositRequests).values({
-          id: depId,
-          userId: callerUid,
-          memberCode: buyer.memberCode,
-          userName: buyer.displayName,
-          userEmail: buyer.email,
-          amount: Math.round(subtotal),
-          paymentMode,
-          utrNumber: cleanUtr,
-          senderNote: combinedNote,
-          proofImageUrl,
-          status: 'pending',
-        });
+        const [insertedDeposit] = await tx
+          .insert(depositRequests)
+          .values({
+            id: depId,
+            userId: callerUid,
+            memberCode: buyer.memberCode,
+            userName: buyer.displayName,
+            userEmail: buyer.email,
+            amount: Math.round(subtotal),
+            paymentMode,
+            utrNumber: cleanUtr,
+            senderNote: combinedNote,
+            proofImageUrl,
+            status: 'pending',
+          })
+          .returning();
 
         await tx.insert(notifications).values({
           id: `notif-mord-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
@@ -1899,10 +1902,10 @@ async function startServer() {
           read: false,
         });
 
-        return insertedOrder;
+        return { order: insertedOrder, deposit: insertedDeposit };
       });
 
-      res.status(201).json({ order: createdOrder });
+      res.status(201).json({ order: createdResult.order, deposit: createdResult.deposit });
     } catch (err) {
       console.error('Manual UTR order error:', err);
       res.status(500).json({ error: 'Unable to submit order & UTR.' });
@@ -1920,7 +1923,7 @@ async function startServer() {
     }
 
     try {
-      await ensureSeedData();
+      await ensureSeedDataSafe();
       const callerUid = req.user!.uid;
       const body = req.body as {
         amount?: unknown;
@@ -1965,7 +1968,7 @@ async function startServer() {
       const baseSenderNote = sanitizeUserSenderNote(body.senderNote);
       const proofImageUrl = sanitizeSafeMediaUrl(body.proofImageUrl, 120000);
 
-      await db.transaction(async (tx) => {
+      const createdDeposit = await db.transaction(async (tx) => {
         const [member] = await tx.select().from(users).where(eq(users.uid, callerUid)).limit(1);
         if (!member) throw new DepositValidationError('Partner profile not found.', 404);
 
@@ -2038,19 +2041,22 @@ async function startServer() {
               : null;
 
         const depId = `dep-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
-        await tx.insert(depositRequests).values({
-          id: depId,
-          userId: callerUid,
-          memberCode: member.memberCode,
-          userName: member.displayName,
-          userEmail: member.email,
-          amount,
-          paymentMode,
-          utrNumber: cleanUtr,
-          senderNote: combinedNote,
-          proofImageUrl,
-          status: 'pending',
-        });
+        const [insertedDeposit] = await tx
+          .insert(depositRequests)
+          .values({
+            id: depId,
+            userId: callerUid,
+            memberCode: member.memberCode,
+            userName: member.displayName,
+            userEmail: member.email,
+            amount,
+            paymentMode,
+            utrNumber: cleanUtr,
+            senderNote: combinedNote,
+            proofImageUrl,
+            status: 'pending',
+          })
+          .returning();
 
         await tx.insert(notifications).values({
           id: `notif-dep-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
@@ -2060,9 +2066,11 @@ async function startServer() {
           category: 'commission',
           read: false,
         });
+
+        return insertedDeposit;
       });
 
-      res.status(201).json({ ok: true });
+      res.status(201).json({ ok: true, deposit: createdDeposit });
     } catch (err) {
       if (err instanceof DepositValidationError) {
         res.status(err.statusCode).json({ error: err.message });

@@ -641,8 +641,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const refreshAdminDashboard = useCallback(
     async (explicitSessionToken?: string, opts?: { notifyOnError?: boolean }): Promise<boolean> => {
       const tok = explicitSessionToken || adminSessionToken;
-      if (!tok || !bearerTokenRef.current) return false;
+      if (!tok) {
+        if (opts?.notifyOnError) {
+          showToast('Admin session locked. Please unlock Admin Panel again.');
+        }
+        return false;
+      }
       try {
+        await getValidBearerToken();
         const data = await apiFetch<{
           allMembers: UserProfile[];
           allSubAdmins: SubAdminRecord[];
@@ -670,7 +676,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
     },
-    [adminSessionToken, apiFetch, showToast],
+    [adminSessionToken, apiFetch, getValidBearerToken, showToast],
   );
 
   useEffect(() => {
@@ -1583,7 +1589,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('Please sign in first to submit package deposit UTR.');
       }
       const catItem = toJointCareCatalogItem(pkg, systemConfig.directRatePct);
-      const res = await apiFetch<{ order: OrderRecord }>('/api/orders/manual-utr', {
+      const res = await apiFetch<{ order: OrderRecord; deposit?: DepositRequest }>('/api/orders/manual-utr', {
         method: 'POST',
         body: {
           items: [
@@ -1602,6 +1608,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           proofImageUrl,
         },
       });
+      if (res.order) {
+        setOrders((prev) => [res.order, ...prev.filter((o) => o.id !== res.order.id)]);
+      }
+      if (res.deposit) {
+        const createdDep = res.deposit;
+        setDepositRequests((prev) => [createdDep, ...prev.filter((d) => d.id !== createdDep.id)]);
+      }
       await Promise.all([refreshMemberState(), refreshPublicBootstrap()]);
       showToast(
         `${pkg.name} order & UTR sent to Admin. Once approved, your Partner ID & package become Active!`,
@@ -1646,7 +1659,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('Clinic slot booking is currently unavailable. Please remove clinic sessions from bag.');
       }
 
-      const res = await apiFetch<{ order: OrderRecord }>('/api/orders/manual-utr', {
+      const res = await apiFetch<{ order: OrderRecord; deposit?: DepositRequest }>('/api/orders/manual-utr', {
         method: 'POST',
         body: {
           items: cart.map((entry) => ({
@@ -1665,6 +1678,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
       });
 
+      if (res.order) {
+        setOrders((prev) => [res.order, ...prev.filter((o) => o.id !== res.order.id)]);
+      }
+      if (res.deposit) {
+        const createdDep = res.deposit;
+        setDepositRequests((prev) => [createdDep, ...prev.filter((d) => d.id !== createdDep.id)]);
+      }
       await refreshMemberState();
       setCart([]);
       showToast(`Order & UTR submitted to Admin for approval.`);
@@ -1683,7 +1703,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       purchaseLock?: DepositPurchaseLock;
     }) => {
       if (!authUser || !profile) throw new Error('Sign in required.');
-      await apiFetch('/api/deposits', { method: 'POST', body: params });
+      const res = await apiFetch<{ ok: boolean; deposit?: DepositRequest }>('/api/deposits', {
+        method: 'POST',
+        body: params,
+      });
+      if (res.deposit) {
+        const createdDep = res.deposit;
+        setDepositRequests((prev) => [createdDep, ...prev.filter((d) => d.id !== createdDep.id)]);
+      }
       await refreshMemberState();
       showToast(`Deposit request ₹${Math.round(params.amount)} submitted (UTR: ${params.utrNumber.toUpperCase()}).`);
     },

@@ -148,6 +148,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
   const [proofImageUrl, setProofImageUrl] = useState('');
   const [depSubmitting, setDepSubmitting] = useState(false);
   const [depError, setDepError] = useState<string | null>(null);
+  const [depSubmitted, setDepSubmitted] = useState<{ amount: number; utr: string } | null>(null);
   const syncedDepUidRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -310,6 +311,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
   const handleDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
     setDepError(null);
+    setDepSubmitted(null);
     const submitAmount =
       resolvedDeposit.isLocked && resolvedDeposit.exactAmount !== null
         ? resolvedDeposit.exactAmount
@@ -334,7 +336,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
         proofImageUrl,
         purchaseLock: resolvedDeposit.purchaseLock,
       });
-      setDepositOpen(false);
+      setDepSubmitted({ amount: submitAmount, utr: utrNumber.trim().toUpperCase() });
       setUtrNumber('');
       setSenderNote('');
       setProofImageUrl('');
@@ -1018,6 +1020,40 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
               </div>
             </div>
 
+            {depSubmitted && (
+              <div className="mt-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-3.5 text-xs text-emerald-950 space-y-2">
+                <p className="font-bold text-[#145A1A]">
+                  UTR Submitted for Admin Approval!
+                </p>
+                <p>
+                  Amount: <strong className="font-mono">{formatINR(depSubmitted.amount)}</strong> · UTR:{' '}
+                  <strong className="font-mono">{depSubmitted.utr}</strong>
+                </p>
+                <p className="text-[11px] text-[#2E4B38]">
+                  Status: <strong>Pending Admin</strong> — visible in Admin Panel under Deposits &amp; Payouts.
+                </p>
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDepSubmitted(null);
+                      setDepositOpen(false);
+                    }}
+                    className="flex-1 h-10 rounded-xl bg-[#14532D] text-xs font-bold text-white"
+                  >
+                    Done
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDepSubmitted(null)}
+                    className="h-10 rounded-xl border border-[#C7D7C0] bg-white px-3 text-xs font-semibold text-[#14532D]"
+                  >
+                    New UTR
+                  </button>
+                </div>
+              </div>
+            )}
+
             <form onSubmit={handleDeposit} className="mt-3 space-y-3">
               <div>
                 <label className="block text-[11px] font-semibold text-[#2E4B38]">
@@ -1030,6 +1066,7 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                       setDepTarget(e.target.value);
                       setDepQty(1);
                       setDepError(null);
+                      setDepSubmitted(null);
                     }}
                     className="h-11 flex-1 rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-2.5 text-xs font-semibold text-[#0F2417]"
                   >
