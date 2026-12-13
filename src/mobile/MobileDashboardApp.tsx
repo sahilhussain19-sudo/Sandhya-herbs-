@@ -1159,6 +1159,42 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
                 {depSubmitting ? 'Sending UTR...' : 'Submit Deposit & UTR for Approval'}
               </button>
             </form>
+
+            {depositRequests.length > 0 && (
+              <div className="mt-4 border-t border-[#DCE6D6] pt-3">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#2E4B38]">
+                  Recent UTR Requests ({depositRequests.length})
+                </p>
+                <div className="mt-2 divide-y divide-[#DCE6D6] rounded-2xl border border-[#C7D7C0] bg-white">
+                  {depositRequests.slice(0, 3).map((dep) => (
+                    <div key={dep.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="truncate font-mono font-bold text-[#0F2417]">
+                          UTR: {dep.utrNumber}
+                        </p>
+                        <p className="truncate text-[10.5px] text-[#43594A]">
+                          {dep.adminNote || 'Sent to Admin for verification'}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono font-bold text-[#14532D]">+{formatINR(dep.amount)}</p>
+                        <span
+                          className={`inline-block rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
+                            dep.status === 'approved'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : dep.status === 'rejected'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {dep.status === 'pending' ? 'Pending Admin' : dep.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

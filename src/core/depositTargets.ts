@@ -35,7 +35,13 @@ export function buildDepositTargetOptions(params: {
   }
 
   for (const item of catalog) {
-    if (!item.inStock || item.stock <= 0 || LOCKED_PACKAGE_IDS.has(item.id) || seenIds.has(item.id)) {
+    if (
+      item.type === 'service' ||
+      !item.inStock ||
+      item.stock <= 0 ||
+      LOCKED_PACKAGE_IDS.has(item.id) ||
+      seenIds.has(item.id)
+    ) {
       continue;
     }
     seenIds.add(item.id);

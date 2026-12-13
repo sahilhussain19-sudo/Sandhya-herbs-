@@ -871,7 +871,31 @@ async function startServer() {
         name: profile.displayName,
       });
       setPartnerCookie(req, res, token);
-      res.json({ user: sanitizePublicUser(profile), token });
+
+      let adminSessionToken: string | undefined;
+      let adminRole: 'super_admin' | 'sub_admin' | undefined;
+      const cookies = parseCookies(req.headers.cookie);
+      const rawAdminCookie = cookies[ADMIN_SESSION_COOKIE];
+      if (rawAdminCookie) {
+        const admClaims = verifyAdminSessionToken(rawAdminCookie, profile.uid);
+        if (admClaims) {
+          adminSessionToken = issueAdminSessionToken({
+            uid: admClaims.uid,
+            email: admClaims.email,
+            role: admClaims.role,
+            canApprovePayments: admClaims.canApprovePayments,
+            canApproveWithdrawals: admClaims.canApproveWithdrawals,
+          });
+          adminRole = admClaims.role;
+          setAdminCookie(req, res, adminSessionToken);
+        }
+      }
+
+      res.json({
+        user: sanitizePublicUser(profile),
+        token,
+        ...(adminSessionToken ? { adminSessionToken, adminRole } : {}),
+      });
     } catch (err) {
       console.error('Google session sync failed:', err);
       res.status(500).json({ error: 'Unable to synchronize partner account.' });
@@ -1697,8 +1721,14 @@ async function startServer() {
       const rawMode = typeof body.paymentMode === 'string' ? body.paymentMode : 'upi';
       const paymentMode = ['upi', 'imps', 'neft', 'bank'].includes(rawMode) ? rawMode : 'upi';
       const cleanUtr =
-        typeof body.utrNumber === 'string' ? body.utrNumber.trim().replace(/\s+/g, '').toUpperCase() : '';
-      if (!/^[A-Z0-9\-_]{6,40}$/.test(cleanUtr)) {
+        typeof body.utrNumber === 'string'
+          ? body.utrNumber
+              .trim()
+              .replace(/^(?:UTR|TXN|TXNID|REF|UPI|IMPS|NEFT)[:#/\-\s]+/i, '')
+              .replace(/[\s#]+/g, '')
+              .toUpperCase()
+          : '';
+      if (!/^[A-Z0-9\-_/]{6,40}$/.test(cleanUtr)) {
         res.status(400).json({ error: 'Enter a valid 6–40 character UTR / Transaction Reference Number.' });
         return;
       }
@@ -1914,8 +1944,14 @@ async function startServer() {
       const rawMode = typeof body.paymentMode === 'string' ? body.paymentMode : 'upi';
       const paymentMode = ['upi', 'imps', 'neft', 'bank'].includes(rawMode) ? rawMode : 'upi';
       const cleanUtr =
-        typeof body.utrNumber === 'string' ? body.utrNumber.trim().replace(/\s+/g, '').toUpperCase() : '';
-      if (!/^[A-Z0-9\-_]{6,40}$/.test(cleanUtr)) {
+        typeof body.utrNumber === 'string'
+          ? body.utrNumber
+              .trim()
+              .replace(/^(?:UTR|TXN|TXNID|REF|UPI|IMPS|NEFT)[:#/\-\s]+/i, '')
+              .replace(/[\s#]+/g, '')
+              .toUpperCase()
+          : '';
+      if (!/^[A-Z0-9\-_/]{6,40}$/.test(cleanUtr)) {
         res.status(400).json({ error: 'Enter a valid 6–40 character UTR / Transaction Reference Number.' });
         return;
       }
@@ -1963,6 +1999,9 @@ async function startServer() {
           }
           if (dbItem && (!dbItem.inStock || dbItem.stock <= 0)) {
             throw new DepositValidationError(`${dbItem.title} is currently unavailable.`);
+          }
+          if ((dbItem && dbItem.type === 'service') || (!dbItem && !jointPkg && fallback?.type === 'service')) {
+            throw new DepositValidationError('Clinic slot booking is currently unavailable.');
           }
           if (jointPkg && !jointPkg.active) {
             throw new DepositValidationError(`${jointPkg.name} is currently deactivated by Admin.`);
@@ -2966,7 +3005,14 @@ async function startServer() {
         return;
       }
 
-      const [existingUser] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+      const matchingUsers = await db
+        .select()
+        .from(users)
+        .where(ilike(users.email, email))
+        .orderBy(asc(users.createdAt))
+        .limit(5);
+      const existingUser =
+        matchingUsers.find((u) => !u.uid.startsWith('admin-')) || matchingUsers[0];
       const isBootstrap = email === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
       const isSuperAdmin = isBootstrap || existingUser?.role === 'admin';
 

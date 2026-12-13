@@ -312,6 +312,10 @@ interface AppContextValue {
   incomingReferralCode: string;
   getReferralLink: (code?: string) => string;
   refreshWorkspace: () => Promise<void>;
+  refreshAdminDashboard: (
+    explicitSessionToken?: string,
+    opts?: { notifyOnError?: boolean },
+  ) => Promise<boolean>;
   resolveSponsorLookup: (
     rawCode: string,
   ) => Promise<{ found: boolean; memberCode?: string; displayName?: string }>;
@@ -539,7 +543,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const data = (await res.json().catch(() => ({}))) as T & { error?: string };
       if (!res.ok) {
-        throw new Error(data.error || `Request failed (${res.status}).`);
+        const apiErr = new Error(data.error || `Request failed (${res.status}).`) as Error & {
+          status?: number;
+        };
+        apiErr.status = res.status;
+        throw apiErr;
       }
       return data;
     },
@@ -631,9 +639,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [apiFetch]);
 
   const refreshAdminDashboard = useCallback(
-    async (explicitSessionToken?: string) => {
+    async (explicitSessionToken?: string, opts?: { notifyOnError?: boolean }): Promise<boolean> => {
       const tok = explicitSessionToken || adminSessionToken;
-      if (!tok || !bearerTokenRef.current) return;
+      if (!tok || !bearerTokenRef.current) return false;
       try {
         const data = await apiFetch<{
           allMembers: UserProfile[];
@@ -650,11 +658,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAllOrders(data.allOrders || []);
         setAllDeposits(data.allDeposits || []);
         setAllWithdrawals(data.allWithdrawals || []);
-      } catch {
-        // Ignore if session expired
+        return true;
+      } catch (err) {
+        const status = (err as { status?: number })?.status;
+        if (status === 401 || status === 403) {
+          setAdminSessionToken(null);
+          showToast('Admin session expired or switched. Please unlock Admin Panel again.');
+        } else if (opts?.notifyOnError) {
+          showToast(err instanceof Error ? err.message : 'Unable to refresh Admin requests.');
+        }
+        return false;
       }
     },
-    [adminSessionToken, apiFetch],
+    [adminSessionToken, apiFetch, showToast],
   );
 
   useEffect(() => {
@@ -766,7 +782,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }),
           });
           if (res.ok && active) {
-            const payload = (await res.json()) as { user: UserProfile; token?: string };
+            const payload = (await res.json()) as {
+              user: UserProfile;
+              token?: string;
+              adminSessionToken?: string;
+              adminRole?: 'super_admin' | 'sub_admin';
+            };
             setProfile(payload.user);
             setAuthUser({
               uid: fbUser.uid,
@@ -774,6 +795,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               displayName: payload.user.displayName,
               authProvider: 'firebase',
             });
+            if (payload.adminSessionToken) {
+              setAdminSessionToken(payload.adminSessionToken);
+            }
+            if (payload.adminRole) {
+              setAdminRoleOverride(payload.adminRole);
+            }
             await refreshMemberStateRef.current();
             setAuthModalOpen(false);
             if (draft?.mode === 'signup' && draft.includeStarterPackage !== false && payload.user.role !== 'admin') {
@@ -887,7 +914,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshAdminDashboard();
       }
     };
-    const timer = window.setInterval(syncAll, 20000);
+    const pollMs = adminPortalOpen && adminSessionToken ? 8000 : 20000;
+    const timer = window.setInterval(syncAll, pollMs);
     const onFocus = () => syncAll();
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -2412,6 +2440,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     incomingReferralCode,
     getReferralLink,
     refreshWorkspace,
+    refreshAdminDashboard,
     resolveSponsorLookup,
   };
 

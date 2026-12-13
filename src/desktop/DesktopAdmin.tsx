@@ -15,6 +15,7 @@ import {
   PackagePlus,
   Pencil,
   QrCode,
+  RefreshCw,
   Search,
   ShieldCheck,
   Trash2,
@@ -80,17 +81,41 @@ export const DesktopAdmin: React.FC = () => {
     adminReviewDeposit,
     adminReviewWithdrawal,
     adminUpdateSystemConfig,
+    refreshAdminDashboard,
+    refreshWorkspace,
     showToast,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<AdminTab>(() => (isAdmin ? 'analytics' : 'wallet'));
   const [hoveredMonth, setHoveredMonth] = useState<string | null>(null);
+  const [refreshingAdmin, setRefreshingAdmin] = useState(false);
+
+  const handleRefreshAdmin = async (silent = false) => {
+    setRefreshingAdmin(true);
+    try {
+      const [ok] = await Promise.all([
+        refreshAdminDashboard(undefined, { notifyOnError: !silent }),
+        refreshWorkspace(),
+      ]);
+      if (ok && !silent) {
+        showToast('Admin requests synced.');
+      }
+    } finally {
+      setRefreshingAdmin(false);
+    }
+  };
 
   useEffect(() => {
     if (!isAdmin && activeTab !== 'wallet') {
       setActiveTab('wallet');
     }
   }, [isAdmin, activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'wallet') {
+      void refreshAdminDashboard();
+    }
+  }, [activeTab, refreshAdminDashboard]);
 
   // Catalog form state (Add or Edit)
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
@@ -757,22 +782,33 @@ export const DesktopAdmin: React.FC = () => {
     <div className="space-y-6">
       {/* Header & Admin Control Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-4">
-        <div>
-          <h2 className="text-lg font-bold text-[#0F2417]">{t(language, 'adminPanel')}</h2>
-          <p className="text-xs text-[#43594A]">
-            {isAdmin ? 'Full website CMS & Wallet/MLM control' : 'Limited Approval Workspace'}{' '}
-            <span aria-hidden="true">·</span>{' '}
-            {isAdmin
-              ? 'Super Admin'
-              : isSubAdmin
-                ? `Operations Desk (${[
-                    canApprovePayments ? 'Payments' : null,
-                    canApproveWithdrawals ? 'Withdrawals' : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' + ')})`
-                : 'Clinic Therapist'}
-          </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-[#0F2417]">{t(language, 'adminPanel')}</h2>
+            <p className="text-xs text-[#43594A]">
+              {isAdmin ? 'Full website CMS & Wallet/MLM control' : 'Limited Approval Workspace'}{' '}
+              <span aria-hidden="true">·</span>{' '}
+              {isAdmin
+                ? 'Super Admin'
+                : isSubAdmin
+                  ? `Operations Desk (${[
+                      canApprovePayments ? 'Payments' : null,
+                      canApproveWithdrawals ? 'Withdrawals' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' + ')})`
+                  : 'Clinic Therapist'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={refreshingAdmin}
+            onClick={() => void handleRefreshAdmin(false)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#C7D7C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#14532D] hover:bg-[#ECF2E8] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshingAdmin ? 'animate-spin' : ''}`} />
+            {refreshingAdmin ? 'Syncing...' : 'Refresh'}
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#DCE7D6] p-1">
@@ -1119,9 +1155,20 @@ export const DesktopAdmin: React.FC = () => {
                     Click any row to review UTR, screenshot &amp; approve/reject.
                   </p>
                 </div>
-                <span className="font-mono text-xs font-semibold text-[#14532D]">
-                  Total: {allDeposits.length}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-semibold text-[#14532D]">
+                    Total: {allDeposits.length}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={refreshingAdmin}
+                    onClick={() => void handleRefreshAdmin(false)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#C7D7C0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#14532D] hover:bg-[#ECF2E8] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${refreshingAdmin ? 'animate-spin' : ''}`} />
+                    {refreshingAdmin ? '...' : 'Refresh'}
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
