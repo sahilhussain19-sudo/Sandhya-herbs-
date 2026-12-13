@@ -1226,6 +1226,13 @@ async function startServer() {
           res.status(400).json({ error: `${jointPkg.name} is currently deactivated by Admin.` });
           return;
         }
+        if (
+          (dbItem && dbItem.type === 'service') ||
+          (!dbItem && !jointPkg && fallback?.type === 'service')
+        ) {
+          res.status(400).json({ error: 'Clinic slot booking is currently unavailable.' });
+          return;
+        }
 
         const unitPrice = dbItem ? dbItem.price : jointPkg ? jointPkg.priceInr : fallback.price;
         const unitCommission = dbItem
@@ -1745,6 +1752,13 @@ async function startServer() {
         }
         if (jointPkg && !jointPkg.active) {
           res.status(400).json({ error: `${jointPkg.name} is currently deactivated by Admin.` });
+          return;
+        }
+        if (
+          (dbItem && dbItem.type === 'service') ||
+          (!dbItem && !jointPkg && fallback?.type === 'service')
+        ) {
+          res.status(400).json({ error: 'Clinic slot booking is currently unavailable.' });
           return;
         }
         const unitPrice = dbItem ? dbItem.price : jointPkg ? jointPkg.priceInr : fallback.price;

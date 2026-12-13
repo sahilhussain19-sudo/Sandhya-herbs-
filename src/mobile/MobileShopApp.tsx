@@ -81,12 +81,14 @@ export const MobileShopApp: React.FC<{
         {items.map((item) => {
           const title = language === 'hi' && item.titleHi ? item.titleHi : item.title;
           const subtitle = language === 'hi' && item.subtitleHi ? item.subtitleHi : item.subtitle;
+          const isService = item.type === 'service';
           const isAvailable = item.inStock && item.stock > 0;
+          const showActiveCard = isService || isAvailable;
           return (
             <div
               key={item.id}
               className={`flex gap-3.5 rounded-2xl border p-3 ${
-                isAvailable
+                showActiveCard
                   ? 'border-[#C7D7C0] bg-[#F7FAF3]'
                   : 'border-[#D4DED0] bg-[#EEF2EB] opacity-80'
               }`}
@@ -102,7 +104,7 @@ export const MobileShopApp: React.FC<{
                   fallbackTitle={title}
                   className={`h-full w-full ${
                     item.imageUrl.includes('complete_joint_care_kit') ? 'object-contain p-1' : 'object-cover'
-                  } ${isAvailable ? '' : 'grayscale-[45%]'}`}
+                  } ${showActiveCard ? '' : 'grayscale-[45%]'}`}
                 />
                 {item.type === 'product' && (
                   <span
@@ -127,13 +129,27 @@ export const MobileShopApp: React.FC<{
                   <span className="font-mono text-sm font-bold text-[#0F2417] tabular-nums">
                     {formatINR(item.price)}
                   </span>
-                  {isAvailable ? (
+                  {isService ? (
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      title={
+                        language === 'hi'
+                          ? 'क्लिनिक स्लॉट बुकिंग अभी बंद है'
+                          : 'Clinic slot booking is currently paused'
+                      }
+                      className="h-10 cursor-not-allowed rounded-xl border border-[#D4DDD0] bg-[#EDF1EB] px-3.5 text-xs font-medium text-[#6B7280] whitespace-nowrap shrink-0"
+                    >
+                      {t(language, 'bookSession')}
+                    </button>
+                  ) : isAvailable ? (
                     <button
                       type="button"
                       onClick={() => addToCart(item)}
                       className="h-10 rounded-xl bg-[#14532D] px-3.5 text-xs font-semibold text-white active:scale-[0.97]"
                     >
-                      {item.type === 'service' ? t(language, 'bookSession') : t(language, 'addToCart')}
+                      {t(language, 'addToCart')}
                     </button>
                   ) : (
                     <button

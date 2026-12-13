@@ -264,14 +264,8 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
     jumpToCatalog(activeSlide.filterTarget);
   };
 
-  const handleBookServiceCard = (catalogId: string) => {
-    const match = catalog.find((c) => c.id === catalogId);
-    if (match) {
-      addToCart(match);
-      onOpenCart();
-    } else {
-      jumpToCatalog('service');
-    }
+  const handleBookServiceCard = (_catalogId: string) => {
+    jumpToCatalog('service');
   };
 
   const trustIcons = [Leaf, UserCheck, ShieldCheck, Flower2];
@@ -1037,7 +1031,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                   </div>
                   <div className="flex flex-1 flex-col items-center justify-between p-4">
                     <h3 className="text-sm font-semibold text-[#111827]">{title}</h3>
-                    <span className="mt-3 flex h-7 w-7 items-center justify-center rounded-full bg-[#145A1A] text-white group-hover:bg-[#0E4413]">
+                    <span className="mt-3 flex h-7 w-7 items-center justify-center rounded-full border border-[#CBD5C6] bg-[#EDF1EB] text-[#4B5563]">
                       <ArrowRight className="h-3.5 w-3.5" />
                     </span>
                   </div>
@@ -1204,12 +1198,14 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
             {filteredCatalog.map((item) => {
               const title = language === 'hi' && item.titleHi ? item.titleHi : item.title;
               const subtitle = language === 'hi' && item.subtitleHi ? item.subtitleHi : item.subtitle;
+              const isService = item.type === 'service';
               const isAvailable = item.inStock && item.stock > 0;
+              const showActiveCard = isService || isAvailable;
               return (
                 <article
                   key={item.id}
                   className={`flex flex-col overflow-hidden rounded-2xl border transition-transform duration-150 ${
-                    isAvailable
+                    showActiveCard
                       ? 'border-[#DCE4D5] bg-[#FCFDFA] hover:-translate-y-0.5'
                       : 'border-[#DCE4D5] bg-[#F2F5EE] opacity-80'
                   }`}
@@ -1225,7 +1221,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                       fallbackTitle={title}
                       className={`h-full w-full ${
                         item.imageUrl.includes('complete_joint_care_kit') ? 'object-contain p-2' : 'object-cover'
-                      } ${isAvailable ? '' : 'grayscale-[45%]'}`}
+                      } ${showActiveCard ? '' : 'grayscale-[45%]'}`}
                     />
                     {item.type === 'product' && (
                       <span
@@ -1259,7 +1255,21 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                           +{formatINR(item.directCommission)} comm.
                         </span>
                       </div>
-                      {isAvailable ? (
+                      {isService ? (
+                        <button
+                          type="button"
+                          disabled
+                          aria-disabled="true"
+                          title={
+                            language === 'hi'
+                              ? 'क्लिनिक स्लॉट बुकिंग अभी बंद है'
+                              : 'Clinic slot booking is currently paused'
+                          }
+                          className="cursor-not-allowed rounded-lg border border-[#D4DDD0] bg-[#EDF1EB] px-4 py-2 text-xs font-medium text-[#6B7280] whitespace-nowrap shrink-0"
+                        >
+                          {t(language, 'bookSession')}
+                        </button>
+                      ) : isAvailable ? (
                         <button
                           type="button"
                           onClick={() => {
@@ -1268,7 +1278,7 @@ export const DesktopLanding: React.FC<DesktopLandingProps> = ({ onNavigate, onOp
                           }}
                           className="rounded-lg bg-[#145A1A] px-4 py-2 text-xs font-medium text-white hover:bg-[#0E4413] transition-colors whitespace-nowrap shrink-0"
                         >
-                          {item.type === 'service' ? t(language, 'bookSession') : t(language, 'addToCart')}
+                          {t(language, 'addToCart')}
                         </button>
                       ) : (
                         <button

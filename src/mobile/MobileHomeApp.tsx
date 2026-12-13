@@ -233,14 +233,8 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
     }
   };
 
-  const handleBookService = (catalogId: string) => {
-    const match = catalog.find((c) => c.id === catalogId);
-    if (match) {
-      addToCart(match);
-      onOpenCart();
-    } else {
-      onSelectTab('services');
-    }
+  const handleBookService = (_catalogId: string) => {
+    onSelectTab('services');
   };
 
   const trustIcons = [Leaf, UserCheck, ShieldCheck, Flower2];
@@ -455,7 +449,7 @@ export const MobileHomeApp: React.FC<MobileHomeAppProps> = ({ onSelectTab, onOpe
                   <p className="line-clamp-2 text-[9px] font-bold leading-tight text-[#111827]">
                     {title}
                   </p>
-                  <span className="mt-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#145A1A] text-white">
+                  <span className="mt-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#CBD5C6] bg-[#EDF1EB] text-[#4B5563]">
                     <ArrowRight className="h-2.5 w-2.5" />
                   </span>
                 </div>

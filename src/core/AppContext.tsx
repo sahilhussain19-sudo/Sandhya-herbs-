@@ -1359,6 +1359,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast('This package is currently deactivated by Admin.');
         return;
       }
+      const isJointPackage = JOINT_CARE_PACKAGE_IDS.has(item.id) || item.id.startsWith('pkg-joint-');
+      if (!isJointPackage && item.type === 'service') {
+        showToast('Clinic slot booking is currently unavailable.');
+        return;
+      }
       if (!item.inStock || item.stock <= 0) {
         showToast(`${item.title} is currently Coming Soon and not open for sale yet.`);
         return;
@@ -1433,6 +1438,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (cart.length === 0) throw new Error('Your checkout bag is empty.');
       if (cart.some((c) => LOCKED_PACKAGE_IDS.has(c.item.id) || c.item.id === 'pkg-1500-starter')) {
         throw new Error('Inactive package found in bag. Only Admin-active packages can be purchased.');
+      }
+      if (
+        cart.some(
+          (c) =>
+            !JOINT_CARE_PACKAGE_IDS.has(c.item.id) &&
+            !c.item.id.startsWith('pkg-joint-') &&
+            c.item.type === 'service',
+        )
+      ) {
+        throw new Error('Clinic slot booking is currently unavailable. Please remove clinic sessions from bag.');
       }
       if (cart.some((c) => !c.item.inStock || c.item.stock <= 0)) {
         throw new Error('An inactive or Coming Soon product is in your bag. Please remove it to continue.');
@@ -1592,6 +1607,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }): Promise<OrderRecord> => {
       if (!authUser || !profile) throw new Error('Please sign in first to submit your order & UTR.');
       if (cart.length === 0) throw new Error('Your checkout bag is empty.');
+      if (
+        cart.some(
+          (c) =>
+            !JOINT_CARE_PACKAGE_IDS.has(c.item.id) &&
+            !c.item.id.startsWith('pkg-joint-') &&
+            c.item.type === 'service',
+        )
+      ) {
+        throw new Error('Clinic slot booking is currently unavailable. Please remove clinic sessions from bag.');
+      }
 
       const res = await apiFetch<{ order: OrderRecord }>('/api/orders/manual-utr', {
         method: 'POST',
