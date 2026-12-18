@@ -7,6 +7,7 @@ import {
   EyeOff,
   KeyRound,
   LogIn,
+  Mail,
   Phone,
   ShieldCheck,
   Trash2,
@@ -37,6 +38,7 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
     mlmLevels,
     adminFetchMemberDetails,
     adminResetMemberPassword,
+    adminUpdateMemberEmail,
     adminImpersonateMember,
     adminDeleteMember,
     showToast,
@@ -52,6 +54,10 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
   const [showPassword, setShowPassword] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [lastSetPassword, setLastSetPassword] = useState<string | null>(null);
+  // Email update state
+  const [emailInput, setEmailInput] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [lastSavedEmail, setLastSavedEmail] = useState<string | null>(null);
   const [impersonating, setImpersonating] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -63,6 +69,8 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
       setError(null);
       setNewPassword('');
       setLastSetPassword(null);
+      setEmailInput('');
+      setLastSavedEmail(null);
       setDeleteOpen(false);
       setDeleteConfirmText('');
       return;
@@ -72,12 +80,22 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
     setError(null);
     setLastSetPassword(null);
     setNewPassword('');
+    setLastSavedEmail(null);
+    setEmailInput(
+      memberPreview?.email && !memberPreview.email.toLowerCase().endsWith('@member.sandhyaherbs.in')
+        ? memberPreview.email
+        : '',
+    );
     setDeleteOpen(false);
     setDeleteConfirmText('');
     adminFetchMemberDetails(targetUid)
       .then((res) => {
         if (!cancelled) {
           setDetails(res);
+          const loadedEmail = res.member.email || '';
+          setEmailInput(
+            loadedEmail.toLowerCase().endsWith('@member.sandhyaherbs.in') ? '' : loadedEmail,
+          );
         }
       })
       .catch((err) => {
@@ -154,6 +172,33 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
       );
     } finally {
       setResetBusy(false);
+    }
+  };
+
+  const handleUpdateEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeMember) return;
+    const cleaned = emailInput.trim().toLowerCase();
+    if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleaned)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (cleaned.endsWith('@member.sandhyaherbs.in')) {
+      setError('Please enter a real email address (not @member.sandhyaherbs.in).');
+      return;
+    }
+    setEmailBusy(true);
+    setError(null);
+    setLastSavedEmail(null);
+    try {
+      const updated = await adminUpdateMemberEmail(activeMember.uid, cleaned);
+      setLastSavedEmail(updated.email);
+      setEmailInput(updated.email);
+      setDetails((prev) => (prev ? { ...prev, member: updated } : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update member email.');
+    } finally {
+      setEmailBusy(false);
     }
   };
 
@@ -436,6 +481,51 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
                     className="h-9 rounded-lg bg-[#14532D] px-3.5 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
                   >
                     {resetBusy ? 'Saving...' : 'Set New Password'}
+                  </button>
+                </form>
+              </div>
+
+              {/* Update Member Email / Login ID Box */}
+              <div className="rounded-xl border border-[#C7D7C0] bg-[#F7FAF3] p-3.5 space-y-2">
+                <div className="flex items-start gap-2">
+                  <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#14532D]" />
+                  <div>
+                    <p className="text-xs font-bold text-[#0F2417]">
+                      Add / Update Member Email (Sub-Admin Login Email)
+                    </p>
+                    <p className="text-[11px] text-[#43594A]">
+                      Current: <span className="font-mono font-semibold text-[#0F2417]">{activeMember.email}</span>
+                      {activeMember.email.toLowerCase().endsWith('@member.sandhyaherbs.in')
+                        ? ' (auto phone login ID — replace with real email below)'
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+
+                {lastSavedEmail && (
+                  <div className="flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                    <span>
+                      Email updated to <strong className="font-mono">{lastSavedEmail}</strong>
+                    </span>
+                  </div>
+                )}
+
+                <form onSubmit={handleUpdateEmail} className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="email"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    required
+                    placeholder="Enter real email (e.g. name@gmail.com)"
+                    className="h-9 flex-1 min-w-[200px] rounded-lg border border-[#C7D7C0] bg-white px-3 text-xs text-[#0F2417]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={emailBusy}
+                    className="h-9 rounded-lg bg-[#14532D] px-3.5 text-xs font-semibold text-white hover:bg-[#0F3F22] disabled:opacity-50"
+                  >
+                    {emailBusy ? 'Saving...' : 'Save Email'}
                   </button>
                 </form>
               </div>

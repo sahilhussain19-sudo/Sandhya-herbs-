@@ -30,6 +30,7 @@ import { computeRealLevelStats, countMemberDirects, getOpenLevelsSummary } from 
 import type { DepositPaymentMode } from '../core/types';
 import { AccountLevelTeamSection } from '../components/AccountLevelTeamSection';
 import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
+import { AccountEmailCard } from '../components/AccountEmailCard';
 
 const ProgressRing: React.FC<{
   value: number;
@@ -802,6 +803,8 @@ export const MobileDashboardApp: React.FC<MobileDashboardAppProps> = ({
       <AccountLevelTeamSection compact onOpenMlmPlan={onOpenMlmPlan} />
 
       <PartnerRegistrationCard compact />
+
+      <AccountEmailCard compact />
 
       {/* Account Menu: 10-Level MLM Chart & Network Tree */}
       {(onOpenMlmPlan || onOpenTree) && (

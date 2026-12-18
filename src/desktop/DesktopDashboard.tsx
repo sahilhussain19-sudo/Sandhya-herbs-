@@ -29,6 +29,7 @@ import { computeRealLevelStats, countMemberDirects, getOpenLevelsSummary } from 
 import type { DepositPaymentMode } from '../core/types';
 import { AccountLevelTeamSection } from '../components/AccountLevelTeamSection';
 import { PartnerRegistrationCard } from '../components/PartnerRegistrationCard';
+import { AccountEmailCard } from '../components/AccountEmailCard';
 
 interface DesktopDashboardProps {
   onOpenMlmPlan?: () => void;
@@ -618,6 +619,8 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
       <AccountLevelTeamSection onOpenMlmPlan={onOpenMlmPlan} />
 
       <PartnerRegistrationCard />
+
+      <AccountEmailCard />
 
       {/* Wallet Use Hub: ID Active, Withdrawal, Product Buying + Deposit (UTR) */}
       <div id="wallet-use-center" ref={walletHubRef} className="grid grid-cols-1 gap-6 lg:grid-cols-12">

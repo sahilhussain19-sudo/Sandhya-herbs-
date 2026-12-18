@@ -1221,6 +1221,91 @@ async function startServer() {
     }
   });
 
+  const EMAIL_FORMAT_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+  app.patch('/api/me/email', requireAuth, async (req: AuthRequest, res: Response) => {
+    const callerUid = req.user!.uid;
+    if (!checkLoginRateLimit(`email:${callerUid}`, 20)) {
+      res.status(429).json({ error: 'Too many email update attempts. Please wait a few minutes.' });
+      return;
+    }
+    try {
+      await ensureSeedDataSafe();
+      const body = req.body as { email?: unknown };
+      const cleanEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 200) : '';
+      if (!EMAIL_FORMAT_RE.test(cleanEmail)) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
+        return;
+      }
+      if (cleanEmail.endsWith('@member.sandhyaherbs.in')) {
+        res.status(400).json({ error: 'Please enter your real email address (not @member.sandhyaherbs.in).' });
+        return;
+      }
+
+      const [currentUser] = await db.select().from(users).where(eq(users.uid, callerUid)).limit(1);
+      if (!currentUser) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+      if (cleanEmail === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && currentUser.email.toLowerCase() !== cleanEmail) {
+        res.status(403).json({ error: 'Reserved administrator email cannot be assigned here.' });
+        return;
+      }
+
+      const [conflictUser] = await db
+        .select({ uid: users.uid })
+        .from(users)
+        .where(and(ilike(users.email, cleanEmail), ne(users.uid, callerUid)))
+        .limit(1);
+      if (conflictUser) {
+        res.status(409).json({ error: 'This email address is already linked to another account.' });
+        return;
+      }
+
+      const [conflictSub] = await db
+        .select({ uid: subAdmins.uid })
+        .from(subAdmins)
+        .where(and(ilike(subAdmins.email, cleanEmail), ne(subAdmins.uid, callerUid)))
+        .limit(1);
+      if (conflictSub) {
+        res.status(409).json({ error: 'This email address is already linked to another Sub-Admin.' });
+        return;
+      }
+
+      const updatedUser = await db.transaction(async (tx) => {
+        const [u] = await tx
+          .update(users)
+          .set({ email: cleanEmail, updatedAt: new Date() })
+          .where(eq(users.uid, callerUid))
+          .returning();
+        await tx
+          .update(subAdmins)
+          .set({ email: cleanEmail, updatedAt: new Date() })
+          .where(eq(subAdmins.uid, callerUid));
+        return u;
+      });
+
+      let refreshedToken: string | undefined;
+      if (req.user!.authProvider === 'password' && updatedUser) {
+        refreshedToken = issuePartnerSessionToken({
+          uid: updatedUser.uid,
+          email: updatedUser.email,
+          name: updatedUser.displayName,
+        });
+        setPartnerCookie(req, res, refreshedToken);
+      }
+
+      res.json({
+        ok: true,
+        profile: updatedUser ? sanitizePublicUser(updatedUser) : null,
+        token: refreshedToken,
+      });
+    } catch (err) {
+      console.error('Update own email error:', err);
+      res.status(500).json({ error: 'Unable to update email address.' });
+    }
+  });
+
   app.post('/api/me/notifications/:id/read', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
       const notifId = String(req.params.id || '').slice(0, 128);
@@ -4244,6 +4329,82 @@ async function startServer() {
     } catch (err) {
       console.error('Admin reset member password failed:', err);
       res.status(500).json({ error: 'Unable to reset member password.' });
+    }
+  });
+
+  app.patch('/api/admin/members/:uid/email', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const session = getAdminSessionFromReq(req);
+      if (!session || session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unlocked Super Admin session required.' });
+        return;
+      }
+      const targetUid = String(req.params.uid || '').trim().slice(0, 128);
+      const body = req.body as { email?: unknown };
+      const cleanEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 200) : '';
+      if (!targetUid) {
+        res.status(400).json({ error: 'Member UID required.' });
+        return;
+      }
+      if (!EMAIL_FORMAT_RE.test(cleanEmail)) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
+        return;
+      }
+      if (cleanEmail.endsWith('@member.sandhyaherbs.in')) {
+        res.status(400).json({ error: 'Please enter a real email address (not @member.sandhyaherbs.in).' });
+        return;
+      }
+
+      const [member] = await db.select().from(users).where(eq(users.uid, targetUid)).limit(1);
+      if (!member) {
+        res.status(404).json({ error: 'Member account not found.' });
+        return;
+      }
+      if (cleanEmail === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && member.email.toLowerCase() !== cleanEmail) {
+        res.status(403).json({ error: 'Reserved administrator email cannot be assigned to another member.' });
+        return;
+      }
+
+      const [conflictUser] = await db
+        .select({ uid: users.uid })
+        .from(users)
+        .where(and(ilike(users.email, cleanEmail), ne(users.uid, targetUid)))
+        .limit(1);
+      if (conflictUser) {
+        res.status(409).json({ error: 'This email address is already linked to another member.' });
+        return;
+      }
+
+      const [conflictSub] = await db
+        .select({ uid: subAdmins.uid })
+        .from(subAdmins)
+        .where(and(ilike(subAdmins.email, cleanEmail), ne(subAdmins.uid, targetUid)))
+        .limit(1);
+      if (conflictSub) {
+        res.status(409).json({ error: 'This email address is already linked to another Sub-Admin.' });
+        return;
+      }
+
+      const updatedMember = await db.transaction(async (tx) => {
+        const [u] = await tx
+          .update(users)
+          .set({ email: cleanEmail, updatedAt: new Date() })
+          .where(eq(users.uid, targetUid))
+          .returning();
+        await tx
+          .update(subAdmins)
+          .set({ email: cleanEmail, updatedAt: new Date() })
+          .where(eq(subAdmins.uid, targetUid));
+        return u;
+      });
+
+      res.json({
+        ok: true,
+        member: updatedMember ? sanitizePublicUser(updatedMember) : null,
+      });
+    } catch (err) {
+      console.error('Admin update member email failed:', err);
+      res.status(500).json({ error: 'Unable to update member email.' });
     }
   });
 

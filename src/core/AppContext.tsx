@@ -100,6 +100,7 @@ interface AppContextValue {
   exitAdminPortal: () => void;
   language: LanguageCode;
   setLanguage: (lang: LanguageCode) => void;
+  updateMyEmail: (email: string) => Promise<UserProfile>;
   catalog: CatalogItem[];
   heroSlides: HeroSlide[];
   mlmLevels: MlmLevelTier[];
@@ -278,6 +279,7 @@ interface AppContextValue {
   ) => Promise<void>;
   adminFetchMemberDetails: (targetUid: string) => Promise<AdminMemberDetailsPayload>;
   adminResetMemberPassword: (targetUid: string, newPassword: string) => Promise<void>;
+  adminUpdateMemberEmail: (targetUid: string, email: string) => Promise<UserProfile>;
   adminImpersonateMember: (targetUid: string) => Promise<void>;
   adminDeleteMember: (targetUid: string) => Promise<void>;
   adminApprovePayout: (commissionId: string) => Promise<void>;
@@ -1065,6 +1067,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     },
     [apiFetch, authUser],
+  );
+
+  const updateMyEmail = useCallback(
+    async (email: string): Promise<UserProfile> => {
+      const res = await apiFetch<{
+        ok: boolean;
+        profile: UserProfile | null;
+        token?: string;
+      }>('/api/me/email', {
+        method: 'PATCH',
+        body: { email: email.trim().toLowerCase() },
+      });
+      if (!res.profile) {
+        throw new Error('Unable to update email address.');
+      }
+      if (res.token) {
+        bearerTokenRef.current = res.token;
+      }
+      setProfile(res.profile);
+      setAuthUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              email: res.profile!.email,
+            }
+          : prev,
+      );
+      showToast(`Email updated to ${res.profile.email}.`);
+      return res.profile;
+    },
+    [apiFetch, showToast],
   );
 
   const openAuthModal = useCallback(
@@ -2115,6 +2148,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [apiFetch, showToast],
   );
 
+  const adminUpdateMemberEmail = useCallback(
+    async (targetUid: string, email: string): Promise<UserProfile> => {
+      const res = await apiFetch<{ ok: boolean; member: UserProfile | null }>(
+        `/api/admin/members/${encodeURIComponent(targetUid)}/email`,
+        {
+          method: 'PATCH',
+          body: { email: email.trim().toLowerCase() },
+        },
+      );
+      if (!res.member) {
+        throw new Error('Unable to update member email.');
+      }
+      setAllMembers((prev) => prev.map((m) => (m.uid === res.member!.uid ? res.member! : m)));
+      setAllSubAdmins((prev) =>
+        prev.map((s) => (s.uid === res.member!.uid ? { ...s, email: res.member!.email } : s)),
+      );
+      if (profile?.uid === res.member.uid) {
+        setProfile(res.member);
+      }
+      showToast(`Email updated for ${res.member.displayName} (${res.member.memberCode}).`);
+      return res.member;
+    },
+    [apiFetch, profile?.uid, showToast],
+  );
+
   const adminImpersonateMember = useCallback(
     async (targetUid: string) => {
       const data = await apiFetch<{ token: string; user: UserProfile }>(
@@ -2358,6 +2416,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     exitAdminPortal,
     language,
     setLanguage,
+    updateMyEmail,
     catalog,
     heroSlides,
     mlmLevels,
@@ -2451,6 +2510,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     adminUpdateMemberRole,
     adminFetchMemberDetails,
     adminResetMemberPassword,
+    adminUpdateMemberEmail,
     adminImpersonateMember,
     adminDeleteMember,
     adminApprovePayout,
