@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -58,6 +58,7 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
   const [emailInput, setEmailInput] = useState('');
   const [emailBusy, setEmailBusy] = useState(false);
   const [lastSavedEmail, setLastSavedEmail] = useState<string | null>(null);
+  const emailDirtyRef = useRef(false);
   const [impersonating, setImpersonating] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -71,6 +72,7 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
       setLastSetPassword(null);
       setEmailInput('');
       setLastSavedEmail(null);
+      emailDirtyRef.current = false;
       setDeleteOpen(false);
       setDeleteConfirmText('');
       return;
@@ -81,6 +83,7 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
     setLastSetPassword(null);
     setNewPassword('');
     setLastSavedEmail(null);
+    emailDirtyRef.current = false;
     setEmailInput(
       memberPreview?.email && !memberPreview.email.toLowerCase().endsWith('@member.sandhyaherbs.in')
         ? memberPreview.email
@@ -92,10 +95,12 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
       .then((res) => {
         if (!cancelled) {
           setDetails(res);
-          const loadedEmail = res.member.email || '';
-          setEmailInput(
-            loadedEmail.toLowerCase().endsWith('@member.sandhyaherbs.in') ? '' : loadedEmail,
-          );
+          if (!emailDirtyRef.current) {
+            const loadedEmail = res.member.email || '';
+            setEmailInput(
+              loadedEmail.toLowerCase().endsWith('@member.sandhyaherbs.in') ? '' : loadedEmail,
+            );
+          }
         }
       })
       .catch((err) => {
@@ -515,7 +520,10 @@ export const AdminMemberInspectorModal: React.FC<AdminMemberInspectorModalProps>
                   <input
                     type="email"
                     value={emailInput}
-                    onChange={(e) => setEmailInput(e.target.value)}
+                    onChange={(e) => {
+                      emailDirtyRef.current = true;
+                      setEmailInput(e.target.value);
+                    }}
                     required
                     placeholder="Enter real email (e.g. name@gmail.com)"
                     className="h-9 flex-1 min-w-[200px] rounded-lg border border-[#C7D7C0] bg-white px-3 text-xs text-[#0F2417]"

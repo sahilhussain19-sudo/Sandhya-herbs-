@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { CheckCircle2, Mail } from 'lucide-react';
 import { useApp } from '../core/AppContext';
 
@@ -17,15 +17,6 @@ export const AccountEmailCard: React.FC<AccountEmailCardProps> = ({ compact = fa
   const isPlaceholderEmail = Boolean(
     profile?.email && profile.email.toLowerCase().endsWith('@member.sandhyaherbs.in'),
   );
-
-  useEffect(() => {
-    if (!profile) return;
-    if (isPlaceholderEmail) {
-      setEmailInput('');
-    } else {
-      setEmailInput(profile.email);
-    }
-  }, [profile, isPlaceholderEmail]);
 
   if (!profile) return null;
 
@@ -46,6 +37,7 @@ export const AccountEmailCard: React.FC<AccountEmailCardProps> = ({ compact = fa
     try {
       const updated = await updateMyEmail(cleaned);
       setSavedEmail(updated.email);
+      setEmailInput(updated.email);
       setEditing(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update email address.');
@@ -80,6 +72,7 @@ export const AccountEmailCard: React.FC<AccountEmailCardProps> = ({ compact = fa
             onClick={() => {
               setError(null);
               setSavedEmail(null);
+              setEmailInput(isPlaceholderEmail ? '' : profile.email);
               setEditing(true);
             }}
             className="rounded-lg border border-[#C7D7C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#14532D] hover:bg-[#ECF2E8] transition-colors shrink-0"
