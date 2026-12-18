@@ -466,6 +466,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const bearerTokenRef = useRef<string | null>(null);
   const firebaseUserRef = useRef<User | null>(null);
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const bootstrapSeqRef = useRef<number>(0);
   const pendingGoogleDraftRef = useRef<PendingGoogleDraft | null>(null);
   const autoOpenedRefModalRef = useRef<boolean>(false);
   const languageRef = useRef(language);
@@ -557,6 +558,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const refreshPublicBootstrap = useCallback(async () => {
+    const seq = ++bootstrapSeqRef.current;
     try {
       const data = await apiFetch<{
         catalog?: CatalogItem[];
@@ -569,6 +571,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         franchiseLevels?: FranchiseLevelTier[];
         genealogyNodes?: GenealogyNode[];
       }>('/api/public/bootstrap', { requireAuthHeader: false });
+
+      if (seq !== bootstrapSeqRef.current) return;
 
       if (data.catalog && data.catalog.length > 0) setCatalog(data.catalog);
       if (data.jointCarePackages && data.jointCarePackages.length > 0) {
@@ -2298,6 +2302,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         systemConfig?: SystemConfig;
         mlmLevels?: MlmLevelTier[];
       }>('/api/admin/system-config', { method: 'PUT', body: cfg });
+      bootstrapSeqRef.current += 1;
       if (res.systemConfig) {
         setSystemConfig(res.systemConfig);
       }

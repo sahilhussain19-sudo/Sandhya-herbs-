@@ -301,6 +301,9 @@ export const MobileAdminApp: React.FC = () => {
       });
       setCfgDirty(false);
     } catch (err) {
+      if (overrideQrUrl !== undefined) {
+        setDepositQrUrl(systemConfig.depositQrUrl || '');
+      }
       const msg = err instanceof Error ? err.message : 'Unable to save system settings.';
       setCfgError(msg);
       showToast(msg);
@@ -310,6 +313,7 @@ export const MobileAdminApp: React.FC = () => {
   };
 
   const handleUpdateDepositQr = async (nextQrUrl: string) => {
+    if (!isAdmin) return;
     setDepositQrUrl(nextQrUrl);
     await handleSaveSystemConfig(nextQrUrl);
   };
@@ -740,7 +744,11 @@ export const MobileAdminApp: React.FC = () => {
             <input
               type="text"
               value={companyUpiId}
-              onChange={(e) => setCompanyUpiId(e.target.value)}
+              onChange={(e) => {
+                setCfgDirty(true);
+                setCfgError(null);
+                setCompanyUpiId(e.target.value);
+              }}
               placeholder="Company UPI ID (e.g. sandhyaherbs@sbi)"
               className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
             />
@@ -748,18 +756,32 @@ export const MobileAdminApp: React.FC = () => {
               <input
                 type="text"
                 value={companyAccountNumber}
-                onChange={(e) => setCompanyAccountNumber(e.target.value)}
+                onChange={(e) => {
+                  setCfgDirty(true);
+                  setCfgError(null);
+                  setCompanyAccountNumber(e.target.value);
+                }}
                 placeholder="Account Number"
                 className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs"
               />
               <input
                 type="text"
                 value={companyIfsc}
-                onChange={(e) => setCompanyIfsc(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  setCfgDirty(true);
+                  setCfgError(null);
+                  setCompanyIfsc(e.target.value.toUpperCase());
+                }}
                 placeholder="IFSC Code"
                 className="h-10 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 font-mono text-xs uppercase"
               />
             </div>
+
+            {cfgError && (
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">
+                {cfgError}
+              </p>
+            )}
 
             <button
               type="button"

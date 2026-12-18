@@ -327,8 +327,8 @@ export const DesktopAdmin: React.FC = () => {
   };
 
   const handleUpdateDepositQr = async (nextQrUrl: string) => {
-    setDepositQrUrl(nextQrUrl);
     if (!isAdmin) return;
+    setDepositQrUrl(nextQrUrl);
     setCfgSaving(true);
     setCfgError(null);
     try {
@@ -347,6 +347,7 @@ export const DesktopAdmin: React.FC = () => {
       });
       setCfgDirty(false);
     } catch (err) {
+      setDepositQrUrl(systemConfig.depositQrUrl || '');
       const msg = err instanceof Error ? err.message : 'Unable to save Deposit QR & account settings.';
       setCfgError(msg);
       showToast(msg);
@@ -1087,7 +1088,11 @@ export const DesktopAdmin: React.FC = () => {
                   <input
                     type="text"
                     value={companyUpiId}
-                    onChange={(e) => setCompanyUpiId(e.target.value)}
+                    onChange={(e) => {
+                      setCfgDirty(true);
+                      setCfgError(null);
+                      setCompanyUpiId(e.target.value);
+                    }}
                     placeholder="sandhyaherbs@sbi"
                     className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-1.5 font-mono text-xs"
                   />
@@ -1097,7 +1102,11 @@ export const DesktopAdmin: React.FC = () => {
                   <input
                     type="text"
                     value={companyAccountName}
-                    onChange={(e) => setCompanyAccountName(e.target.value)}
+                    onChange={(e) => {
+                      setCfgDirty(true);
+                      setCfgError(null);
+                      setCompanyAccountName(e.target.value);
+                    }}
                     className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-1.5 text-xs"
                   />
                 </div>
@@ -1106,7 +1115,11 @@ export const DesktopAdmin: React.FC = () => {
                   <input
                     type="text"
                     value={companyBankName}
-                    onChange={(e) => setCompanyBankName(e.target.value)}
+                    onChange={(e) => {
+                      setCfgDirty(true);
+                      setCfgError(null);
+                      setCompanyBankName(e.target.value);
+                    }}
                     className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-1.5 text-xs"
                   />
                 </div>
@@ -1115,7 +1128,11 @@ export const DesktopAdmin: React.FC = () => {
                   <input
                     type="text"
                     value={companyAccountNumber}
-                    onChange={(e) => setCompanyAccountNumber(e.target.value)}
+                    onChange={(e) => {
+                      setCfgDirty(true);
+                      setCfgError(null);
+                      setCompanyAccountNumber(e.target.value);
+                    }}
                     className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-1.5 font-mono text-xs"
                   />
                 </div>
@@ -1124,7 +1141,11 @@ export const DesktopAdmin: React.FC = () => {
                   <input
                     type="text"
                     value={companyIfsc}
-                    onChange={(e) => setCompanyIfsc(e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      setCfgDirty(true);
+                      setCfgError(null);
+                      setCompanyIfsc(e.target.value.toUpperCase());
+                    }}
                     className="mt-1 w-full rounded-xl border border-[#C7D7C0] bg-[#FCFDFA] px-3 py-1.5 font-mono text-xs uppercase"
                   />
                 </div>
@@ -1134,11 +1155,20 @@ export const DesktopAdmin: React.FC = () => {
                     disabled={!isAdmin || cfgSaving}
                     className="w-full rounded-xl bg-[#0B311A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#14532D] disabled:opacity-50"
                   >
-                    {cfgSaving ? 'Saving...' : 'Save QR & UPI Details'}
+                    {cfgSaving
+                      ? 'Saving...'
+                      : cfgDirty
+                        ? 'Save QR & UPI Details *'
+                        : 'Save QR & UPI Details'}
                   </button>
                 </div>
               </div>
             </div>
+            {cfgError && (
+              <p className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                {cfgError}
+              </p>
+            )}
           </form>
           )}
 
